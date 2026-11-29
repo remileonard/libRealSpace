@@ -1,6 +1,6 @@
 file(GLOB LIBRARY_SOURCES "*.cpp")
 file(GLOB LIBRARY_HEADERS "*.h")
-find_path(SIMPLEINI_INCLUDE_DIRS "ConvertUTF.c")
+find_path(SIMPLEINI_INCLUDE_DIRS "SimpleIni.h")
 
 add_library(engine STATIC ${LIBRARY_SOURCES} ${LIBRARY_HEADERS})
 
