@@ -25,6 +25,7 @@ TOBIGTRE.TRE ──AssetManager──▶ TreEntry ──RSEntity::InitFromRAM─
 | File | Function |
 |---|---|
 | `src/r4bridge/R4Bridge.h/.cpp` | The adapter from `RSEntity` to `r4::assets::Model`, and the table of the shades of the palette |
+| `src/r4bridge/R4Fit.h/.cpp` | The fit of a replacement model on the entity it replaces: axes, size (its length) and place, from the surfaces of the two |
 | `src/r4bridge/R4World.h/.cpp` | The terrain of an area (`RSArea`) and its overlays (the runways) as R4nkine models, and the matrices of the map objects (`MapObject`) and of the mission parts (`MISN_PART`), calculated as `SCRenderer` does |
 | `src/r4bridge/CMakeLists.txt` | The static library `r4bridge` |
 | `src/executables/r4objviewer/main.cpp` | The viewer: list of the objects or of the missions, camera, GUI, post process |
@@ -246,6 +247,8 @@ terrain_lod = distance
 vsync = true
 ; the models of ./assets/DATA/OBJECTS in place of those of the game (by the name of the entity: F-16DES.glb, .gltf, .obj...)
 replacement_models = true
+; a replacement model turned, scaled to the length of the entity and moved onto it; false: as in its file (the axes and the units of the game)
+replacement_fit = true
 ; the dome of the game (sky and ground); without it, the background of the world is sky_color, as in r4objviewer, and the fog takes this color
 sky = true
 sky_color = 0.30, 0.42, 0.60
@@ -346,7 +349,10 @@ removed: the game makes no GL call. Refer to `src/enhanced/README.md` for the fe
 What R4nkine does for them, in `r4game`:
 - **Replacement models**: `R4Renderer` loads `./assets/DATA/OBJECTS/<name of the entity>` (glTF, OBJ, OpenFlight; FBX, COLLADA, 3DS... with
   Assimp) with `r4::assets::loadModel`. The node of the entity is then a `Switch` with the model of the game and this model, turned
-  back to the axes of the game. `[R4nkine] replacement_models` and `R4Renderer::showReplacements` select one. This applies to
+  back to the axes of the game, then fitted on the entity (`r4bridge::fitReplacement`, `[R4nkine] replacement_fit`): one of the 24
+  turns between the axes, nearest the surface of the entity, the scale of its length, the place by closest points; a model already
+  in the axes and at the length of the game within 5 % is kept as it is. `[R4nkine] replacement_models` and
+  `R4Renderer::showReplacements` select one. This applies to
   `neosc_r4` and `neops_r4` too. The F-16 of the old `assets/models` is now in `resources/DATA/OBJECTS`. Its faces are
   counter-clockwise, as R4nkine wants them (the old loader turned them to the order of the game).
 - **HD textures** (`[Video] hd_textures`): `R4Renderer::convert` replaces the images of a model by the PNG of `./assets/hdtex`.

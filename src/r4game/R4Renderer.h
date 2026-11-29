@@ -73,6 +73,8 @@ struct R4Settings {
     bool vsync = true;
     // the models of ./assets/DATA/OBJECTS in place of those of the game, by the name of the entity (F-16DES.IFF: F-16DES.glb, .gltf, .obj...)
     bool replacementModels = true;
+    // a replacement model turned, scaled to the length of the entity and moved onto it (r4bridge::fitReplacement); off: as in its file
+    bool replacementFit = true;
     // the images of the models from ./assets/hdtex/<8 first characters of the name>_<width>x<height>.png ([Video] hd_textures)
     bool hdTextures = false;
     // [Video] of the enhanced games: a detail on the terrain and waves on the water (strengths 0 to 100), the clouds lit by the sun (the

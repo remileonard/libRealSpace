@@ -5,7 +5,9 @@ Higher-detail airframe for the F-16 (`F-16DES.IFF`). R4nkine shows it in place o
 original entity and lives in `assets/DATA/OBJECTS/` (copied there from `resources/DATA/OBJECTS/` like the other
 resources). Any format of `r4::assets::loadModel` works there (glTF, OBJ, OpenFlight, and with Assimp FBX, COLLADA, 3DS...).
 `[R4nkine] replacement_models = false` shows the models of the game; in `neosc_enhanced`, the option "ENHANCED MODELS" (ALT+O)
-switches them at once. Flight model, hard points and gear stay original; only the visible geometry is replaced. An optional
+switches them at once. A model in other axes or units is turned, scaled to the length of the original and moved onto it
+(`[R4nkine] replacement_fit`); this one is already in the axes and the units of the game, so it is kept as it is. Flight model, hard
+points and gear stay original; only the visible geometry is replaced. An optional
 `# lift <m>` line in the head of an OBJ: the new airframe sits higher by lift than the original, and the afterburner child of
 the game stays at its place on it (the airframe is lowered by lift).
 

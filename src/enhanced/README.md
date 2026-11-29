@@ -14,8 +14,14 @@ For an entity loaded from `F-16DES.IFF`, `R4Renderer` looks for `assets/DATA/OBJ
 need Assimp in R4nkine). If the file exists, it replaces the geometry that is drawn, for all the entities (planes, ground objects,
 weapons, 3D cockpit). The flight model, the hard points and the child objects stay from the IFF.
 
-- The file is in the axes of the game (x forward, y up, z lateral) and in its units. The loader turns it to the Z up of R4nkine; `R4Renderer`
-  turns it back.
+- The fit (`r4bridge::fitReplacement`, `[R4nkine] replacement_fit = true` by default): the model is put on the entity it replaces. Its
+  axes: the one of the 24 turns between the axes that puts its surface nearest the surface of the entity (points on the triangles of
+  the two). Its size: the length of the entity (its longest side), with one scale on the three axes. Its place: the centers of the
+  bounds, then a few steps of closest points. A model already in the axes of the game and at its length within 5 % is kept as it is
+  (the F-16 of `resources`). The console gives the result, for example `nose +z, up +y, side -x of the file; scale 0.6435 (length
+  63.63 to 40.95)` for a F-22 in feet. About 0.5 s for a model in a Debug build, once.
+- `replacement_fit = false`: the file must be in the axes of the game (x forward, y up, z lateral) and in its units (2 units for a
+  meter). The loader turns it to the Z up of R4nkine; `R4Renderer` turns it back.
 - OBJ: the groups `lod0`..`lodN` are the levels of detail, `usemtl glass` a tinted glass, `usemtl rgb_RRGGBB` a fixed color (the OBJ loader of
   R4nkine). `# lift <m>` in the head of the file: the airframe is lowered by lift (the old loader raised the afterburner child by lift).
 - The node of a replaced entity is a `Switch`: the model of the game and the replacement. The option "ENHANCED MODELS" (`enhanced_f16_model`)

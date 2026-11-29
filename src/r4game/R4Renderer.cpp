@@ -6,6 +6,7 @@
 #include "R4Screen.h"
 
 #include "R4Bridge.h"
+#include "R4Fit.h"
 #include "R4World.h"
 
 #include "realspace/RSArea.h"
@@ -176,6 +177,7 @@ void R4Settings::load() {
     treeKm = std::max(treeDetailKm, number("tree_km", treeKm));
     buildings = config.getBool("R4nkine", "buildings", buildings);
     replacementModels = config.getBool("R4nkine", "replacement_models", replacementModels);
+    replacementFit = config.getBool("R4nkine", "replacement_fit", replacementFit);
     hdTextures = config.getBool("Video", "hd_textures", hdTextures);
     terrainDetail = std::clamp(config.getInt("Video", "terrain_detail", terrainDetail), 0, 100);
     waterWaves = std::clamp(config.getInt("Video", "water_waves", waterWaves), 0, 100);
@@ -745,7 +747,16 @@ r4::scene::NodePtr R4Renderer::upload(RSEntity *object, const std::shared_ptr<r4
             // lowered by its lift, the afterburner child of the game is at its place on it
             auto turned = r4::scene::make<r4::scene::Group>();
             turned->setName("DATA/OBJECTS " + object->name);
-            turned->setMatrix(r4::translate({0.0f, -lift, 0.0f}) * r4::axes::toYUpMatrix());
+            r4::Mat4 place = r4::translate({0.0f, -lift, 0.0f}) * r4::axes::toYUpMatrix();
+            if (settings_.replacementFit) {
+                // its axes, its size and its place found from the surfaces of the two models
+                const r4bridge::Fit fit = r4bridge::fitReplacement(*object, *replacement);
+                std::printf("[R4Renderer] fit of %s: %s\n", object->name.c_str(), fit.report.c_str());
+                if (fit.changed) {
+                    place = fit.matrix * r4::axes::toYUpMatrix();
+                }
+            }
+            turned->setMatrix(place);
             turned->addChild(renderer_->upload(*replacement));
             auto sw = r4::scene::make<r4::scene::Switch>();
             sw->setName(object->name);
