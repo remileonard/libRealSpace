@@ -22,7 +22,7 @@
 #include <unordered_map>
 #include <vector>
 
-class R4Mission : public SCMission {
+class R4Mission : public virtual SCMission {
 public:
     // the masks of the layers of the graph, for the traversals
     enum Layer : uint32_t {

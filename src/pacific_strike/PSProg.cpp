@@ -113,7 +113,7 @@ SCMissionActors *PSProg::pickRandomOfKind(PSKind kind, int team) {
 }
 
 SCMissionActors *PSProg::randomEnemyOfKind(PSKind kind) {
-    PSMission *ps_mission = static_cast<PSMission *>(this->mission);
+    PSMission *ps_mission = dynamic_cast<PSMission *>(this->mission);
     SCMissionActors *enemy = nullptr;
     auto kept = ps_mission->random_targets.find(this->actor);
     if (kept != ps_mission->random_targets.end()) {
@@ -563,7 +563,7 @@ void PSProg::opOrderObjAndSpot(const PROG &instruction) {
         touchdown += spots[spot_id]->position;
     }
     Vector3D approach = touchdown + Vector3D(0.0f, 1000.0f, -3000.0f);
-    PSMission *ps_mission = static_cast<PSMission *>(this->mission);
+    PSMission *ps_mission = dynamic_cast<PSMission *>(this->mission);
     auto kept = ps_mission->landing_spots.find(this->actor);
     if (kept == ps_mission->landing_spots.end()) {
         SPOT *approach_spot = new SPOT();

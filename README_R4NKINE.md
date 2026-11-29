@@ -1,4 +1,4 @@
-# R4nkine in libRealSpace: r4bridge, r4objviewer and neosc_r4
+# R4nkine in libRealSpace: r4bridge, r4objviewer, neosc_r4 and neops_r4
 
 This code, on the `r4nkine` branch of libRealSpace, connects **R4nkine** to **libRealSpace**. It reads nothing again.
 - libRealSpace reads the data, as before:
@@ -40,11 +40,13 @@ TOBIGTRE.TRE ──AssetManager──▶ TreEntry ──RSEntity::InitFromRAM─
 | `src/r4game/R4Timer.h/.cpp` | The time of the game: the measured duration of each frame, at all frame rates |
 | `src/r4game/R4Mission.h/.cpp` | The mission on the scene graph: the graph of the mission (terrain, areas, scenes, actors, triggers) and its APP |
 | `src/r4game/R4Strike.h/.cpp` | The view of the flight: the display, the order of the passes, the keys and the cameras; it starts the APP of the mission and draws it |
+| `src/r4game/R4PSStrike.h/.cpp` | Pacific Strike on R4nkine: `R4PSStrike` (`PSStrike` and `R4Strike`) and `R4PSMission` (`PSMission` and `R4Mission`) |
 | `src/r4bridge/R4SoundFx.h/.cpp` | The sound effects in PCM: `renderSoundFx` renders an XMIDI effect off line with a `MusicDevice` (OPL or munt), and finds a loop without end. `decodeVoc` decodes a VOC |
 | `src/r4game/R4Mixer.h/.cpp` | `R4Mixer`, a `RSMixer` on `r4nkine_audio` (OpenAL Soft). The music is a stream. The effects of the game are sources in space. The VOC of the channels play at the listener |
 | `src/executables/r4soundplayer/` | `r4soundplayer`: a player of the sounds of the game, as `neosc_r4` plays them (refer to "Audio") |
 | `src/executables/neosc_r4/main.cpp` | `neosc_r4`: the `main` of neosc with `R4Screen`, `R4VGA`, `R4Loader`, `R4Renderer`, `R4Strike` and `R4Timer` |
-| `cmake/R4nkine.cmake` | Adds R4nkine (local folder or FetchContent), r4bridge, r4objviewer, r4game and neosc_r4 |
+| `src/executables/neops_r4/main.cpp` | `neops_r4`: the `main` of neops with `R4Screen`, `R4VGA`, `R4Loader`, `R4Renderer`, `R4PSStrike` and `R4Timer` |
+| `cmake/R4nkine.cmake` | Adds R4nkine (local folder or FetchContent), r4bridge, r4objviewer, r4game, neosc_r4 and neops_r4 |
 
 ## Build
 
@@ -306,6 +308,23 @@ The settings of r4objviewer that are not here: **Textures** and **Gouraud by Ver
 - A line of the keys file: `action,type,deviceId,code,scale,modifiers,guid,deadzone,curve`. The last three fields are optional: the old files load.
 - With a GUID (the SDL GUID, the same from a start and a plug to the next), `deviceId` is the rank of the device among the devices of this GUID: 0 for the first controller of a model, 1 for the second. Without a GUID, it is the number of the controller or of the joystick.
 - A deadzone of -1 uses the deadzone of the system (0.1). The game reads the axes and the buttons directly from SDL.
+
+## neops_r4: Pacific Strike on R4nkine
+
+`neops_r4` is neops with its display through R4nkine: the same screen, VGA, loader, renderer, timer and mixer as `neosc_r4`.
+
+**The classes.** `SCStrike` and `SCMission` are virtual bases. Thus, a flight and a mission can have the game of Pacific Strike and the view of R4nkine:
+- `R4PSStrike : PSStrike, R4Strike`. `PSStrike` and `R4Strike` do not override the same functions, except `createMission`: `R4PSStrike` makes a `R4PSMission`. Its `runFrame` removes the shadows of the model of the 3D cockpit of Pacific Strike (`PSCockpitDef::REAL.OBJS`).
+- `R4PSMission : PSMission, R4Mission`. It constructs `SCMission()`: `PSMission` loads the mission, then `R4Mission` makes its graph. `R4Mission` overrides no function of `SCMission`.
+- Changes in libRealSpace: `R4Strike`, `R4Mission` and `PSMission` have virtual bases (`PSStrike` already had one); `PSProg` casts its mission to `PSMission` with `dynamic_cast` (a `static_cast` from a virtual base does not compile).
+
+**Not done and not tested.**
+- The turrets of the ships: `R4Mission` makes the nodes of the children (`chld`) of the planes only (the wheels).
+- The propellers and the other animated parts of the planes of Pacific Strike.
+- The sea of `PSArea` (`waterImage`, `seaUV`): r4bridge reads `lowerUV` and `upperUV`, but the sea is not tested. The sea of the outside rings is not tested.
+- The runways of Pacific Strike (`PSArea::ParseTriFile`, `PSMission::createRunwayEntity`) and the deck of the carriers.
+- `PSSound` with `R4Mixer`.
+- Tested here: the build of all the targets. The game is not tested.
 
 ## Audio
 

@@ -10,7 +10,7 @@
 
 #include "R4Mission.h"
 
-class R4Strike : public SCStrike {
+class R4Strike : public virtual SCStrike {
 public:
     R4Strike();
     ~R4Strike() override;
