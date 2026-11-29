@@ -3,11 +3,6 @@
 void EnhancedPSStrike::init() {
     PSStrike::init();
     this->orbitInit();
-    this->engineVolume = (std::min)(128, Config::getInstance().getInt("Sound", "engine_volume", 100));
-    if (this->engineVolume >= 0) {
-        this->engine_channel_volume = this->engineVolume;
-        printf("[enhanced] engine sound volume: %d of 128\n", this->engineVolume);
-    }
 }
 
 void EnhancedPSStrike::afterInput() {
@@ -16,4 +11,6 @@ void EnhancedPSStrike::afterInput() {
 
 void EnhancedPSStrike::afterCameraPlaced() {
     this->orbitAfterCameraPlaced();
+    // the APP step of the graph of the mission, with the camera of this frame
+    R4Strike::afterCameraPlaced();
 }

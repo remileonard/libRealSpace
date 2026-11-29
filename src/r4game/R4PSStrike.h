@@ -15,6 +15,9 @@
 class R4PSMission : public PSMission, public R4Mission {
 public:
     R4PSMission(std::string missionName, std::unordered_map<std::string, RSEntity *> *objCache);
+
+protected:
+    void placeOnGround(MISN_PART *part) override;
 };
 
 class R4PSStrike : public PSStrike, public R4Strike {

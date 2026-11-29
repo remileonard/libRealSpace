@@ -105,6 +105,8 @@ public:
     r4::gpu::Device &device() {
         return *device_;
     }
+    // the settings of the post process, changed live (msaa, palette, scanlines...); null before init
+    r4::render::PostSettings *postSettings();
     // the target of the frame: the one of the post process, null for the window
     r4::gpu::RenderTargetHandle frameTarget() const {
         return frameTarget_;
@@ -136,6 +138,8 @@ private:
     std::unique_ptr<r4::gpu::Device> device_;
     std::unique_ptr<r4::render::PostProcess> post_;
     r4::gpu::RenderTargetHandle frameTarget_;
+    // the frame was begun in the target of the post process: its end goes through it, even if a setting turned it off since
+    bool postBegun_ = false;
     std::unique_ptr<r4::render::Overlay> tv_;
     std::unique_ptr<R4Panel> panel_;
     std::unique_ptr<R4ConfigPanel> configPanel_;

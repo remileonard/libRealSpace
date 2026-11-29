@@ -1,11 +1,13 @@
 # Replacement F-16 airframe (`F-16DES.obj`)
 
-Higher-detail airframe for the F-16 (`F-16DES.IFF`). It is picked up automatically by the
-`neosc_enhanced` executable (`EnhancedEntity`): the file has the base name of the original
-entity and lives in `assets/models/` (copied there from `resources/models/` like the other
-resources). No configuration entry is needed; the original `neosc` ignores it. Flight model,
-hard points and gear stay original; only the visible geometry is replaced. An optional
-`# lift <m>` header line in the OBJ moves the afterburner child object along with the new model.
+Higher-detail airframe for the F-16 (`F-16DES.IFF`). R4nkine shows it in place of the model of the game
+(`R4Renderer`, in `neosc_r4`, `neosc_enhanced` and the other games on R4nkine): the file has the base name of the
+original entity and lives in `assets/DATA/OBJECTS/` (copied there from `resources/DATA/OBJECTS/` like the other
+resources). Any format of `r4::assets::loadModel` works there (glTF, OBJ, OpenFlight, and with Assimp FBX, COLLADA, 3DS...).
+`[R4nkine] replacement_models = false` shows the models of the game; in `neosc_enhanced`, the option "ENHANCED MODELS" (ALT+O)
+switches them at once. Flight model, hard points and gear stay original; only the visible geometry is replaced. An optional
+`# lift <m>` line in the head of an OBJ: the new airframe sits higher by lift than the original, and the afterburner child of
+the game stays at its place on it (the airframe is lowered by lift).
 
 ## Source and licence
 
@@ -36,7 +38,6 @@ next to this file. The rest of this repository is not affected by this licence
   hinge line are cut into separate, differently coloured faces (static, not animated).
 * Cockpit opening: the dark cockpit tub is cut along a smooth outline.
 * Livery: desert camouflage (sand, brown, khaki, grey-green on top and sides, grey
-  underside), written as fixed `usemtl rgb_RRGGBB` groups; colours are snapped to the
-  game palette at load time. The radome has no colour tag on purpose: untagged
-  faces take their colour from the original model and are used by the loader to detect
-  the triangle winding of the file.
+  underside), written as fixed `usemtl rgb_RRGGBB` groups (the OBJ loader of R4nkine gives each its colour).
+  The radome has no colour tag: the loader of R4nkine makes it grey. The faces are counter-clockwise
+  (the opposite of the faces of the game, as R4nkine wants them).

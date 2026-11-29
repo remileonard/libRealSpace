@@ -294,9 +294,14 @@ void R4Screen::initPostProcess() {
     s.vignette = std::clamp(R4Settings::number("vignette", s.vignette), 0.0f, 1.0f);
 }
 
+r4::render::PostSettings *R4Screen::postSettings() {
+    return post_ ? &post_->settings : nullptr;
+}
+
 void R4Screen::beginFrame() {
     frameTarget_ = r4::gpu::RenderTargetHandle{};
     const bool post = post_ && post_->active();
+    postBegun_ = post;
     if (!post && !xr_) {
         return;
     }
@@ -628,7 +633,7 @@ void R4Screen::refresh(void) {
         beginGpuTimer(GpuTimer::POST_PROCESS);
         if (vrFrame_ && frameTarget_.id == vrFrame_.id) {
             device_->copyRenderTargetToWindow(vrFrame_, 0, 0, this->width, this->height);
-        } else if (post_ && post_->active()) {
+        } else if (postBegun_) {
             post_->end(0, 0, this->width, this->height, this->width, this->height);
         }
         device_->endGpuTimer();

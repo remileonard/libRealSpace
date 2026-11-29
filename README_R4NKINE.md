@@ -1,4 +1,4 @@
-# R4nkine in libRealSpace: r4bridge, r4objviewer, neosc_r4 and neops_r4
+# R4nkine in libRealSpace: r4bridge, r4objviewer, neosc_r4, neops_r4 and the enhanced games
 
 This code, on the `r4nkine` branch of libRealSpace, connects **R4nkine** to **libRealSpace**. It reads nothing again.
 - libRealSpace reads the data, as before:
@@ -46,7 +46,8 @@ TOBIGTRE.TRE ──AssetManager──▶ TreEntry ──RSEntity::InitFromRAM─
 | `src/executables/r4soundplayer/` | `r4soundplayer`: a player of the sounds of the game, as `neosc_r4` plays them (refer to "Audio") |
 | `src/executables/neosc_r4/main.cpp` | `neosc_r4`: the `main` of neosc with `R4Screen`, `R4VGA`, `R4Loader`, `R4Renderer`, `R4Strike` and `R4Timer` |
 | `src/executables/neops_r4/main.cpp` | `neops_r4`: the `main` of neops with `R4Screen`, `R4VGA`, `R4Loader`, `R4Renderer`, `R4PSStrike` and `R4Timer` |
-| `cmake/R4nkine.cmake` | Adds R4nkine (local folder or FetchContent), r4bridge, r4objviewer, r4game, neosc_r4 and neops_r4 |
+| `src/enhanced/`, `src/executables/strike_commander_enhanced/`, `src/executables/ps_enhanced/` | `neosc_enhanced` and `neops_enhanced` on R4nkine (refer to "The enhanced games" and `src/enhanced/README.md`) |
+| `cmake/R4nkine.cmake` | Adds R4nkine (local folder or FetchContent), r4bridge, r4objviewer, r4game, neosc_r4, neops_r4 and the enhanced games |
 
 ## Build
 
@@ -243,6 +244,8 @@ lod_scale = 1
 ; distance (by the distance), fine, medium or coarse (Terrain Detail)
 terrain_lod = distance
 vsync = true
+; the models of ./assets/DATA/OBJECTS in place of those of the game (by the name of the entity: F-16DES.glb, .gltf, .obj...)
+replacement_models = true
 ; the dome of the game (sky and ground); without it, the background of the world is sky_color, as in r4objviewer, and the fog takes this color
 sky = true
 sky_color = 0.30, 0.42, 0.60
@@ -316,15 +319,60 @@ The settings of r4objviewer that are not here: **Textures** and **Gouraud by Ver
 **The classes.** `SCStrike` and `SCMission` are virtual bases. Thus, a flight and a mission can have the game of Pacific Strike and the view of R4nkine:
 - `R4PSStrike : PSStrike, R4Strike`. `PSStrike` and `R4Strike` do not override the same functions, except `createMission`: `R4PSStrike` makes a `R4PSMission`. Its `runFrame` removes the shadows of the model of the 3D cockpit of Pacific Strike (`PSCockpitDef::REAL.OBJS`).
 - `R4PSMission : PSMission, R4Mission`. It constructs `SCMission()`: `PSMission` loads the mission, then `R4Mission` makes its graph. `R4Mission` overrides no function of `SCMission`.
+- The height of the objects of the mission: `R4Mission::placeOnGround`, virtual, puts the lowest vertex of the model on the ground (the models of Strike Commander have their lowest vertex at their origin). `R4PSMission` keeps the height of the game: the origin on the ground (`getY`, which gives the ground of R4nkine). The hulls of the ships and the foundations of the buildings of Pacific Strike go under their origin (YAMATO 19.4 m, SHOKAKU 24.8 m, 58 of the 118 objects of type 3): with the lowest vertex on the ground, they were above it.
+- The sea: `PSArea` puts the sea triangles on an image of 512 x 512 (water1, 128 x 128, 4 x 4 times), for the texture coordinates from 0 to 1 of `SCRenderer`. In the atlas of the terrain, all the cells have the size of the largest image: with this image, the atlas was 4096 x 4096 (GUAM), and 16384 x 16384 (512 MB) with `texture_upscale = xbr4x`. Thus, `R4Renderer::useArea` gives the sea of a `PSArea` to `terrainModel` (`TerrainSea`): its triangles go out of the atlas into a mesh "sea", an unlit texture of water1 repeated every 2048 m, over the colors (the GL_DECAL of the game). On GUAM, the atlas is 1024 x 1024 (with no upscale).
+- The tiles: Pacific Strike has 3 images more before its harbors (islands in the sea, 220-225). Its images from 226 (harbors, downtowns, houses, fields, farm, orchards, villages) are those of Strike Commander, 3 numbers further (PS 251 is SC 248, PS 254 is SC 251). The buildings and the forests find their images by the numbers of Strike Commander (`kBuildings`, `ForestSettings`): `r4bridge::TileSet` and `scImage` give the number of Strike Commander of an image. `R4Renderer` selects `TileSet::PACIFIC_STRIKE` for a `PSArea`. Before, the towers of the downtown of Strike Commander (up to 283 m) were on the harbors of Pacific Strike, and the downtowns and the houses of Pacific Strike had no buildings.
+- The buildings of the 1940s (`TileSet::PACIFIC_STRIKE`): offices of 2 to 6 floors of 4 m (8 to 24 m), sheds at 0.45 to 0.7 of their height, houses of 3.5 to 8 m (15 m for the church of a village). The houses and the sheds have a roof of two slopes along their longer side, with the texture of the tile, and gables. The facades: boards with windows and shutters (houses), plaster with windows (offices), corrugated sheet (industry).
+- The instruments of the 3D cockpit (`PSVirtualCockpit`, also with `SCRenderer`): the chunk 3SPC gives the place of each instrument. For CORSCOCK, DANTCOCK and VENGCOCK, it is on the painted dial of the model (Corsair: panel at 2.51, instruments at 2.50, the same centers). For WILDCOCK (12 planes: Wildcat, Hellcat, Zero...), the painted dials of WILDPIT3 are at 2 x the 3SPC across and up, on a panel at 5.08, and the instruments were at 1.28, nearer than the near plane (1.5): a camera 2.52 in front of the origin of the model sees them on the dials. `PSVirtualCockpit::updateInstruments` puts them on the panel from this camera: 2.52 + 2 x the depth, 2 x the rest. The value is measured on 8 dials (within about 0.05); it is in no file found (REAL INFO, CKPT, EXTE, the views of the cockpit INFO).
 - Changes in libRealSpace: `R4Strike`, `R4Mission` and `PSMission` have virtual bases (`PSStrike` already had one); `PSProg` casts its mission to `PSMission` with `dynamic_cast` (a `static_cast` from a virtual base does not compile).
 
 **Not done and not tested.**
 - The turrets of the ships: `R4Mission` makes the nodes of the children (`chld`) of the planes only (the wheels).
 - The propellers and the other animated parts of the planes of Pacific Strike.
-- The sea of `PSArea` (`waterImage`, `seaUV`): r4bridge reads `lowerUV` and `upperUV`, but the sea is not tested. The sea of the outside rings is not tested.
+- The instruments of WILDCOCK in the game.
+- The buildings of the 1940s in the game. On a slope, a building has its roof above the highest corner of its ground (as in Strike Commander): on the harbors at the foot of a cliff and on JAPAN, some roofs are 40 to 90 m above the lowest corner.
+- The sea and the heights of the objects in the game. The outside rings keep the colors: the sea there has no texture.
 - The runways of Pacific Strike (`PSArea::ParseTriFile`, `PSMission::createRunwayEntity`) and the deck of the carriers.
 - `PSSound` with `R4Mixer`.
-- Tested here: the build of all the targets. The game is not tested.
+- Tested here: the build of all the targets; with a program that reads `PACIFIC.DAT` (CORALSEA, ESOLOMON, GUAM): all the images of the maps are there, and `terrainModel` makes the sea mesh and the smaller atlas. The game is not tested.
+
+## The enhanced games on R4nkine
+
+`neosc_enhanced` and `neops_enhanced` are `neosc_r4` and `neops_r4` with the flights of `src/enhanced`: `EnhancedStrike :
+EnhancedOrbit<R4Strike>` and `EnhancedPSStrike : EnhancedOrbit<R4PSStrike>`. `cmake/R4nkine.cmake` builds them. The old
+`EnhancedRenderer`, `EnhancedScreen`, `EnhancedMission`, `EnhancedEntity`, `EnhancedCockpit` and `EnhancedVirtualCockpit` are
+removed: the game makes no GL call. Refer to `src/enhanced/README.md` for the features.
+
+What R4nkine does for them, in `r4game`:
+- **Replacement models**: `R4Renderer` loads `./assets/DATA/OBJECTS/<name of the entity>` (glTF, OBJ, OpenFlight; FBX, COLLADA, 3DS... with
+  Assimp) with `r4::assets::loadModel`. The node of the entity is then a `Switch` with the model of the game and this model, turned
+  back to the axes of the game. `[R4nkine] replacement_models` and `R4Renderer::showReplacements` select one. This applies to
+  `neosc_r4` and `neops_r4` too. The F-16 of the old `assets/models` is now in `resources/DATA/OBJECTS`. Its faces are
+  counter-clockwise, as R4nkine wants them (the old loader turned them to the order of the game).
+- **HD textures** (`[Video] hd_textures`): `R4Renderer::convert` replaces the images of a model by the PNG of `./assets/hdtex`.
+- **The camera**: `R4Renderer::viewMatrix()` and `projectionMatrix()`, for the effects that were reading the GL matrices.
+- **Images over the frame**: `ScreenImage` (in `src/enhanced`) shows an RGBA image with an overlay of R4nkine, between
+  `R4Screen::beginGamePass` and `endGamePass`: the G-force effect and the panels of `GameUI`.
+- **MSAA option**: `R4Screen::postSettings()` gives the settings of the post process; the option sets `msaa`. A frame begun in the
+  target of the post process ends through it, even if a setting turned it off during the frame.
+
+- **The rendering of the old `EnhancedRenderer`** (`[Video]` keys, 0 by default, thus also in `neosc_r4` and `neops_r4`):
+  - `terrain_detail` and `water_waves`: `r4bridge::terrainModel` (`TerrainDetail`) adds to the finest level of each block a mesh of
+    a noise multiplied on the ground (`AlphaMode::MULTIPLY` of R4nkine), and two layers of waves that drift (`uvScroll`) and fade
+    from 8 to 30 km (`fadeStart`, `fadeEnd`);
+  - `runway_texture`: `r4bridge::overlayModel` (`hdSize`) makes each tile of the runways again at this size on the CPU (the
+    algorithm of the old `RunwayTexture`, from the palette pixels), with a material for each tile, and a grain on the markings;
+  - `cloud_shading`: `R4Renderer::makeClouds` lights the puffs by the light of the objects; the soft sprites are drawn facing the
+    camera at each frame (`renderClouds`), up to 70 km;
+  - `cockpit_metal`: `R4Renderer::metalDetail` adds to the model of an entity (the 3D cockpit) a multiplied brushed metal on its
+    flat colored faces.
+  - `remakeArea()` makes the area again at the next `useArea`; `R4Mission` takes the new nodes when `areaVersion()` changes.
+- **R4nkine**: these need its commit d213110 (`AlphaMode::MULTIPLY`, `BlendMode::MODULATE`, `Material::uvScroll`, `fadeStart`,
+  `fadeEnd`). With FetchContent, `main` has them only after the merge of the branch; else configure with `R4NKINE_DIR`.
+
+The effects (exhaust, vortices, smoke, splashes, glass) are triangles made on the CPU at each frame.
+
+Tested here: the build of all the targets against the local R4nkine (`R4NKINE_DIR`), and the tests of R4nkine. The games are not tested.
 
 ## Audio
 

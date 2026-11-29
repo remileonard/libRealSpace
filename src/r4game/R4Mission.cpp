@@ -188,7 +188,8 @@ void R4Mission::setModel(r4::scene::Node &node, RSEntity *entity) {
 
 void R4Mission::useArea() {
     R4Renderer *r = activeRenderer();
-    if (!r || this->area == area_) {
+    // a new area, or the renderer makes it again (an option changed): the nodes of the terrain are new
+    if (!r || (this->area == area_ && !r->areaDirty() && r->areaVersion() == areaVersion_)) {
         return;
     }
     area_ = this->area;
@@ -205,6 +206,7 @@ void R4Mission::useArea() {
         keepOut.push_back({actor->object->position.x, actor->object->position.z, std::max(radius * 1.2f, 40.0f)});
     }
     r->useArea(area_, &keepOut);
+    areaVersion_ = r->areaVersion();
     for (const r4::scene::NodePtr &node : {r->terrain(), r->overlay(), r->forests(), r->buildings()}) {
         if (node) {
             terrain_->addChild(node);
@@ -365,15 +367,19 @@ void R4Mission::updatePlane(PlanePlace &place, SCPlane *plane, SCMissionActors *
     place.loaded = loaded_;
 }
 
+// not RSArea::getY: the lowest vertex of a model of Strike Commander is at its origin, on the ground
+void R4Mission::placeOnGround(MISN_PART *part) {
+    Vector3D orientation = {360.0f - (float)part->azymuth + 90.0f, (float)part->pitch, -(float)part->roll};
+    part->position.y = r4bridge::onGround(this->area, part->entity, degreePlacement(part->position, orientation), false)[3].y;
+}
+
 void R4Mission::placeObject(SCMissionActors *actor) {
     Place &place = objects_[actor];
     MISN_PART *part = actor->object;
     if (!place.node) {
         place.node = group("object");
         place.range = rangeOf(*place.node);
-        // its height in the game, once: its lowest vertex on the LVL0 triangles that the renderer draws, not RSArea::getY
-        Vector3D orientation = {360.0f - (float)part->azymuth + 90.0f, (float)part->pitch, -(float)part->roll};
-        part->position.y = r4bridge::onGround(this->area, part->entity, degreePlacement(part->position, orientation), false)[3].y;
+        placeOnGround(part);
         place.parent = &objectParent(part);
         place.parent->addChild(place.node);
         Place *p = &place;

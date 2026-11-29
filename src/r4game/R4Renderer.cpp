@@ -10,8 +10,13 @@
 
 #include "realspace/RSArea.h"
 #include "realspace/RSEntity.h"
+#include "realspace/RSImage.h"
 #include "realspace/RSMission.h"
+#include "pacific_strike/PSArea.h"
 #include "engine/Config.hpp"
+
+#include "r4/assets/model.h"
+#include "r4/axes.h"
 
 #include <glm/gtc/type_ptr.hpp>
 
@@ -170,6 +175,12 @@ void R4Settings::load() {
     treeDetailKm = std::max(0.1f, number("tree_detail_km", treeDetailKm));
     treeKm = std::max(treeDetailKm, number("tree_km", treeKm));
     buildings = config.getBool("R4nkine", "buildings", buildings);
+    replacementModels = config.getBool("R4nkine", "replacement_models", replacementModels);
+    hdTextures = config.getBool("Video", "hd_textures", hdTextures);
+    terrainDetail = std::clamp(config.getInt("Video", "terrain_detail", terrainDetail), 0, 100);
+    waterWaves = std::clamp(config.getInt("Video", "water_waves", waterWaves), 0, 100);
+    cloudShading = std::clamp(config.getInt("Video", "cloud_shading", cloudShading), 0, 100);
+    runwayTexture = std::clamp(config.getInt("Video", "runway_texture", runwayTexture), 0, 4096);
     const std::map<std::string, r4::assets::Upscale> upscales{{"none", r4::assets::Upscale::NONE}, {"2xsai", r4::assets::Upscale::SAI_2X}, {"xbr2x", r4::assets::Upscale::XBR_2X}, {"xbr4x", r4::assets::Upscale::XBR_4X}};
     auto it = upscales.find(config.getString("R4nkine", "texture_upscale", "none"));
     upscale = it != upscales.end() ? it->second : r4::assets::Upscale::NONE;
@@ -239,6 +250,7 @@ void R4Renderer::release() {
     sky_.reset();
     skyPlace_.reset();
     models_.clear();
+    replacements_.clear();
     terrain_.reset();
     overlay_.reset();
     forests_.reset();
@@ -467,11 +479,244 @@ void R4Renderer::noShadows(RSEntity *object) {
 }
 
 // any thread: toModel reads the entity and the palette
+namespace {
+
+// the name of the entity without its folder and its extension: ..\\..\\DATA\\OBJECTS\\F-16DES.IFF gives F-16DES
+std::string baseName(const std::string &name) {
+    size_t start = name.find_last_of("/\\");
+    start = start == std::string::npos ? 0 : start + 1;
+    size_t end = name.find_last_of('.');
+    if (end == std::string::npos || end < start) {
+        end = name.size();
+    }
+    return name.substr(start, end - start);
+}
+
+// "# lift <m>" in the head of an OBJ: the replaced airframe sits higher than the original by lift, and the afterburner of the game
+// follows it; 0 without
+float liftOf(const std::string &path) {
+    FILE *f = std::fopen(path.c_str(), "r");
+    if (!f) {
+        return 0.0f;
+    }
+    float lift = 0.0f;
+    char line[512];
+    for (int i = 0; i < 20 && std::fgets(line, sizeof line, f); i++) {
+        if (std::sscanf(line, "# lift %f", &lift) == 1) {
+            break;
+        }
+    }
+    std::fclose(f);
+    return lift;
+}
+
+// the model that replaces an entity: ./assets/DATA/OBJECTS/<name> in a format of r4::assets::loadModel; null without one
+std::shared_ptr<r4::assets::Model> replacementOf(RSEntity *object, float &lift) {
+    lift = 0.0f;
+    const std::string base = "./assets/DATA/OBJECTS/" + baseName(object->name);
+    for (const char *ext : {".glb", ".gltf", ".obj", ".fbx", ".dae", ".3ds", ".flt", ".GLB", ".GLTF", ".OBJ", ".FBX", ".DAE", ".3DS", ".FLT"}) {
+        const std::string path = base + ext;
+        if (FILE *f = std::fopen(path.c_str(), "rb")) {
+            std::fclose(f);
+            std::string error;
+            std::shared_ptr<r4::assets::Model> model = r4::assets::loadModel(path, &error);
+            if (!model) {
+                std::printf("[R4Renderer] %s: %s\n", path.c_str(), error.c_str());
+                return nullptr;
+            }
+            lift = liftOf(path);
+            std::printf("[R4Renderer] %s replaces %s\n", path.c_str(), object->name.c_str());
+            return model;
+        }
+    }
+    return nullptr;
+}
+
+// the images of an entity replaced by ./assets/hdtex/<8 first characters, the others _>_<width>x<height>.png, of any larger size
+void hdImages(RSEntity *object, r4::assets::Model &model) {
+    for (RSImage *src : object->images) {
+        if (!src || src->nbframes > 1) {
+            continue;
+        }
+        char name[9] = {0};
+        for (int i = 0; i < 8 && src->name[i]; i++) {
+            const char c = src->name[i];
+            const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+            name[i] = ok ? c : '_';
+        }
+        if (!name[0]) {
+            continue;
+        }
+        const std::string path = std::string("./assets/hdtex/") + name + "_" + std::to_string(src->width) + "x" + std::to_string(src->height) + ".png";
+        FILE *f = std::fopen(path.c_str(), "rb");
+        if (!f) {
+            continue;
+        }
+        std::fclose(f);
+        r4::assets::Image hd;
+        if (!r4::assets::loadImage(path, hd) || hd.width <= 0 || hd.height <= 0) {
+            continue;
+        }
+        if (hd.channels != 4) {
+            std::vector<uint8_t> rgba((size_t)hd.width * hd.height * 4, 255);
+            for (size_t i = 0; i < (size_t)hd.width * hd.height; i++) {
+                for (int k = 0; k < std::min(hd.channels, 3); k++) {
+                    rgba[i * 4 + k] = hd.pixels[i * hd.channels + k];
+                }
+            }
+            hd.pixels = std::move(rgba);
+            hd.channels = 4;
+        }
+        for (r4::assets::Image &image : model.images) {
+            if (image.name == src->name) {
+                hd.name = image.name;
+                hd.clampS = image.clampS;
+                hd.clampT = image.clampT;
+                hd.mipmaps = true;
+                image = hd;
+            }
+        }
+    }
+}
+
+// brushed metal on the flat colored faces of a model (the old pass of EnhancedRenderer): horizontal streaks, grain, panel seams
+// and rivets, mapped along the main axis of each face, 4 units for a repeat; at half its value, as MULTIPLY doubles it
+void addMetal(r4::assets::Model &model) {
+    using namespace r4::assets;
+    const int n = 128;
+    Image img;
+    img.name = "brushed metal";
+    img.width = n;
+    img.height = n;
+    img.channels = 4;
+    img.mipmaps = true;
+    img.pixels.resize((size_t)n * n * 4);
+    uint32_t seed = 0x1234abcd;
+    auto rnd = [&seed]() {
+        seed = seed * 1664525u + 1013904223u;
+        return (float)((seed >> 8) & 0xffff) / 65535.0f;
+    };
+    std::vector<float> row(n);
+    for (int y = 0; y < n; y++) {
+        row[y] = rnd();
+    }
+    const int rivets[4][2] = {{18, 18}, {110, 18}, {18, 110}, {110, 110}};
+    for (int y = 0; y < n; y++) {
+        for (int x = 0; x < n; x++) {
+            float v = 0.84f + 0.10f * row[y] + 0.06f * rnd();
+            if (x == 0 || y == 0) {
+                v *= 0.55f;
+            } else if (x == 1 || y == 1) {
+                v *= 0.80f;
+            }
+            for (const auto &r : rivets) {
+                const int d2 = (x - r[0]) * (x - r[0]) + (y - r[1]) * (y - r[1]);
+                if (d2 <= 2) {
+                    v = 1.0f;
+                } else if (d2 <= 7) {
+                    v *= 0.6f;
+                }
+            }
+            uint8_t *p = &img.pixels[((size_t)y * n + x) * 4];
+            p[0] = p[1] = p[2] = (uint8_t)(std::min(v, 1.0f) * 0.5f * 255.0f);
+            p[3] = 255;
+        }
+    }
+    model.images.push_back(std::move(img));
+    const int image = (int)model.images.size() - 1;
+    int metal[2] = {-1, -1};
+    for (int twoSided = 0; twoSided < 2; twoSided++) {
+        Material m;
+        m.name = twoSided ? "brushed metal, two-sided" : "brushed metal";
+        m.shading = Shading::UNLIT;
+        m.diffuseImage = image;
+        m.alpha = AlphaMode::MULTIPLY;
+        m.decal = true;
+        m.doubleSided = twoSided != 0;
+        m.castShadows = false;
+        m.receiveShadows = false;
+        model.materials.push_back(m);
+        metal[twoSided] = (int)model.materials.size() - 1;
+    }
+    std::map<int, int> metalOf;
+    const size_t count = model.meshes.size();
+    for (size_t i = 0; i < count; i++) {
+        const Mesh &src = model.meshes[i];
+        if (src.material < 0 || src.primitive != Primitive::TRIANGLES || model.materials[src.material].name.rfind("palette ramp", 0) != 0) {
+            continue;
+        }
+        Mesh out;
+        out.name = src.name + " metal";
+        out.material = metal[model.materials[src.material].doubleSided ? 1 : 0];
+        for (size_t t = 0; t + 2 < src.indices.size(); t += 3) {
+            const r4::Vec3 p[3] = {src.vertices[src.indices[t]].position, src.vertices[src.indices[t + 1]].position, src.vertices[src.indices[t + 2]].position};
+            const r4::Vec3 face = r4::cross(p[1] - p[0], p[2] - p[0]);
+            const float ax = std::abs(face.x);
+            const float ay = std::abs(face.y);
+            const float az = std::abs(face.z);
+            const r4::Vec3 normal = r4::length(face) > 0 ? r4::normalize(face) : r4::Vec3{0.0f, 1.0f, 0.0f};
+            for (const r4::Vec3 &q : p) {
+                Vertex v;
+                v.position = q;
+                v.normal = normal;
+                v.uv = ay >= ax && ay >= az ? r4::Vec2{q.x * 0.25f, q.z * 0.25f} : ax >= az ? r4::Vec2{q.z * 0.25f, q.y * 0.25f} : r4::Vec2{q.x * 0.25f, q.y * 0.25f};
+                out.vertices.push_back(v);
+                out.indices.push_back((uint32_t)out.vertices.size() - 1);
+            }
+        }
+        if (out.indices.empty()) {
+            continue;
+        }
+        out.computeBounds();
+        metalOf[(int)i] = (int)model.meshes.size();
+        model.meshes.push_back(std::move(out));
+    }
+    for (Node &node : model.nodes) {
+        const std::vector<int> meshes = node.meshes;
+        for (int mesh : meshes) {
+            auto it = metalOf.find(mesh);
+            if (it != metalOf.end()) {
+                node.meshes.push_back(it->second);
+            }
+        }
+    }
+}
+
+} // namespace
+
+void R4Renderer::metalDetail(RSEntity *object, bool on) {
+    if (!object || (metal_.count(object) != 0) == on) {
+        return;
+    }
+    if (on) {
+        metal_.insert(object);
+    } else {
+        metal_.erase(object);
+    }
+    models_.erase(object);
+}
+
 std::shared_ptr<r4::assets::Model> R4Renderer::convert(RSEntity *object) {
     if (!renderer_ || !object || object->vertices.empty()) {
         return nullptr;
     }
-    return r4bridge::toModel(object, palette, terrain_ranges, objectLighting(), r4bridge::Axes::REAL_SPACE);
+    std::shared_ptr<r4::assets::Model> model = r4bridge::toModel(object, palette, terrain_ranges, objectLighting(), r4bridge::Axes::REAL_SPACE);
+    if (model && settings_.hdTextures) {
+        hdImages(object, *model);
+    }
+    if (model && metal_.count(object)) {
+        addMetal(*model);
+    }
+    return model;
+}
+
+void R4Renderer::showReplacements(bool on) {
+    settings_.replacementModels = on;
+    for (const std::weak_ptr<r4::scene::Switch> &weak : replacements_) {
+        if (std::shared_ptr<r4::scene::Switch> sw = weak.lock()) {
+            sw->setValue(on ? 1 : 0);
+        }
+    }
 }
 
 r4::scene::NodePtr R4Renderer::upload(RSEntity *object, const std::shared_ptr<r4::assets::Model> &model) {
@@ -482,11 +727,34 @@ r4::scene::NodePtr R4Renderer::upload(RSEntity *object, const std::shared_ptr<r4
             m.receiveShadows = false;
         }
     }
+    float lift = 0.0f;
+    std::shared_ptr<r4::assets::Model> replacement = model ? replacementOf(object, lift) : nullptr;
+    if (replacement && unshadowed_.count(object)) {
+        for (r4::assets::Material &m : replacement->materials) {
+            m.castShadows = false;
+            m.receiveShadows = false;
+        }
+    }
     if (model) {
         R4Screen *screen = R4Screen::current();
         screen->device().beginHostInterop();
         R4Screen::countInterop();
         node = renderer_->upload(*model);
+        if (replacement) {
+            // the loaded model is in R4nkine's axes (Z up): turned back to libRealSpace's, the axes of the game (x forward, y up);
+            // lowered by its lift, the afterburner child of the game is at its place on it
+            auto turned = r4::scene::make<r4::scene::Group>();
+            turned->setName("DATA/OBJECTS " + object->name);
+            turned->setMatrix(r4::translate({0.0f, -lift, 0.0f}) * r4::axes::toYUpMatrix());
+            turned->addChild(renderer_->upload(*replacement));
+            auto sw = r4::scene::make<r4::scene::Switch>();
+            sw->setName(object->name);
+            sw->addChild(node);
+            sw->addChild(turned);
+            sw->setValue(settings_.replacementModels ? 1 : 0);
+            replacements_.push_back(sw);
+            node = sw;
+        }
         screen->device().endHostInterop();
     }
     models_.emplace(object, node);
@@ -526,9 +794,11 @@ void R4Renderer::preloadModels(const std::vector<RSEntity *> &objects) {
 
 void R4Renderer::useArea(RSArea *area, const std::vector<r4::Vec3> *keepOut) {
     const bool newKeepOut = keepOut != nullptr && *keepOut != keepOut_;
-    if ((area == area_ && !newKeepOut) || !renderer_) {
+    if ((area == area_ && !newKeepOut && !areaDirty_) || !renderer_) {
         return;
     }
+    const bool remake = areaDirty_;
+    areaDirty_ = false;
     flush();
     if (area != area_) {
         // a new mission can free its entities and make others at the same addresses
@@ -544,7 +814,12 @@ void R4Renderer::useArea(RSArea *area, const std::vector<r4::Vec3> *keepOut) {
     if (keepOut != nullptr) {
         keepOut_ = *keepOut;
     }
-    const bool newArea = area != area_;
+    if (remake) {
+        terrain_.reset();
+        overlay_.reset();
+        clouds_.reset();
+    }
+    const bool newArea = area != area_ || remake;
     const Uint64 start = SDL_GetPerformanceCounter();
     area_ = area;
     forests_.reset();
@@ -561,15 +836,27 @@ void R4Renderer::useArea(RSArea *area, const std::vector<r4::Vec3> *keepOut) {
         light.lighting = lighting;
         light.dynamic = settings_.sunTerrain;
         light.relief = settings_.terrainRelief;
-        terrain = r4bridge::terrainModel(area, palette, {0, 40000, 100000, 1e30f}, light);
-        overlay = r4bridge::overlayModel(area, palette, area->objectOverlay, r4bridge::OVERLAY_IMAGE_BASE, 128.0f, false);
+        // the sea of Pacific Strike out of the atlas: its image of 512 x 512 would make all the cells of the atlas as large
+        r4bridge::TerrainSea sea;
+        if (PSArea *ps = dynamic_cast<PSArea *>(area)) {
+            sea.image = ps->seaImage() == 0xFF ? -1 : ps->seaImage();
+            sea.tile = ps->seaTile();
+            sea.tileMeters = PSArea::SEA_TILE_METERS;
+        }
+        r4bridge::TerrainDetail detail;
+        detail.detail = settings_.terrainDetail;
+        detail.waves = settings_.waterWaves;
+        terrain = r4bridge::terrainModel(area, palette, {0, 40000, 100000, 1e30f}, light, sea, detail);
+        overlay = r4bridge::overlayModel(area, palette, area->objectOverlay, r4bridge::OVERLAY_IMAGE_BASE, 128.0f, false, settings_.runwayTexture);
     }
     std::vector<r4::Vec3> around = keepOut_;
     for (const MapObject &object : area->objects) {
         around.push_back({object.position.x, object.position.z, 40.0f});
     }
     size_t buildings = 0;
-    std::shared_ptr<r4::assets::Model> city = settings_.buildings ? r4bridge::cityModel(area, palette, lighting, around, &buildings) : nullptr;
+    // the images of Pacific Strike, 3 numbers further than those of Strike Commander from its harbors, and its buildings of the 1940s
+    const r4bridge::TileSet tiles = dynamic_cast<PSArea *>(area) ? r4bridge::TileSet::PACIFIC_STRIKE : r4bridge::TileSet::STRIKE_COMMANDER;
+    std::shared_ptr<r4::assets::Model> city = settings_.buildings ? r4bridge::cityModel(area, palette, lighting, around, &buildings, tiles) : nullptr;
     R4Screen *screen = R4Screen::current();
     screen->device().beginHostInterop();
     R4Screen::countInterop();
@@ -592,6 +879,7 @@ void R4Renderer::useArea(RSArea *area, const std::vector<r4::Vec3> *keepOut) {
     if (settings_.forests) {
         forests_ = makeForests(area, trees);
     }
+    areaVersion_++;
     areaStats_.trees = trees;
     areaStats_.buildings = buildings;
     areaStats_.clouds = clouds_ ? clouds_->children().size() : 0;
@@ -609,6 +897,7 @@ r4::scene::NodePtr R4Renderer::makeForests(RSArea *area, size_t &trees) {
     fs.mode = settings_.forestMode;
     fs.density = settings_.forestDensity;
     fs.palette = &palette;
+    fs.tiles = dynamic_cast<PSArea *>(area) ? r4bridge::TileSet::PACIFIC_STRIKE : r4bridge::TileSet::STRIKE_COMMANDER;
     for (const r4::Vec3 &k : keepOut_) {
         fs.keepOut.push_back({k.x, k.y, std::max(k.z * 2, 150.0f)});
     }
@@ -1030,11 +1319,74 @@ void R4Renderer::renderClouds(RSArea *area) {
     if (clouds_) {
         items_.push_back({clouds_, r4::Mat4(1.0f)});
     }
+    if (cloudSprites_.empty()) {
+        return;
+    }
+    // the soft sprites of the lit clouds, facing the camera, in front of it and up to 70 km
+    if (cloudSpriteTexture_ == 0) {
+        const int n = 64;
+        std::vector<uint8_t> px((size_t)n * n * 4);
+        auto hash = [](int x, int y) {
+            uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u;
+            h = (h ^ (h >> 13)) * 1274126177u;
+            h ^= h >> 16;
+            return (float)(h & 0xffff) / 65535.0f;
+        };
+        for (int y = 0; y < n; y++) {
+            for (int x = 0; x < n; x++) {
+                const float dx = (x + 0.5f) / n * 2.0f - 1.0f;
+                const float dy = (y + 0.5f) / n * 2.0f - 1.0f;
+                // a value noise on a coarse grid bends the edge
+                const float fx = (float)x / n * 8.0f;
+                const float fy = (float)y / n * 8.0f;
+                const int ix = (int)fx;
+                const int iy = (int)fy;
+                float tx = fx - ix;
+                float ty = fy - iy;
+                tx = tx * tx * (3.0f - 2.0f * tx);
+                ty = ty * ty * (3.0f - 2.0f * ty);
+                const float n0 = hash(ix, iy) * (1.0f - tx) + hash(ix + 1, iy) * tx;
+                const float n1 = hash(ix, iy + 1) * (1.0f - tx) + hash(ix + 1, iy + 1) * tx;
+                const float r = std::sqrt(dx * dx + dy * dy) + (n0 * (1.0f - ty) + n1 * ty - 0.5f) * 0.35f;
+                float a = std::clamp(1.0f - r, 0.0f, 1.0f);
+                a = a * a * (3.0f - 2.0f * a);
+                uint8_t *d = &px[((size_t)y * n + x) * 4];
+                d[0] = d[1] = d[2] = 255;
+                d[3] = (uint8_t)(a * 255.0f);
+            }
+        }
+        cloudSpriteTexture_ = createTexture(n, n, px.data(), false);
+    }
+    auto it = effectTextures_.find(cloudSpriteTexture_);
+    if (it == effectTextures_.end()) {
+        return;
+    }
+    BatchKey key;
+    key.texture = it->second.id;
+    key.blend = Blend::ALPHA;
+    key.depthTest = true;
+    key.depthWrite = false;
+    const Point3D eye = camera.getPosition();
+    const r4::Mat4 &v = view_.view;
+    const Vector3D right = {v[0][0], v[1][0], v[2][0]};
+    const Vector3D up = {v[0][1], v[1][1], v[2][1]};
+    const r4::Vec3 forward = {-v[0][2], -v[1][2], -v[2][2]};
+    const float reach = 70000.0f;
+    for (const CloudSprite &sprite : cloudSprites_) {
+        const r4::Vec3 d = sprite.position - r4::Vec3{eye.x, eye.y, eye.z};
+        if (d.x * d.x + d.z * d.z > reach * reach || r4::dot(d, forward) < -sprite.size) {
+            continue;
+        }
+        const Vector3D c = {sprite.position.x, sprite.position.y, sprite.position.z};
+        const Vector3D corners[4] = {c - right * sprite.size - up * sprite.size, c + right * sprite.size - up * sprite.size, c + right * sprite.size + up * sprite.size, c - right * sprite.size + up * sprite.size};
+        quad(key, corners, sprite.color);
+    }
 }
 
 // SCRenderer::renderClouds as a graph: a geode by cloud with all its puffs in one mesh, culled by its bounds.
 // The puffs are white, so their blend gives the same color in any order: no sort by the distance.
 r4::scene::NodePtr R4Renderer::makeClouds(RSArea *area) {
+    cloudSprites_.clear();
     if (area->clouds.empty()) {
         return nullptr;
     }
@@ -1048,6 +1400,18 @@ r4::scene::NodePtr R4Renderer::makeClouds(RSArea *area) {
     auto clouds = r4::scene::make<r4::scene::Group>();
     clouds->setName("clouds");
     const uint32_t row = kCloudSlices + 1;
+    // [Video] cloud_shading: the puffs lit by the sun (bright tops, grey-blue undersides), the value is the contrast, and soft sprites
+    // on their surface (EnhancedRenderer of before)
+    const bool lit = settings_.cloudShading > 0;
+    const float contrast = std::min(100, settings_.cloudShading) / 100.0f;
+    const Vector3D sun = this->object_light_direction;
+    auto shade = [&](r4::Vec3 n) {
+        float l = std::clamp(0.5f + 0.5f * (n.x * sun.x + n.y * sun.y + n.z * sun.z), 0.0f, 1.0f);
+        l = l * l * (3.0f - 2.0f * l);
+        const r4::Vec3 dark{0.58f, 0.64f, 0.78f};
+        const r4::Vec3 light{1.0f, 0.98f, 0.94f};
+        return r4::Vec3(1.0f) + (dark + (light - dark) * l - r4::Vec3(1.0f)) * contrast;
+    };
     for (const Cloud &c : area->clouds) {
         r4::assets::Mesh mesh;
         mesh.name = "cloud";
@@ -1061,8 +1425,27 @@ r4::scene::NodePtr R4Renderer::makeClouds(RSArea *area) {
                     v.position = {c.position.x + p.ox + p.rx * cosf(phi) * cosf(theta), c.position.y + p.oy + p.ry * sinf(phi), c.position.z + p.oz + p.rz * cosf(phi) * sinf(theta)};
                     v.normal = {0, 1, 0};
                     v.color = packColor({1, 1, 1, c.alpha * (sinf(phi) + 1.0f) * 0.5f});
+                    if (lit) {
+                        // the normal of an ellipsoid: the unit position divided by the radii
+                        const r4::Vec3 u{cosf(phi) * cosf(theta), sinf(phi), cosf(phi) * sinf(theta)};
+                        const r4::Vec3 n = r4::normalize(r4::Vec3{u.x / p.rx, u.y / p.ry, u.z / p.rz});
+                        const r4::Vec3 rgb = shade(n);
+                        v.color = packColor({rgb.x, rgb.y, rgb.z, c.alpha * (0.25f + 0.75f * (u.y + 1.0f) * 0.5f)});
+                    }
                     mesh.vertices.push_back(v);
                 }
+            }
+            for (int k = 0; lit && k < 3; k++) {
+                const float h1 = std::abs(sinf(p.ox * 0.0123f + p.oz * 0.0371f + k * 2.399f));
+                const float h2 = std::abs(sinf(p.oz * 0.0217f - p.ox * 0.0089f + k * 1.713f));
+                const float angle = k * 2.094f + h1 * 1.5f;
+                const r4::Vec3 dir = r4::normalize(r4::Vec3{cosf(angle), 0.25f + 0.6f * h2, sinf(angle)});
+                CloudSprite sprite;
+                sprite.position = {c.position.x + p.ox + dir.x * p.rx * 0.85f, c.position.y + p.oy + dir.y * p.ry * 0.85f, c.position.z + p.oz + dir.z * p.rz * 0.85f};
+                sprite.size = 0.55f * (p.rx + p.rz) * 0.5f;
+                const r4::Vec3 rgb = shade(dir);
+                sprite.color = {rgb.x, rgb.y, rgb.z, 0.32f * c.alpha};
+                cloudSprites_.push_back(sprite);
             }
             for (uint32_t ring = 0; ring < (uint32_t)kCloudRings; ring++) {
                 for (uint32_t s = 0; s < (uint32_t)kCloudSlices; s++) {

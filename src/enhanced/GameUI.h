@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 #include "../engine/Texture.h"
+#include "ScreenImage.h"
 
 class RSFont;
 class FrameBuffer;
@@ -10,7 +11,7 @@ namespace enhanced {
 
 /**
  * Small immediate-mode UI in the look of the game's main menu: a panel of any size cut from the silver board, buttons with
- * bevel and free text, and a mouse cursor. Everything is drawn into a 400x250 palette picture, uploaded as one texture and
+ * bevel and free text, and a mouse cursor. Everything is drawn into a 400x250 palette picture, shown as an image of R4nkine and
  * drawn over the finished frame.
  */
 class GameUI {
@@ -44,7 +45,7 @@ private:
     void fillRect(int x, int y, int w, int h, uint8_t color);
     uint8_t nearestColor(int r, int g, int b) const;
     bool drawButton(int x, int y, int w, int h, const char *text, bool pressed, uint8_t fill);
-    void drawCursor(float scale) const;
+    void drawCursor(float scale);
     int textWidth(const std::string &text) const;
     void drawText(FrameBuffer *target, int x, int y, const std::string &text);
 
@@ -62,7 +63,13 @@ private:
     int capHeight{7};
     uint8_t onBody{0};
     uint8_t onHover{0};
-    unsigned int texture{0};
+    // the picture, the darkening under a menu and the cursor, over the frame of the game
+    r4::raster::Surface image;
+    r4::raster::Surface shadeImage;
+    r4::raster::Surface cursorImage;
+    ScreenImage pictureLayer;
+    ScreenImage shadeLayer;
+    ScreenImage cursorLayer;
 
     float viewW{1.0f};
     float viewH{1.0f};

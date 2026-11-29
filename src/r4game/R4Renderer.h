@@ -71,6 +71,16 @@ struct R4Settings {
     };
     TerrainLod terrainLod = TerrainLod::BY_DISTANCE;
     bool vsync = true;
+    // the models of ./assets/DATA/OBJECTS in place of those of the game, by the name of the entity (F-16DES.IFF: F-16DES.glb, .gltf, .obj...)
+    bool replacementModels = true;
+    // the images of the models from ./assets/hdtex/<8 first characters of the name>_<width>x<height>.png ([Video] hd_textures)
+    bool hdTextures = false;
+    // [Video] of the enhanced games: a detail on the terrain and waves on the water (strengths 0 to 100), the clouds lit by the sun (the
+    // contrast, 0 to 100), the runways in high resolution (the size of a tile, 0 off)
+    int terrainDetail = 0;
+    int waterWaves = 0;
+    int cloudShading = 0;
+    int runwayTexture = 0;
     // the panel of the target camera in front of the view of the 3D cockpit
     bool targetOverlay = true;
     // the dome of the game (sky and ground); without it, the frame of the world is cleared to skyColor, also the color of the fog
@@ -106,6 +116,28 @@ public:
 
     // a graph drawn by the next pass, in world space (libRealSpace axes)
     void addScene(const r4::scene::NodePtr &root);
+    // the camera of the view being drawn: world (libRealSpace axes) to eye, and its projection
+    const r4::Mat4 &viewMatrix() const {
+        return view_.view;
+    }
+    const r4::Mat4 &projectionMatrix() const {
+        return view_.projection;
+    }
+    // the models of ./assets/DATA/OBJECTS shown in place of those of the game, or the models of the game
+    void showReplacements(bool on);
+    // the terrain, the runways and the clouds made again at the next useArea, with the settings of now
+    void remakeArea() {
+        areaDirty_ = true;
+    }
+    bool areaDirty() const {
+        return areaDirty_;
+    }
+    // changes each time the terrain is made: the graph of a mission takes the new nodes
+    uint64_t areaVersion() const {
+        return areaVersion_;
+    }
+    // the flat colored faces of an entity under a brushed metal ([Video] cockpit_metal: the 3D cockpit); its model is made again
+    void metalDetail(RSEntity *object, bool on);
     // les cratères de la carte (RSArea::craters), refaits quand la carte en a changé la liste ; nul s'il n'y en a pas
     const r4::scene::NodePtr &cratersOf(RSArea *area);
     // the mask of the camera for the next pass (its nodes without one of these bits are not drawn); every bit after it
@@ -290,7 +322,20 @@ private:
 
     std::unique_ptr<r4::render::Renderer> renderer_;
     std::unordered_map<RSEntity *, r4::scene::NodePtr> models_;
+    // a Switch for each entity that has a model in ./assets/DATA/OBJECTS: child 0 the model of the game, child 1 the other
+    std::vector<std::weak_ptr<r4::scene::Switch>> replacements_;
     std::unordered_set<RSEntity *> unshadowed_;
+    std::unordered_set<RSEntity *> metal_;
+    bool areaDirty_ = false;
+    uint64_t areaVersion_ = 0;
+    // the soft sprites on the puffs of the clouds lit by the sun, drawn facing the camera at each frame up to 70 km
+    struct CloudSprite {
+        r4::Vec3 position;
+        float size = 0;
+        r4::Vec4 color;
+    };
+    std::vector<CloudSprite> cloudSprites_;
+    unsigned int cloudSpriteTexture_ = 0;
     RSArea *area_ = nullptr;
     r4::scene::NodePtr terrain_;
     r4::scene::NodePtr overlay_;

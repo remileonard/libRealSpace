@@ -103,51 +103,68 @@ void bleedClearTexels(r4::assets::Image &img) {
     }
     const int w = img.width;
     const int h = img.height;
-    std::vector<uint8_t> known((size_t)w * h);
-    bool any = false;
-    for (size_t i = 0; i < known.size(); i++) {
-        any |= (known[i] = img.pixels[i * 4 + 3] != 0) != 0;
+    // 0 clear, 1 known, 2 in the next ring
+    std::vector<uint8_t> state((size_t)w * h);
+    std::vector<size_t> ring;
+    for (size_t i = 0; i < state.size(); i++) {
+        if (img.pixels[i * 4 + 3] != 0) {
+            state[i] = 1;
+            ring.push_back(i);
+        }
     }
-    if (!any) {
+    if (ring.empty()) {
         return;
     }
-    for (bool changed = true; changed;) {
-        changed = false;
-        std::vector<uint8_t> next = known;
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                size_t i = (size_t)y * w + x;
-                if (known[i]) {
-                    continue;
-                }
-                int sum[3] = {0, 0, 0};
-                int n = 0;
-                for (int dy = -1; dy <= 1; dy++) {
-                    for (int dx = -1; dx <= 1; dx++) {
-                        int nx = x + dx;
-                        int ny = y + dy;
-                        if (nx < 0 || ny < 0 || nx >= w || ny >= h || !known[(size_t)ny * w + nx]) {
-                            continue;
-                        }
-                        const uint8_t *c = &img.pixels[((size_t)ny * w + nx) * 4];
-                        sum[0] += c[0];
-                        sum[1] += c[1];
-                        sum[2] += c[2];
-                        n++;
+    // ring by ring from the known texels: each clear texel takes the mean of its known neighbors of the rings before, once
+    std::vector<size_t> next;
+    while (!ring.empty()) {
+        next.clear();
+        for (size_t i : ring) {
+            const int x = (int)(i % w);
+            const int y = (int)(i / w);
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    const int nx = x + dx;
+                    const int ny = y + dy;
+                    if (nx < 0 || ny < 0 || nx >= w || ny >= h) {
+                        continue;
+                    }
+                    const size_t j = (size_t)ny * w + nx;
+                    if (state[j] == 0) {
+                        state[j] = 2;
+                        next.push_back(j);
                     }
                 }
-                if (!n) {
-                    continue;
-                }
-                uint8_t *c = &img.pixels[i * 4];
-                c[0] = (uint8_t)(sum[0] / n);
-                c[1] = (uint8_t)(sum[1] / n);
-                c[2] = (uint8_t)(sum[2] / n);
-                next[i] = 1;
-                changed = true;
             }
         }
-        known.swap(next);
+        for (size_t i : next) {
+            const int x = (int)(i % w);
+            const int y = (int)(i / w);
+            int sum[3] = {0, 0, 0};
+            int n = 0;
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    const int nx = x + dx;
+                    const int ny = y + dy;
+                    if (nx < 0 || ny < 0 || nx >= w || ny >= h || state[(size_t)ny * w + nx] != 1) {
+                        continue;
+                    }
+                    const uint8_t *c = &img.pixels[((size_t)ny * w + nx) * 4];
+                    sum[0] += c[0];
+                    sum[1] += c[1];
+                    sum[2] += c[2];
+                    n++;
+                }
+            }
+            uint8_t *c = &img.pixels[i * 4];
+            c[0] = (uint8_t)(sum[0] / n);
+            c[1] = (uint8_t)(sum[1] / n);
+            c[2] = (uint8_t)(sum[2] / n);
+        }
+        for (size_t i : next) {
+            state[i] = 1;
+        }
+        ring.swap(next);
     }
 }
 

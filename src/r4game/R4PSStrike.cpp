@@ -11,6 +11,11 @@
 R4PSMission::R4PSMission(std::string missionName, std::unordered_map<std::string, RSEntity *> *objCache) : SCMission(), PSMission(missionName, objCache), R4Mission(missionName, objCache) {
 }
 
+// the height of the game: its origin on the ground (getY, which gives the ground of R4nkine); the hulls of the ships and the
+// foundations of the buildings of Pacific Strike go under their origin
+void R4PSMission::placeOnGround(MISN_PART *part) {
+}
+
 SCMission *R4PSStrike::createMission(char const *missionName) {
     return new R4PSMission(missionName, &object_cache);
 }

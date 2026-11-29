@@ -20,6 +20,7 @@
 
 class RSArea;
 class RSEntity;
+class RSImage;
 struct MapObject;
 struct MISN_PART;
 struct VGAPalette;
@@ -37,15 +38,40 @@ struct TerrainLight {
     // multiplies the heights for the normals only
     float relief = 1;
 };
-// the images of the textured triangles of an area, at all its levels
-std::set<int> terrainImages(RSArea *area);
+// a sea that is not in the atlas (Pacific Strike): the triangles of image are drawn with tile, repeated every tileMeters of the world
+struct TerrainSea {
+    int image = -1;
+    const RSImage *tile = nullptr;
+    float tileMeters = 2048;
+};
+// the detail of the finest level of the terrain ([Video] terrain_detail and water_waves of the enhanced games), strengths 1 to 100, 0 off:
+// a noise multiplied on the ground (repeated every 2500 m), and two layers of waves that drift on the water without a texture
+// (every 1500 m), weaker near the shore and gone from 8 to 30 km
+struct TerrainDetail {
+    int detail = 0;
+    int waves = 0;
+};
+// the images of the textured triangles of an area, at all its levels, but skip
+std::set<int> terrainImages(RSArea *area, int skip = -1);
 
-std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &palette, const std::vector<float> &lodRanges = {0, 40000, 100000, 1e30f}, const TerrainLight &light = {});
+std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &palette, const std::vector<float> &lodRanges = {0, 40000, 100000, 1e30f}, const TerrainLight &light = {}, const TerrainSea &sea = {}, const TerrainDetail &detail = {});
 
 // The runways of an area, as SCRenderer::renderMapOverlay: a mesh by overlay drawn without depth after the terrain, in drawList order. Null without overlay.
 // overlays : surimpressions des pistes (.TRI, images OVERLAY_IMAGE_BASE + couleur, coordonnées sur 128) ou cratères (RSArea::craters,
 // image = couleur + OVERLAY_IMAGE_BASE, coordonnées sur 64). clearHoles : les pixels transparents de l'image restent transparents (cratères).
-std::shared_ptr<r4::assets::Model> overlayModel(RSArea *area, const VGAPalette &palette, const std::vector<AreaOverlay> &overlays, int imageBase, float uvScale, bool clearHoles);
+// hdSize ([Video] runway_texture, 128 or more, not with clearHoles): each tile made again at hdSize x hdSize with a grain of asphalt
+// (as the old RunwayTexture), the flat painted markings under a grain of worn paint mapped on the ground
+std::shared_ptr<r4::assets::Model> overlayModel(RSArea *area, const VGAPalette &palette, const std::vector<AreaOverlay> &overlays, int imageBase, float uvScale, bool clearHoles, int hdSize = 0);
+
+// The tiles of a game. Pacific Strike has 3 images more before its harbors (islands in the sea, 220-225): its images from 226 (the
+// harbors, the downtowns, the houses, the fields, the farms and the villages) are those of Strike Commander, 3 numbers further. Its
+// buildings are those of the 1940s.
+enum class TileSet {
+    STRIKE_COMMANDER,
+    PACIFIC_STRIKE
+};
+// the image of Strike Commander that shows the same as image in tiles; -1: an image that Strike Commander does not have
+int scImage(TileSet tiles, int image);
 
 // NOISE: the green terrain types under a noise of woods and clearings; TEXTURES: the trees painted in the textures
 enum class ForestMode {
@@ -55,6 +81,8 @@ enum class ForestMode {
 
 struct ForestSettings {
     ForestMode mode = ForestMode::NOISE;
+    // the images and the sets of images below are those of Strike Commander
+    TileSet tiles = TileSet::STRIKE_COMMANDER;
     float density = 1.0f; // multiplies all the densities
     // NOISE: perKm2 x 25 at the heart of the woods, x 0.1 between them
     float perKm2 = 30.0f;
@@ -108,7 +136,7 @@ std::shared_ptr<r4::assets::Model> treeModel(int species, bool simple, const VGA
 
 // The buildings of the cells whose TXMPACK texture shows a city, village, farm or harbor: boxes whose roof is that texture.
 // The rectangles are read by hand (kBuildings), the houses found from their roofs; none within keepOut (x, z, radius). Null without any.
-std::shared_ptr<r4::assets::Model> cityModel(RSArea *area, const VGAPalette &palette, Lighting lighting = {}, const std::vector<r4::Vec3> &keepOut = {}, size_t *buildings = nullptr);
+std::shared_ptr<r4::assets::Model> cityModel(RSArea *area, const VGAPalette &palette, Lighting lighting = {}, const std::vector<r4::Vec3> &keepOut = {}, size_t *buildings = nullptr, TileSet tiles = TileSet::STRIKE_COMMANDER);
 
 // as SCRenderer::renderObjects
 r4::Mat4 mapObjectMatrix(const MapObject &object);
@@ -122,4 +150,4 @@ bool groundHeight(RSArea *area, float x, float z, float &height);
 // the matrix moved so that the lowest vertex of the entity, turned by it, is on the ground of the area at its origin; a flying object is only raised
 r4::Mat4 onGround(RSArea *area, const RSEntity *entity, const r4::Mat4 &matrix, bool flies);
 
-}
+} // namespace r4bridge

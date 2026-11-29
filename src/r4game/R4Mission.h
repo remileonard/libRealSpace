@@ -49,6 +49,10 @@ public:
     // false: the game draws it itself (tracers, billboards, ejection)
     static bool inGraph(SCSimulatedObject *shot);
 
+protected:
+    // the height of an object of the mission, once, when its node is made: its lowest vertex on the LVL0 triangles that the renderer draws
+    virtual void placeOnGround(MISN_PART *part);
+
 private:
     // a node that follows one object of the game
     struct Place {
@@ -101,6 +105,8 @@ private:
     template <class T> void dropUnseen(std::unordered_map<const void *, T> &places, r4::scene::Group &layer);
 
     RSArea *area_ = nullptr;
+    // the version of the area of the renderer when its nodes were taken
+    uint64_t areaVersion_ = 0;
     std::shared_ptr<r4::scene::Group> world_;
     std::shared_ptr<r4::scene::Group> terrain_;
     std::shared_ptr<r4::scene::Group> actors_;
