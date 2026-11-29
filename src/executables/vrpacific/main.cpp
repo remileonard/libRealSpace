@@ -9,6 +9,8 @@
 #include "../../pacific_strike/PSGameFlow.h"
 #include "../../pacific_strike/PSStrike.h"
 #include "../../pacific_strike/PSConvplayer.h"
+#include "../../pacific_strike/PSRegister.h"
+#include "../../pacific_strike/PSMainMenu.h"
 #include "../../pacific_strike/PSState.h"
 #include "../../pacific_strike/PSConvAssetManager.h"
 #include "../../pacific_strike/PSSound.h"
@@ -21,6 +23,8 @@ int main(int argc, char* argv[]) {
     SCStrike::registerType<PSStrike>();
     SCConvPlayer::registerType<PSConvPlayer>();
     SCGameFlow::registerType<PSGameFlow>();
+    SCRegister::registerType<PSRegister>();
+    SCMainMenu::registerType<PSMainMenu>();
     RSScreen::setInstance(std::make_unique<VRScreen>());
     GameEngine::setInstance(std::make_unique<GameEngine>());
 

@@ -32,6 +32,9 @@ protected:
     virtual void LoadGame(std::string filename);
     virtual void OnTrainingMission();
     virtual void OnStartNewGame();
+    virtual void OnViewObject();
+    virtual void OnLoadGame();
+    virtual void OnContinue(void);
     SCFileRequester *frequest{nullptr};
     SCState &GameState = SCState::getInstance();
 
@@ -49,9 +52,6 @@ private:
     PakArchive mainMenupak;
     Point2D boardPosition;
 
-    void OnViewObject();
-    void OnLoadGame();
-    void OnContinue(void);
     std::string findLatestSave();
 };
 

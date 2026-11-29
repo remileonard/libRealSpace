@@ -68,8 +68,8 @@ void SCObjectViewer::NextObject(void) { currentObject = (currentObject + 1) % ob
 void SCObjectViewer::focus(void) {
     this->focused = true;
     if (!this->music_playing) {
-        Mixer.switchBank(0);
-        Mixer.playMusic(25);
+        Mixer.switchBank(this->music_bank);
+        Mixer.playMusic(this->music_track);
         this->music_playing = true;
     }
 }

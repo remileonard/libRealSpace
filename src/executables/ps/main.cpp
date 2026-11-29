@@ -9,6 +9,8 @@
 #include "../../pacific_strike/PSGameFlow.h"
 #include "../../pacific_strike/PSStrike.h"
 #include "../../pacific_strike/PSConvplayer.h"
+#include "../../pacific_strike/PSRegister.h"
+#include "../../pacific_strike/PSMainMenu.h"
 #include "../../pacific_strike/PSState.h"
 #include "../../pacific_strike/PSConvAssetManager.h"
 #include "../../pacific_strike/PSSound.h"
@@ -23,6 +25,8 @@ int main(int argc, char* argv[]) {
     SCStrike::registerType<PSStrike>();
     SCConvPlayer::registerType<PSConvPlayer>();
     SCGameFlow::registerType<PSGameFlow>();
+    SCRegister::registerType<PSRegister>();
+    SCMainMenu::registerType<PSMainMenu>();
     RSScreen::setInstance(std::make_unique<RSScreen>());
     GameEngine::setInstance(std::make_unique<GameEngine>());
 
@@ -93,10 +97,11 @@ int main(int argc, char* argv[]) {
     game->init();
     SCState::getInstance().Reset();
     PSState::getInstance().Reset();
-    // Pas encore de menu principal porté : la campagne démarre directement sur le gameflow.
-    SCGameFlow *gameflow = SCGameFlow::create();
-    gameflow->init();
-    game->addActivity(gameflow);
+    // Menu principal (MainMenu_Run_C9750) : il joue l'introduction (Intro_Play_D6C6E) avant de s'afficher, puis lance
+    // la campagne, Instant Action, la visionneuse d'objets ou le générique.
+    SCMainMenu *mainMenu = SCMainMenu::create();
+    mainMenu->init();
+    game->addActivity(mainMenu);
     game->run();
 
     return EXIT_SUCCESS;
