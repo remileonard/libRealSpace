@@ -48,20 +48,22 @@ TOBIGTRE.TRE ──AssetManager──▶ TreEntry ──RSEntity::InitFromRAM─
 | `src/executables/neosc_r4/main.cpp` | `neosc_r4`: the `main` of neosc with `R4Screen`, `R4VGA`, `R4Loader`, `R4Renderer`, `R4Strike` and `R4Timer` |
 | `src/executables/neops_r4/main.cpp` | `neops_r4`: the `main` of neops with `R4Screen`, `R4VGA`, `R4Loader`, `R4Renderer`, `R4PSStrike` and `R4Timer` |
 | `src/enhanced/`, `src/executables/strike_commander_enhanced/`, `src/executables/ps_enhanced/` | `neosc_enhanced` and `neops_enhanced` on R4nkine (refer to "The enhanced games" and `src/enhanced/README.md`) |
-| `cmake/R4nkine.cmake` | Adds R4nkine (local folder or FetchContent), r4bridge, r4objviewer, r4game, neosc_r4, neops_r4 and the enhanced games |
+| `CMakeLists.txt` | Adds R4nkine (FetchContent or local folder), r4bridge, r4objviewer, r4game, neosc_r4, neops_r4, the enhanced games and r4soundplayer, with the other targets |
 
 ## Build
 
-All is already on the `r4nkine` branch of libRealSpace: `include(cmake/R4nkine.cmake)` in the main `CMakeLists.txt`, and `glm`, `stb` and `cgltf` in `vcpkg.json` (R4nkine needs only their headers).
+R4nkine is part of the main build: the main `CMakeLists.txt` always builds it, with no option, next to the other executables (neosc, neoto, neops, debugger, config, vrstrike and vrpacific on Windows). `glm`, `stb` and `cgltf` are in `vcpkg.json` (R4nkine needs only their headers).
 
 1. **Configure.** There are two ways to get R4nkine.
-   - From a local clone (recommended to change the two at the same time):
+   - By default (`R4NKINE_DIR` empty): CMake downloads it from GitHub (FetchContent), branch `R4NKINE_TAG`, `main` by default. The `macos` preset sets `R4NKINE_DIR` to empty and `R4NKINE_TAG` to `main`. To get the new commits of R4nkine, configure again.
+   - From a local clone (to change the two at the same time):
      ```
      cmake --preset <your preset> -DR4NKINE_DIR=/path/to/r4nkine
      ```
-   - Without `R4NKINE_DIR`: CMake downloads it from GitHub (FetchContent), branch `R4NKINE_TAG`. The default is `main`. To get the new commits of R4nkine, run `cmake .` again in the build folder.
 
-   With `-DREALSPACE_R4=OFF`, none of this is built. Without `r4nkine_audio` in R4nkine (the `audio` feature of vcpkg, OpenAL Soft), `R4Mixer` is not built and `neosc_r4` keeps `RSMixer` and SDL_mixer.
+   R4nkine must have `r4nkine_audio` (OpenAL Soft, the `audio` feature of vcpkg): the configuration fails without OpenAL Soft. `R4Mixer` and `r4soundplayer` are thus always built.
+
+   **Distribution**: `cmake --install` and CPack also install `neosc_enhanced`, `neops_enhanced`, `r4objviewer`, `neosc_r4`, `neops_r4` and `r4soundplayer`. On Windows, the DLLs linked to these executables (OpenAL Soft) are installed with them.
 
 2. **Run**:
    ```
@@ -342,7 +344,7 @@ The settings of r4objviewer that are not here: **Textures** and **Gouraud by Ver
 ## The enhanced games on R4nkine
 
 `neosc_enhanced` and `neops_enhanced` are `neosc_r4` and `neops_r4` with the flights of `src/enhanced`: `EnhancedStrike :
-EnhancedOrbit<R4Strike>` and `EnhancedPSStrike : EnhancedOrbit<R4PSStrike>`. `cmake/R4nkine.cmake` builds them. The old
+EnhancedOrbit<R4Strike>` and `EnhancedPSStrike : EnhancedOrbit<R4PSStrike>`. The main `CMakeLists.txt` builds them. The old
 `EnhancedRenderer`, `EnhancedScreen`, `EnhancedMission`, `EnhancedEntity`, `EnhancedCockpit` and `EnhancedVirtualCockpit` are
 removed: the game makes no GL call. Refer to `src/enhanced/README.md` for the features.
 
@@ -374,7 +376,7 @@ What R4nkine does for them, in `r4game`:
     flat colored faces.
   - `remakeArea()` makes the area again at the next `useArea`; `R4Mission` takes the new nodes when `areaVersion()` changes.
 - **R4nkine**: these need its commit d213110 (`AlphaMode::MULTIPLY`, `BlendMode::MODULATE`, `Material::uvScroll`, `fadeStart`,
-  `fadeEnd`). With FetchContent, `main` has them only after the merge of the branch; else configure with `R4NKINE_DIR`.
+  `fadeEnd`), which are in `main`.
 
 The effects (exhaust, vortices, smoke, splashes, glass) are triangles made on the CPU at each frame.
 

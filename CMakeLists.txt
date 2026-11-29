@@ -44,7 +44,40 @@ add_subdirectory(src/realspace)
 add_subdirectory(src/commons/pklib)
 add_subdirectory(src/commons/Nuked-OPL3)
 add_subdirectory(src/commons)
-include(cmake/R4nkine.cmake)
+
+# R4nkine : un clone local (R4NKINE_DIR) ou GitHub (FetchContent) à la branche R4NKINE_TAG.
+set(R4NKINE_DIR "" CACHE PATH "Un clone local de R4nkine (vide : FetchContent)")
+set(R4NKINE_TAG "main" CACHE STRING "La branche ou le tag de R4nkine")
+
+# seulement la bibliothèque : pas les applications, exemples ni tests de R4nkine
+set(R4_BUILD_APPS OFF CACHE BOOL "" FORCE)
+set(R4_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(R4_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+# r4nkine_audio est obligatoire : R4nkine ne cherche OpenAL Soft qu'en QUIET
+set(R4_BUILD_AUDIO ON CACHE BOOL "" FORCE)
+find_package(OpenAL CONFIG REQUIRED)
+
+if(R4NKINE_DIR)
+    add_subdirectory(${R4NKINE_DIR} ${CMAKE_BINARY_DIR}/r4nkine)
+else()
+    include(FetchContent)
+    FetchContent_Declare(r4nkine
+        GIT_REPOSITORY https://github.com/remileonard/r4nkine.git
+        GIT_TAG ${R4NKINE_TAG}
+        GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(r4nkine)
+endif()
+
+add_subdirectory(src/r4bridge)
+add_subdirectory(src/executables/r4objviewer)
+add_subdirectory(src/r4game)
+add_subdirectory(src/executables/neosc_r4)
+add_subdirectory(src/executables/neops_r4)
+add_subdirectory(src/enhanced)
+add_subdirectory(src/executables/strike_commander_enhanced)
+add_subdirectory(src/executables/ps_enhanced)
+add_subdirectory(src/executables/r4soundplayer)
+
 # Tests unitaires
 add_subdirectory(tests)
 
@@ -92,6 +125,14 @@ file(COPY "${CMAKE_SOURCE_DIR}/resources/AcPlus_IBM_VGA_9x16.ttf" DESTINATION "$
 file(COPY "${CMAKE_SOURCE_DIR}/resources/config.ini" DESTINATION "${CMAKE_BINARY_DIR}")
 # Installation des exécutables et des DLLs
 install(TARGETS ${SCE_TARGET_NAME} ${SC_TARGET_NAME} ${TO_TARGET_NAME} ${PS_TARGET_NAME} ${DEBUGGER_TARGET_NAME} ${CONFIG_TARGET_NAME} DESTINATION ".")
+set(R4_INSTALL_TARGETS ${PSE_TARGET_NAME} ${R4OBJVIEWER_TARGET_NAME} neosc_r4 neops_r4 r4soundplayer)
+install(TARGETS ${R4_INSTALL_TARGETS} DESTINATION ".")
+if (WIN32)
+    # OpenAL Soft (r4nkine_audio) et les autres DLL liées aux exécutables R4nkine
+    foreach(target ${R4_INSTALL_TARGETS})
+        install(FILES $<TARGET_RUNTIME_DLLS:${target}> DESTINATION ".")
+    endforeach()
+endif()
 if (NOT APPLE)
     install(TARGETS ${VRSTRIKE_TARGET_NAME} ${VRPACIFIC_TARGET_NAME} DESTINATION ".")
 endif()
