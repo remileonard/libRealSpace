@@ -1,0 +1,40 @@
+name: build
+
+on:
+  push:
+    branches: [master, r4nkine]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    env:
+      # windows-2022 images ship vcpkg preinstalled here; the CMake presets read VCPKG_ROOT
+      VCPKG_ROOT: C:\vcpkg
+      VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/vcpkg-binary-cache,readwrite"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache vcpkg binaries
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/vcpkg-binary-cache
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          restore-keys: vcpkg-${{ runner.os }}-
+
+      - name: Configure
+        run: cmake --preset windows
+
+      - name: Build
+        run: cmake --build out/build/windows --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir out/build/windows -C Release --output-on-failure
+
+      - name: Upload executables
+        uses: actions/upload-artifact@v4
+        with:
+          name: neosc-win64
+          path: out/build/windows/src/executables/*/Release/*.exe
+          if-no-files-found: warn
