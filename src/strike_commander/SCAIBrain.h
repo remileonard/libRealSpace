@@ -238,9 +238,9 @@ protected:
     CombatContext ctx;
     bool threat_alerted{false};
     SCSimulatedObject *complained_missile{nullptr};
-    float floorAltitude();
+    virtual float floorAltitude();
     bool tooSlow();
-    bool tooLow();
+    virtual bool tooLow();
     int decisionWeight();
     void buildCombatContext(SCMissionActors *target);
     int scoreManeuver(int id, SCMissionActors *target);

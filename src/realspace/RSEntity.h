@@ -359,7 +359,7 @@ public:
     BoudingBox *GetBoudingBpx(void);
     EntityType entity_type;
     void parseREAL_OBJT_JETP(uint8_t *data, size_t size);
-    void parseREAL_OBJT_JETP_WEAP(uint8_t *data, size_t size);
+    virtual void parseREAL_OBJT_JETP_WEAP(uint8_t *data, size_t size);
     BoudingBox bb;
 protected:
     void CalcBoundingBox(void);
@@ -433,8 +433,8 @@ protected:
     void parseREAL_OBJT_JETP_DYNM_STBL(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_DYNM_ATMO(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_DYNM_GRAV(uint8_t *data, size_t size);
-    void parseREAL_OBJT_JETP_DYNM_THRS(uint8_t *data, size_t size);
-    void parseREAL_OBJT_JETP_DYNM_JDYN(uint8_t *data, size_t size);
+    virtual void parseREAL_OBJT_JETP_DYNM_THRS(uint8_t *data, size_t size);
+    virtual void parseREAL_OBJT_JETP_DYNM_JDYN(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_WEAP_INFO(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_WEAP_DCOY(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_WEAP_WPNS(uint8_t *data, size_t size);

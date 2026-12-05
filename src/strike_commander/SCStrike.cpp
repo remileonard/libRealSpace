@@ -139,6 +139,11 @@ void SCStrike::registerSimulatorInputs() {
     
 }
 void SCStrike::autopilotCompute() {
+    // correction : sans point de navigation (mission sans plan de vol du joueur), pas de pilote automatique au lieu
+    // d'une lecture hors du tableau
+    if (this->nav_point_id >= this->current_mission->waypoints.size()) {
+        return;
+    }
     Vector2D destination = {this->current_mission->waypoints[this->nav_point_id]->spot->position.x,
                             this->current_mission->waypoints[this->nav_point_id]->spot->position.z};
     this->autopilot_target_azimuth = atan2(this->player_plane->x-destination.x, this->player_plane->z-destination.y);
@@ -1108,7 +1113,6 @@ void SCStrike::setMission(char const *missionName) {
     this->player_plane->object = playerCoord;
     float ground = this->area->getY(new_position.x, new_position.z);
     if (fabs(ground - new_position.y) > 10.0f) {
-        this->player_plane->on_ground = 0;
         this->player_plane->SetThrottle(100);
         this->player_plane->SetWheel();
         this->player_plane->vz = -20;

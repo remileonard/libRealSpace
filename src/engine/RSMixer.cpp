@@ -920,5 +920,9 @@ void RSMixer::setVolume(int volume, int channel) {
     }
 }
 void RSMixer::switchBank(uint8_t bank) {
+    // correction : sans périphérique audio, music n'est pas créé (playMusic le vérifie déjà)
+    if (!this->music) {
+        return;
+    }
     this->music->SwitchBank(bank);
 }

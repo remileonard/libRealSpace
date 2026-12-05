@@ -31,7 +31,7 @@ protected:
     std::string mission_name;
     std::unordered_map<std::string, RSEntity *> *obj_cache{nullptr};
     
-    RSProf * LoadProfile(std::string name);
+    virtual RSProf * LoadProfile(std::string name);
     uint32_t last_time{0};
     uint32_t last_tick{0};
     uint32_t tick_counter{0};
@@ -64,7 +64,8 @@ protected:
     MessageBus &messageBus = MessageBus::getInstance();
     void onEvent(const EventMessage &event);
 public:
-    void startMusic();
+    // virtuelle : WOGMission (Wings of Glory) n'a pas la musique de combat de Strike Commander
+    virtual void startMusic();
     std::vector<SCMissionScene *> scenes;
     SCMissionScene *global_scene{nullptr};
     SCMissionScene *current_scene{nullptr};

@@ -1707,8 +1707,15 @@ void SCCockpit::Update() {
     this->flaps = this->player_plane->GetFlaps() > 0;
     this->airbrake = this->player_plane->GetSpoilers() > 0;
     this->player = this->player_plane->object;
-    this->weapoint_coords.x = this->current_mission->waypoints[*this->nav_point_id]->spot->position.x;
-    this->weapoint_coords.y = this->current_mission->waypoints[*this->nav_point_id]->spot->position.z;
+    // correction : une mission sans point de navigation (le joueur de MISN-1 de Wings of Glory n'a pas de plan de
+    // vol) faisait lire waypoints[0] hors du tableau ; le point reste alors sur l'avion
+    if (*this->nav_point_id < this->current_mission->waypoints.size()) {
+        this->weapoint_coords.x = this->current_mission->waypoints[*this->nav_point_id]->spot->position.x;
+        this->weapoint_coords.y = this->current_mission->waypoints[*this->nav_point_id]->spot->position.z;
+    } else {
+        this->weapoint_coords.x = this->player->position.x;
+        this->weapoint_coords.y = this->player->position.z;
+    }
 
     Vector2D weapoint_direction = {this->weapoint_coords.x - this->player->position.x,
                                    this->weapoint_coords.y - this->player->position.z};

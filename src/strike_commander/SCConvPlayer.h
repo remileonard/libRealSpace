@@ -94,7 +94,8 @@ protected:
     virtual void drawGroupScene(void);
     void applyFacePalette(void);
     void startVoice(void);
-    void drawCloseUpFace(int mouth);
+    // virtuelle : WOGConvPlayer (Wings of Glory) dessine la tête, l'image de base et la bouche seulement
+    virtual void drawCloseUpFace(int mouth);
     void drawCloseUp(bool lips);
     uint32_t blink_tick{0};
     bool blinking{false};
