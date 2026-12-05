@@ -129,6 +129,8 @@ const std::vector<Group> &groups() {
              {"Sound", "midi_music", "Music", Kind::CHOICE, When::RESTART, 0, 0, 0, {"0", "1", "2", "3"}, {"AdLib", "General MIDI", "MT-32", "MT-32 Emulation"}},
              {"Sound", "music_volume", "Music Volume", Kind::INT, When::NOW, 0, 100, 100, {}, {}},
              {"Sound", "sfx_volume", "Effects Volume", Kind::INT, When::NOW, 0, 100, 100, {}, {}},
+             {"Sound", "fx_min_interval", "Same Effect Interval (ms)", Kind::INT, When::NOW, 0, 200, 40, {}, {}},
+             {"Sound", "fx_max_instances", "Same Effect Instances", Kind::INT, When::NOW, 1, 32, 8, {}, {}},
              {"Sound", "sfx_synth", "Effects Synthesizer", Kind::CHOICE, When::RESTART, 0, 0, 0, {"auto", "opl", "mt32"}, {"Same as the Music", "AdLib (OPL)", "MT-32 Emulation"}},
              {"Sound", "digital_fx", "Digitized Effects First", Kind::BOOL, When::MISSION, 0, 1, 1, {}, {}},
              {"Sound", "engine_nearest_only", "Nearest Engine Only", Kind::BOOL, When::MISSION, 0, 1, 0, {}, {}},

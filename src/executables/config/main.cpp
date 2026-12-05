@@ -83,6 +83,8 @@ int main(int argc, char* argv[]) {
     bool midi_debug = config.getInt("Sound", "midi_debug", 0) != 0;
     bool digital_fx = config.getBool("Sound", "digital_fx", true);
     bool engine_nearest_only = config.getBool("Sound", "engine_nearest_only", false);
+    int fx_min_interval = config.getInt("Sound", "fx_min_interval", 40);
+    int fx_max_instances = config.getInt("Sound", "fx_max_instances", 8);
     char soundfont[512];
     snprintf(soundfont, sizeof(soundfont), "%s", config.getString("Sound", "soundfont", "").c_str());
     char mt32_rom_dir[512];
@@ -201,6 +203,8 @@ int main(int argc, char* argv[]) {
                     ImGui::Checkbox(_labelPrefix("MIDI Debug").c_str(), &midi_debug);
                     ImGui::Checkbox(_labelPrefix("Digital FX").c_str(), &digital_fx);
                     ImGui::Checkbox(_labelPrefix("Nearest Engine Only").c_str(), &engine_nearest_only);
+                    ImGui::SliderInt(_labelPrefix("Same Effect Interval (ms)").c_str(), &fx_min_interval, 0, 200);
+                    ImGui::SliderInt(_labelPrefix("Same Effect Instances").c_str(), &fx_max_instances, 1, 32);
                 }
 
                 ImGui::Separator();
@@ -235,6 +239,8 @@ int main(int argc, char* argv[]) {
                     config.setInt ("Sound",  "midi_debug", midi_debug ? 1 : 0);
                     config.setBool("Sound", "digital_fx", digital_fx);
                     config.setBool("Sound", "engine_nearest_only", engine_nearest_only);
+                    config.setInt("Sound", "fx_min_interval", fx_min_interval);
+                    config.setInt("Sound", "fx_max_instances", fx_max_instances);
                     config.save(configPath);
                 }
                 ImGui::SameLine();

@@ -172,6 +172,9 @@ void R4Mixer::loadVolumes() {
     Config &cfg = Config::getInstance();
     context_->setGroupGain(GROUP_MUSIC, (float)std::max(0, std::min(100, cfg.getInt("Sound", "music_volume", 100))) / 100.0f);
     context_->setGroupGain(GROUP_EFFECTS, (float)std::max(0, std::min(100, cfg.getInt("Sound", "sfx_volume", 100))) / 100.0f);
+    fxMinInterval_ = (float)std::max(0, cfg.getInt("Sound", "fx_min_interval", 40)) / 1000.0f;
+    fxMaxInstances_ = std::max(1, cfg.getInt("Sound", "fx_max_instances", 8));
+    std::printf("R4Mixer: limite des effets, intervalle %.0f ms, %d instances\n", fxMinInterval_ * 1000.0f, fxMaxInstances_);
 }
 
 // The XMIDI effects above the music: each one is amplified so that its highest sample is at -1 dB of the full scale (the gain of a
@@ -296,6 +299,12 @@ void R4Mixer::update() {
     if (jump) {
         context_->setDoppler((float)Config::getInstance().getInt("Sound", "doppler", 1));
     }
+    if (refusedInterval_ + refusedInstances_ > 0 && (float)(now - lastRefusedTrace_) / (float)SDL_GetPerformanceFrequency() >= 1.0f) {
+        std::printf("R4Mixer: effets ignores, %d par intervalle, %d par instances\n", refusedInterval_, refusedInstances_);
+        refusedInterval_ = 0;
+        refusedInstances_ = 0;
+        lastRefusedTrace_ = now;
+    }
     oneShots_.erase(std::remove_if(oneShots_.begin(), oneShots_.end(),
                                    [](const std::shared_ptr<r4::audio::Source> &s) {
                                        return !s->isPlaying();
@@ -328,9 +337,40 @@ void R4Mixer::playEffectAt(int effect, uint8_t *voc, size_t vocSize, const Vecto
     if (!sound || distance >= kReach) {
         return;
     }
+    if (!effectAccepted(sound, vec(position), distance)) {
+        return;
+    }
     auto src = spatial(sound, position);
     src->play();
     oneShots_.push_back(src);
+}
+
+bool R4Mixer::effectAccepted(const std::shared_ptr<r4::audio::Sound> &sound, const r4::Vec3 &position, float distance) {
+    const Uint64 now = SDL_GetPerformanceCounter();
+    auto it = effectLimits_.find(sound.get());
+    if (it != effectLimits_.end()) {
+        const float elapsed = (float)(now - it->second.time) / (float)SDL_GetPerformanceFrequency();
+        const float zone = std::max(30.0f, 0.1f * distance);
+        const r4::Vec3 d = position - it->second.position;
+        if (elapsed < fxMinInterval_ && d.x * d.x + d.y * d.y + d.z * d.z < zone * zone) {
+            refusedInterval_++;
+            return false;
+        }
+    }
+    int live = 0;
+    for (const auto &s : oneShots_) {
+        if (s->sound() == sound && s->isPlaying()) {
+            live++;
+        }
+    }
+    if (live >= fxMaxInstances_) {
+        refusedInstances_++;
+        return false;
+    }
+    EffectLimit &limit = effectLimits_[sound.get()];
+    limit.time = now;
+    limit.position = position;
+    return true;
 }
 
 void R4Mixer::playOrUpdateEffectAt(int effect, uint8_t *voc, size_t vocSize, const void *emitter, const Vector3D &position, float distance, bool loop, float gain) {
@@ -405,6 +445,7 @@ void R4Mixer::stopAllSoundFx() {
         s->stop();
     }
     oneShots_.clear();
+    effectLimits_.clear();
     for (auto &c : fxChannels_) {
         if (c) {
             c->stop();

@@ -8,7 +8,8 @@
 //  at the listener. All the effects are heard: [Sound] max_voices (64) is the limit, then the farther are virtual.
 //  The listener is the camera of the game: update() once a frame (R4Screen::refresh).
 //  [Sound] keys: max_voices, hrtf, speed_of_sound (in units of the world a second, 1125: feet), doppler (0 stops it),
-//  music_volume and sfx_volume (0 to 100), sfx_synth (auto, opl, mt32: the synthesizer that renders the effects).
+//  music_volume and sfx_volume (0 to 100), sfx_synth (auto, opl, mt32: the synthesizer that renders the effects),
+//  fx_min_interval (ms, 40) and fx_max_instances (8): the limit of the effects played once (playEffectAt).
 //
 #pragma once
 
@@ -40,7 +41,7 @@ public:
         GROUP_EFFECTS = 0,
         GROUP_MUSIC = 1
     };
-    // the volumes of config.ini, again: after a change in the configuration
+    // the volumes and the limit of the effects of config.ini, again: after a change in the configuration
     void loadVolumes();
     // the synthesizer of the effects: AUTO is the one of the music ([Sound] sfx_synth: auto, opl, mt32)
     enum class EffectSynth {
@@ -106,6 +107,9 @@ private:
     std::shared_ptr<r4::audio::Source> flat(const std::shared_ptr<r4::audio::Sound> &sound, int volume);
     void playChannel(int channel, const std::shared_ptr<r4::audio::Sound> &sound, int loops);
     int freeChannel() const;
+    // the limit of the effects played once: false when the same sound was accepted less than fxMinInterval_ ago near this point,
+    // or when fxMaxInstances_ sources of it play
+    bool effectAccepted(const std::shared_ptr<r4::audio::Sound> &sound, const r4::Vec3 &position, float distance);
 
     std::unique_ptr<r4::audio::Context> context_;
     std::shared_ptr<r4::audio::Stream> music_;
@@ -124,4 +128,16 @@ private:
     // the channels of playSoundFx (5)
     std::shared_ptr<r4::audio::Source> fxChannels_[5];
     Uint64 lastUpdate_ = 0;
+    // the last effect accepted of each sound: its time and its point
+    struct EffectLimit {
+        Uint64 time = 0;
+        r4::Vec3 position{0.0f};
+    };
+    std::map<const r4::audio::Sound *, EffectLimit> effectLimits_;
+    float fxMinInterval_ = 0.040f;
+    int fxMaxInstances_ = 8;
+    // the effects refused since the last trace, by interval and by instances
+    int refusedInterval_ = 0;
+    int refusedInstances_ = 0;
+    Uint64 lastRefusedTrace_ = 0;
 };
