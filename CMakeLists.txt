@@ -72,6 +72,21 @@ else()
     FetchContent_MakeAvailable(r4nkine)
 endif()
 
+# R4nkine optimisé même en Debug : glm sans optimisation rend l'élimination et le tri plusieurs fois plus lents.
+# libRealSpace reste en Debug. MSVC : /Ob2 seul (l'expansion en ligne), /O2 est refusé avec le /RTC1 du Debug.
+set(R4NKINE_OPTIMIZE_DEBUG ON CACHE BOOL "Compiler R4nkine optimisé quand libRealSpace est en Debug")
+if(R4NKINE_OPTIMIZE_DEBUG)
+    foreach(r4target r4nkine r4nkine_audio r4nkine_xr)
+        if(TARGET ${r4target})
+            if(MSVC)
+                target_compile_options(${r4target} PRIVATE $<$<CONFIG:Debug>:/Ob2>)
+            else()
+                target_compile_options(${r4target} PRIVATE $<$<CONFIG:Debug>:-O2>)
+            endif()
+        endif()
+    endforeach()
+endif()
+
 add_subdirectory(src/r4bridge)
 add_subdirectory(src/executables/r4objviewer)
 add_subdirectory(src/r4game)
