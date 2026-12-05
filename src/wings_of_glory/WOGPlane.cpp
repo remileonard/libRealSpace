@@ -164,6 +164,13 @@ bool WOGPlane::isPlayer() {
     return this->pilot != nullptr && this->pilot->actor_name == "PLAYER";
 }
 
+float WOGPlane::fuelFraction() {
+    if (this->fuel_capacity_kg <= 0.0f) {
+        return 0.0f;
+    }
+    return this->fuel_kg / this->fuel_capacity_kg;
+}
+
 float WOGPlane::throttleFraction() {
     return (this->thrust / 10) / 10.0f;
 }

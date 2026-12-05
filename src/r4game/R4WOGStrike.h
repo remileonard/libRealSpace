@@ -19,6 +19,9 @@ public:
 };
 
 class R4WOGStrike : public WOGStrike, public R4Strike {
+public:
+    void runFrame() override;
+
 protected:
     SCMission *createMission(char const *missionName) override;
 };

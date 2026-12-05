@@ -27,6 +27,8 @@ public:
     void Shoot(int weapon_hard_point_id, SCMissionActors *target, SCMission *mission) override;
     void ShootDirect(int weapon_hard_point_id, SCMissionActors *target, SCMission *mission) override;
     float stallSpeed();
+    // carburant restant / capacité (aiguille FUEL du cockpit)
+    float fuelFraction();
 
 protected:
     static constexpr float FIXED_INCIDENCE_DEG = 2.25f;
