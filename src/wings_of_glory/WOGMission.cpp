@@ -60,7 +60,7 @@ std::string WOGMission::playerPlaneName(const std::string &name) {
 }
 
 std::string WOGMission::cockpitName(const std::string &plane) {
-    static const char *PLANES[5] = {
+    static const char *WOGPLANES[5] = {
         "PUP",
         "CAMEL",
         "SE5A",
@@ -75,7 +75,7 @@ std::string WOGMission::cockpitName(const std::string &plane) {
         "DR1CKPT"
     };
     for (int i = 0; i < 5; i++) {
-        if (plane == PLANES[i]) {
+        if (plane == WOGPLANES[i]) {
             return COCKPITS[i];
         }
     }
