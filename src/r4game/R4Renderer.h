@@ -315,6 +315,13 @@ private:
     void clearFrame(bool color, bool depth, r4::Vec3 rgb);
     r4::Vec3 clearColor() const;
     r4::scene::NodePtr makeForests(RSArea *area, size_t &trees);
+    // Wings of Glory : les arbres de OBJECTS\TREES.IFF sur les cases vertes (R4WOGWorld)
+    r4::scene::NodePtr makeWOGForests(RSArea *area, size_t &trees);
+    // Wings of Glory : des maisons (HOUSE, SMHOUS, et leurs versions détruites) sur les cases de ville (R4WOGWorld)
+    r4::scene::NodePtr makeWOGHouses(RSArea *area, size_t &houses);
+    RSEntity *loadWOGObject(const std::string &name);
+    // Wings of Glory : parapets des tranchées sur les cases de tranchée (R4WOGWorld)
+    r4::scene::NodePtr makeWOGTrenches(RSArea *area, size_t &trenches);
     r4::scene::NodePtr makeClouds(RSArea *area);
     void addStats(const r4::render::RenderStats &s);
     std::shared_ptr<r4::assets::Model> convert(RSEntity *object);
@@ -352,6 +359,8 @@ private:
     uint32_t cameraMask_ = 0xffffffffu;
     AreaStats areaStats_;
     std::vector<r4::Vec3> keepOut_;
+    // les modèles des maisons de Wings of Glory, chargés pour la carte (makeWOGHouses)
+    std::vector<RSEntity *> wogHouseEntities_;
     R4Settings settings_;
     std::vector<r4::Mat4> stack_{r4::Mat4(1.0f)};
     View view_;
