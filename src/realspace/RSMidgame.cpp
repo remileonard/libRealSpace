@@ -19,6 +19,24 @@ void RSMidgame::InitFromRAM(uint8_t *data, size_t size) {
     this->parseMIDG(data, size);
 }
 
+// STRTTEXT.IFF et ENDTEXTn.IFF : FORM BEGN, un chunk TEXT par sous-titre, dans l'ordre (Intro_LoadSubtitles_D4FA0,
+// Ending_LoadSubtitles_E16DE). Le numéro d'un TEXE est le rang du chunk TEXT.
+void RSMidgame::InitFromBEGN(const std::string &key, uint8_t *data, size_t size) {
+    this->tmp_key = key;
+    this->midgame_texts[key].DATA.clear();
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
+    handlers["BEGN"] = std::bind(&RSMidgame::parseBEGN, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+
+void RSMidgame::parseBEGN(uint8_t *data, size_t size) {
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
+    handlers["TEXT"] = std::bind(&RSMidgame::parseMG_DATA_TEXT, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+
 void RSMidgame::parseMIDG(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
     std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;

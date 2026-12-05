@@ -19,6 +19,14 @@
     "nativefiledialog-extended",
     "boost-filesystem",
     "libmt32emu",
+    "glm",
+    "stb",
+    "cgltf",
+    "openal-soft",
+    "assimp",
     "gtest"
+  ],
+  "overrides": [
+    { "name": "imgui", "version": "1.91.0" }
   ]
 }

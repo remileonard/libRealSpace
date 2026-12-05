@@ -10,7 +10,8 @@ SCMission::SCMission() {
     this->last_tick = 0;
     this->tick_counter = 0;
     this->tps = 0;
-    this->digital_fx = Config::getInstance().getBool("Sound", "digital_fx", false);
+    this->digital_fx = Config::getInstance().getBool("Sound", "digital_fx", true);
+    this->loadEngineSettings();
 }
 SCMission::SCMission(std::string mission_name, std::unordered_map<std::string, RSEntity *> *objCache) {
     this->camera_director = new SCCameraDirector();
@@ -20,6 +21,9 @@ SCMission::SCMission(std::string mission_name, std::unordered_map<std::string, R
     this->last_tick = 0;
     this->tick_counter = 0;
     this->tps = 0;
+    this->digital_fx = Config::getInstance().getBool("Sound", "digital_fx", true);
+    this->loadEngineSettings();
+    printf("SCMission: digital_fx %d\n", this->digital_fx ? 1 : 0);
     this->loadMission();
     subscription_id = this->messageBus.subscribeEvent(std::bind(&SCMission::onEvent, this, std::placeholders::_1));
 }
@@ -177,8 +181,12 @@ void SCMission::createAiPlane(SCMissionActors *actor) {
     if (abs(this->area->getY(part->position.x, part->position.z) - part->position.y) <= 10) {
         part->position.y = this->area->getY(part->position.x, part->position.z);
     }
+    float ground = this->area->getY(part->position.x, part->position.z);
     actor->plane->on_ground = part->speed == 0;
-    if (part->position.y < this->area->getY(part->position.x, part->position.z)) {
+    if (part->position.y - ground > 10.0f) {
+        actor->plane->on_ground = false;
+    }
+    if (part->position.y < ground) {
         actor->plane->on_ground = true;
     }
     if (actor->plane->on_ground) {
@@ -192,6 +200,12 @@ void SCMission::createAiPlane(SCMissionActors *actor) {
         actor->plane->vz = -20;
         float spawn_yaw = tenthOfDegreeToRad(actor->plane->yaw);
         float spawn_speed = (float)part->speed;
+        // départ en vol : au moins 150 noeuds le long du nez, sinon l'avion décroche
+        float min_air_speed = this->minAirSpeed(actor->plane);
+        if (spawn_speed < min_air_speed) {
+            printf("MISSION: %s part en vol a %.0f m d'altitude, vitesse %.1f m/s portee a %.1f m/s\n", part->member_name.c_str(), part->position.y - ground, spawn_speed, min_air_speed);
+            spawn_speed = min_air_speed;
+        }
         actor->plane->velocity = Vector3D(-sinf(spawn_yaw) * spawn_speed, 0.0f, -cosf(spawn_yaw) * spawn_speed);
         actor->pilot->target_azimut = actor->plane->azimuthf / 10.0f;
         actor->pilot->target_speed = -20;
@@ -239,6 +253,7 @@ void SCMission::loadMission() {
     std::transform(area_fn.begin(), area_fn.end(), area_fn.begin(), ::toupper);
     this->area = new RSArea();
     this->area->InitFromPAKFileName(area_fn.c_str());
+    this->area->craters_enabled = Config::getInstance().getBool("Game", "craters", true);
 
     Renderer.InvalidateAABBCache();           // ou InvalidateAABBCache(oldArea);
     Renderer.PrecomputeAABBs(this->area, 0, 1);  // optionnel: pré-calc LOD 0-1
@@ -473,29 +488,92 @@ void SCMission::startMusic() {
 }
 // SoundFX_PlayOrUpdate : son numérisé de l'effet avec digital_fx, ou quand l'effet n'a pas de séquence XMIDI ; sinon sa
 // séquence XMIDI.
-void SCMission::playOrUpdateEffect(SoundEffectIds id, const void *emitter, float distance) {
-    int fx = this->sound.fxEffect(id);
-    MemSound *sound = this->sound.effect(id);
-    if (sound != nullptr && (this->digital_fx || fx < 0)) {
-        this->Mixer.playOrUpdateSoundVoc(sound->data, sound->size, emitter, distance);
-        return;
-    }
-    this->Mixer.playOrUpdateSoundFx(fx, emitter, distance);
+// Clé d'un son numérique tenu dans le mixer : propre à l'identifiant, distincte des numéros de séquence XMIDI (0 et plus).
+int SCMission::vocKey(SoundEffectIds id) {
+    return -1 - (int)id;
 }
 
-// Effet ponctuel à une position : volume selon la distance à la caméra, même choix que playOrUpdateEffect.
+// Vrai si l'effet est joué en son numérique : il en a un, et digital_fx est choisi ou l'effet n'a pas de séquence XMIDI.
+bool SCMission::digitalChosen(SoundEffectIds id) {
+    return this->sound.effect(id) != nullptr && (this->digital_fx || this->sound.fxEffect(id) < 0);
+}
+
+// Son tenu par un émetteur (canon, tourelle, moteur) : démarré s'il ne joue pas, sinon position et gain mis à jour. loop : le son
+// numérique boucle jusqu'à stopEffect.
+void SCMission::playOrUpdateEffect(SoundEffectIds id, const void *emitter, Vector3D position, bool loop, float gain) {
+    float distance = (position - this->Renderer.getCamera()->getPosition()).Length();
+    int fx = this->sound.fxEffect(id);
+    bool starting = !this->isEffectPlaying(id, emitter);
+    if (this->digitalChosen(id)) {
+        MemSound *sound = this->sound.effect(id);
+        if (starting) {
+            this->traceEffect("son tenu", id, distance, "numerique");
+        }
+        this->Mixer.playOrUpdateEffectAt(this->vocKey(id), sound->data, sound->size, emitter, position, distance, loop, gain);
+        return;
+    }
+    if (starting) {
+        this->traceEffect("son tenu", id, distance, fx < 0 ? "aucun" : "synthese");
+    }
+    this->Mixer.playOrUpdateEffectAt(fx, nullptr, 0, emitter, position, distance, loop, gain);
+}
+
+bool SCMission::isEffectPlaying(SoundEffectIds id, const void *emitter) {
+    if (this->digitalChosen(id)) {
+        auto found = this->sound.effects.find(id);
+        for (MemSound *sound : found->second) {
+            if (this->Mixer.isEffectPlaying(this->vocKey(id), sound->data, emitter)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    int fx = this->sound.fxEffect(id);
+    return fx >= 0 && this->Mixer.isEffectPlaying(fx, nullptr, emitter);
+}
+
+// Effet ponctuel à une position, placé dans l'espace par le mixer (R4Mixer) ; même choix que playOrUpdateEffect.
 void SCMission::playEffect(SoundEffectIds id, Vector3D position) {
     float distance = (position - this->Renderer.getCamera()->getPosition()).Length();
     int fx = this->sound.fxEffect(id);
     MemSound *sound = this->sound.effect(id);
     if (sound != nullptr && (this->digital_fx || fx < 0)) {
-        this->Mixer.playSoundVocAtDistance(sound->data, sound->size, distance);
+        this->traceEffect("effet", id, distance, "numerique");
+        this->Mixer.playEffectAt(fx, sound->data, sound->size, position, distance);
         return;
     }
-    this->Mixer.playSoundFxAtDistance(fx, distance);
+    this->traceEffect("effet", id, distance, fx < 0 ? "aucun" : "synthese");
+    this->Mixer.playEffectAt(fx, nullptr, 0, position, distance);
+}
+// Trace de chaque son de la mission : identifiant, distance à la caméra en mètres, son numérique, synthèse ou aucun.
+void SCMission::traceEffect(const char *kind, SoundEffectIds id, float distance, const char *played) {
+    printf("SOUND: %s %d, distance %.0f m, %s\n", kind, (int)id, distance, played);
+}
+
+// Effet non positionné (son du joueur en vue cockpit) : distance 0.
+void SCMission::playEffect(SoundEffectIds id) {
+    int fx = this->sound.fxEffect(id);
+    MemSound *sound = this->sound.effect(id);
+    if (sound != nullptr && (this->digital_fx || fx < 0)) {
+        this->traceEffect("effet sans distance", id, 0.0f, "numerique");
+        this->Mixer.playSoundVocAtDistance(sound->data, sound->size, 0.0f);
+        return;
+    }
+    this->traceEffect("effet sans distance", id, 0.0f, fx < 0 ? "aucun" : "synthese");
+    this->Mixer.playSoundFxAtDistance(fx, 0.0f);
 }
 void SCMission::stopEffect(SoundEffectIds id, const void *emitter) {
-    this->Mixer.stopSoundFx(this->sound.fxEffect(id), emitter);
+    int fx = this->sound.fxEffect(id);
+    if (fx >= 0) {
+        this->Mixer.stopSoundFx(fx, emitter);
+    }
+    this->Mixer.stopSoundFx(this->vocKey(id), emitter);
+    auto found = this->sound.effects.find(id);
+    if (found != this->sound.effects.end()) {
+        for (MemSound *sound : found->second) {
+            this->Mixer.stopSoundVoc(sound->data, emitter);
+        }
+    }
 }
 void SCMission::onWeaponSpawned(SCSimulatedObject *weapon) {
     if (weapon->obj->wdat->target_domain == 1) {
@@ -534,6 +612,45 @@ RSEntity * SCMission::LoadEntity(std::string name) {
     }
     return nullptr;
 }
+// [Sound] engine_volume : gain des moteurs (0 à 128 ; -1 : 5 sur 128, l'ancien volume du canal du moteur) ; engine_nearest_only :
+// seul le moteur le plus proche de la caméra joue (toujours vrai sans placement dans l'espace, SDL_mixer).
+void SCMission::loadEngineSettings() {
+    int volume = Config::getInstance().getInt("Sound", "engine_volume", 100);
+    if (volume < 0) {
+        volume = 5;
+    }
+    this->engine_gain = (float)(std::min)(volume, 128) / 128.0f;
+    this->engine_nearest_only = Config::getInstance().getBool("Sound", "engine_nearest_only", false) || !this->Mixer.isSpatial();
+    printf("SCMission: moteurs, gain %.2f, seulement le plus proche %d\n", this->engine_gain, this->engine_nearest_only ? 1 : 0);
+}
+
+// L'avion vivant le plus proche de la caméra, dont on entend le moteur quand un seul est suivi.
+void SCMission::updateEnginePlane() {
+    SCPlane *previous = this->engine_plane;
+    this->engine_plane = nullptr;
+    if (!this->engine_nearest_only) {
+        return;
+    }
+    Vector3D camera = this->Renderer.getCamera()->getPosition();
+    float best = 0.0f;
+    for (auto actor : this->actors) {
+        if (actor->plane == nullptr || actor->object == nullptr || !actor->object->alive) {
+            continue;
+        }
+        if (!actor->is_active && actor != this->player) {
+            continue;
+        }
+        float distance = (actor->plane->position - camera).Length();
+        if (this->engine_plane == nullptr || distance < best) {
+            this->engine_plane = actor->plane;
+            best = distance;
+        }
+    }
+    if (this->engine_plane != previous && this->engine_plane != nullptr) {
+        printf("SCMission: moteur suivi : %s a %.0f m de la camera\n", this->engine_plane->pilot != nullptr ? this->engine_plane->pilot->actor_name.c_str() : "?", best);
+    }
+}
+
 void SCMission::update() {
     
     this->messageBus.processEvents();
@@ -542,6 +659,7 @@ void SCMission::update() {
         return;
     }
     this->tick_counter++;
+    this->updateEnginePlane();
     uint8_t area_id = this->getAreaID({this->player->plane->x, this->player->plane->y, this->player->plane->z});
     if (area_id != this->current_area_id) {
         this->current_area_id = area_id;
@@ -1003,6 +1121,10 @@ SCMissionScene *SCMission::findSceneAt(Vector3D position) {
     return nullptr;
 }
 
+float SCMission::minAirSpeed(SCPlane *plane) {
+    return SCMission::kMinAirSpeed;
+}
+
 void SCMission::placeRelativeToPlayer(SCMissionActors *actor) {
     if (this->player == nullptr || this->player->plane == nullptr) {
         return;
@@ -1040,9 +1162,20 @@ void SCMission::placeRelativeToPlayer(SCMissionActors *actor) {
         actor->plane->z = position.z;
         actor->plane->yaw = norm3600((360.0f - heading) * 10.0f);
         // Vitesse initiale le long du nouveau nez (AIAircraft_SpawnAndConditionalLoadProfile_53363).
-        if (part->speed != 0) {
+        float ground = this->area->getY(position.x, position.z);
+        bool airborne = position.y - ground > 10.0f;
+        if (airborne) {
+            actor->plane->on_ground = false;
+        }
+        if (part->speed != 0 || airborne) {
             float spawn_yaw = tenthOfDegreeToRad(actor->plane->yaw);
             float spawn_speed = (float) part->speed;
+            // départ en vol : au moins 150 noeuds le long du nez, sinon l'avion décroche
+            float min_air_speed = this->minAirSpeed(actor->plane);
+            if (airborne && spawn_speed < min_air_speed) {
+                printf("MISSION: %s place en vol pres du joueur a %.0f m d'altitude, vitesse %.1f m/s portee a %.1f m/s\n", part->member_name.c_str(), position.y - ground, spawn_speed, min_air_speed);
+                spawn_speed = min_air_speed;
+            }
             actor->plane->velocity = Vector3D(-sinf(spawn_yaw) * spawn_speed, 0.0f, -cosf(spawn_yaw) * spawn_speed);
         }
         if (actor->pilot != nullptr) {

@@ -59,6 +59,7 @@ int main(int argc, char* argv[]) {
     bool show_texture = config.getBool("Game", "show_texture", true);
     bool show_fog     = config.getBool("Game", "show_fog", true);
     bool clouds_enabled = config.getBool("Game", "clouds_enabled", false);
+    bool craters = config.getBool("Game", "craters", true);
     // [Video]
     bool fx_cpc_palette  = config.getBool("Video", "fx_cpc_palette", false);
     bool fx_scanlines    = config.getBool("Video", "fx_scanlines", false);
@@ -81,6 +82,9 @@ int main(int argc, char* argv[]) {
     int midi_music = config.getInt("Sound", "midi_music", 0);
     bool midi_debug = config.getInt("Sound", "midi_debug", 0) != 0;
     bool digital_fx = config.getBool("Sound", "digital_fx", true);
+    bool engine_nearest_only = config.getBool("Sound", "engine_nearest_only", false);
+    int fx_min_interval = config.getInt("Sound", "fx_min_interval", 40);
+    int fx_max_instances = config.getInt("Sound", "fx_max_instances", 8);
     char soundfont[512];
     snprintf(soundfont, sizeof(soundfont), "%s", config.getString("Sound", "soundfont", "").c_str());
     char mt32_rom_dir[512];
@@ -169,6 +173,7 @@ int main(int argc, char* argv[]) {
                     ImGui::Checkbox(_labelPrefix("Show Texture").c_str(), &show_texture);
                     ImGui::Checkbox(_labelPrefix("Show Fog").c_str(), &show_fog);
                     ImGui::Checkbox(_labelPrefix("Clouds Enabled").c_str(), &clouds_enabled);
+                    ImGui::Checkbox(_labelPrefix("Craters").c_str(), &craters);
                     ImGui::SliderInt(_labelPrefix("Terrain Shadow Lift").c_str(), &terrain_shadow_lift, 0, 50);
                     ImGui::SliderInt(_labelPrefix("Terrain Shadow Range").c_str(), &terrain_shadow_range, 1, 100);
                     ImGui::Checkbox(_labelPrefix("Terrain Flat Shading").c_str(), &terrain_flat);
@@ -197,6 +202,9 @@ int main(int argc, char* argv[]) {
                     ImGui::InputText(_labelPrefix("MT-32 ROM Dir").c_str(), mt32_rom_dir, sizeof(mt32_rom_dir));
                     ImGui::Checkbox(_labelPrefix("MIDI Debug").c_str(), &midi_debug);
                     ImGui::Checkbox(_labelPrefix("Digital FX").c_str(), &digital_fx);
+                    ImGui::Checkbox(_labelPrefix("Nearest Engine Only").c_str(), &engine_nearest_only);
+                    ImGui::SliderInt(_labelPrefix("Same Effect Interval (ms)").c_str(), &fx_min_interval, 0, 200);
+                    ImGui::SliderInt(_labelPrefix("Same Effect Instances").c_str(), &fx_max_instances, 1, 32);
                 }
 
                 ImGui::Separator();
@@ -210,6 +218,7 @@ int main(int argc, char* argv[]) {
                     config.setBool("Game",   "show_texture",  show_texture);
                     config.setBool("Game",   "show_fog",      show_fog);
                     config.setBool("Game",   "clouds_enabled", clouds_enabled);
+                    config.setBool("Game",   "craters", craters);
                     config.setBool("Video",  "fx_cpc_palette", fx_cpc_palette);
                     config.setBool("Video",  "fx_scanlines",   fx_scanlines);
                     config.setInt ("Video",  "fx_pixel_scale",  fx_pixel_scale);
@@ -229,6 +238,9 @@ int main(int argc, char* argv[]) {
                     config.setString("Sound", "mt32_rom_dir", mt32_rom_dir);
                     config.setInt ("Sound",  "midi_debug", midi_debug ? 1 : 0);
                     config.setBool("Sound", "digital_fx", digital_fx);
+                    config.setBool("Sound", "engine_nearest_only", engine_nearest_only);
+                    config.setInt("Sound", "fx_min_interval", fx_min_interval);
+                    config.setInt("Sound", "fx_max_instances", fx_max_instances);
                     config.save(configPath);
                 }
                 ImGui::SameLine();

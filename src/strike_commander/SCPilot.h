@@ -139,7 +139,7 @@ public:
     void SetGuidanceDirection(Vector3D direction);
     void SetPitchCommand(float pitch_deg, float deadzone_deg);
     void BeginManual();
-    bool CmdRollTo(float bank_deg, float deadzone_deg);
+    virtual bool CmdRollTo(float bank_deg, float deadzone_deg);
     bool CmdPitchTo(float pitch_deg, float deadzone_deg);
     bool CmdGuidance(Vector3D direction);
     static void AttitudeFromAxes(Vector3D nose, Vector3D span, float &yaw, float &pitch, float &roll);

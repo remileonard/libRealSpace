@@ -1,0 +1,43 @@
+//
+//  WOGCockpit.h
+//  libRealSpace
+//
+//  Cockpit 2D de Wings of Glory : image ARTP de la vue, instruments du FORM INST, flammes des mitrailleuses (GUNF).
+//  Cockpit_Render_503D4, Cockpit_DrawPanel_50034 et les méthodes des instruments d'EGLORY.EXE (WOG_COCKPIT.md).
+//
+#pragma once
+#include "../strike_commander/precomp.h"
+#include "WOGCockpitDef.h"
+
+class WOGCockpit : public SCCockpit {
+protected:
+    WOGCockpitDef *wog_cockpit{ nullptr };
+    // facteurs posés en C91Ch à C94Ah : mètres vers pieds, m/s vers nœuds
+    float feet_per_meter{ 3.277f };
+    float knots_per_ms{ 1.941f };
+    // couleur de l'aiguille (méthode 16 des instruments : 10)
+    static const uint8_t NEEDLE_COLOR = 10;
+    // compte-tours (fonction 789ECh) : valeur de départ 65, cible = cran x 15 + 50, 40 unités par seconde
+    float tach_value{ 65.0f };
+    uint32_t tach_ticks{ 0 };
+    // état de la flamme GUNF (octet 632) : 2 au tir, puis 1, 3, 0
+    uint8_t gun_flame_state{ 0 };
+
+    size_t viewIndex(CockpitFace face);
+    void updateTachometer();
+    bool needleAngle(WOGCockpitInstrument *instrument, float &angle);
+    float heading();
+    float bankAngle();
+    void drawImage(FrameBuffer *fb, RLEShape *shape, int x, int y);
+    void drawNeedle(FrameBuffer *fb, int center_x, int center_y, int length_x, int length_y, float angle_deg);
+    void drawInstrument(WOGCockpitInstrument *instrument, FrameBuffer *fb);
+    void drawGunFlame(FrameBuffer *fb);
+
+public:
+    WOGCockpit() = default;
+    void init() override;
+    void Render(CockpitFace face) override;
+    WOGCockpitDef *definition();
+    // dessin de l'instrument dans son image propre (méthode 24, cockpit 3D) ; fb a la taille du rectangle INFO
+    void RenderInstrument3D(WOGCockpitInstrument *instrument, FrameBuffer *fb);
+};

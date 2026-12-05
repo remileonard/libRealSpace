@@ -266,6 +266,23 @@ public:
     std::vector<CHLD *> chld;
     enum Property { SC_TRANSPARENT = 0x02 };
     EXPL *explos{nullptr};
+    // Chunk DEBR (Object_LoadCommonChunks_9BA85) : débris créés à la destruction. Enregistrement de 26 octets, repère du jeu
+    // (c0 est, c1 nord, c2 haut), en mètres et m/s.
+    struct DEBR {
+        std::string name;
+        int16_t position_spread[3];
+        int16_t velocity[3];
+        int16_t velocity_spread[3];
+        RSEntity *objct{nullptr};
+    };
+    uint16_t debris_count{0};
+    std::vector<DEBR *> debris;
+    // Chunk INFO du FORM ANIM d'un objet animé : 2e mot (taille de l'image, hypothèse : en mètres)
+    float anim_size{0.0f};
+    // Classe DEBR, chunk INFO (IFF_LoadInfoChunk, +0x37) : durée de vie d'un débris en images de l'original (20 par défaut), décomptée
+    // d'une image à chaque image (Timer_SetRelativeFrames_4F9BB, Timer_Tick_4F9E6 mode 1).
+    uint16_t debris_life_frames{20};
+    void parseREAL_OBJT_DEBR_INFO(uint8_t *data, size_t size);
     int32_t thrust_in_newton{0};
     int32_t weight_in_kg{0};
     int32_t drag{0};
@@ -293,6 +310,7 @@ public:
     uint8_t combat_class{2};           // chunk JINF, modele +0x52 (9 et plus : chasseur)
     RSObjectSmoke smoke;               // chunk SMOK (MISS, JETP)
     uint8_t fall_smoke{ 6 };           // chunk JINF, octet 11 : fumée de la chute d'un avion abattu
+    uint16_t damage_loss_percent{ 30 }; // chunk JINF, champ 9 (octets 12 et 13) : dégâts (%) au-delà desquels l'avion est perdu
     bool has_smoke_generator{ false }; // classe SMKG
     RSSmokeGeneratorInfo smoke_generator; // chunk INFO de SMKG
     uint8_t bomb_guided{0};            // chunk DATA des BOMB, modele +0x5E
@@ -341,7 +359,7 @@ public:
     BoudingBox *GetBoudingBpx(void);
     EntityType entity_type;
     void parseREAL_OBJT_JETP(uint8_t *data, size_t size);
-    void parseREAL_OBJT_JETP_WEAP(uint8_t *data, size_t size);
+    virtual void parseREAL_OBJT_JETP_WEAP(uint8_t *data, size_t size);
     BoudingBox bb;
 protected:
     void CalcBoundingBox(void);
@@ -415,8 +433,8 @@ protected:
     void parseREAL_OBJT_JETP_DYNM_STBL(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_DYNM_ATMO(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_DYNM_GRAV(uint8_t *data, size_t size);
-    void parseREAL_OBJT_JETP_DYNM_THRS(uint8_t *data, size_t size);
-    void parseREAL_OBJT_JETP_DYNM_JDYN(uint8_t *data, size_t size);
+    virtual void parseREAL_OBJT_JETP_DYNM_THRS(uint8_t *data, size_t size);
+    virtual void parseREAL_OBJT_JETP_DYNM_JDYN(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_WEAP_INFO(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_WEAP_DCOY(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_WEAP_WPNS(uint8_t *data, size_t size);

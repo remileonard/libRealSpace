@@ -378,8 +378,15 @@ void SCMissionActors::hasBeenHit(SCSimulatedObject *weapon, SCMissionActors *att
         this->brain->just_hit = true;
         this->brain->last_attacker = attacker;
     }
+    if (weapon == nullptr) {
+        return;
+    }
+    if (weapon->obj == nullptr || weapon->obj->wdat == nullptr) {
+        return;
+    }
     int damage = weapon->obj->wdat->damage;
     if (this->plane != nullptr) {
+        this->plane->spawnDebris();
         int nb_systems = this->plane->system_health.size();
         int system_to_hit = std::rand() % nb_systems;
         std::string system_name;
@@ -492,7 +499,14 @@ void SCMissionActors::onGettingHit(const MissionEventActorHit &event) {
         event.target->weapon_shooted_at_me = nullptr;
         if (event.target->object->alive == true) {
             if (event.weapon->obj->entity_type == EntityType::tracer) {
-                this->mission->playEffect(this == this->mission->player ? SoundEffectIds::PLAYER_HIT : SoundEffectIds::GUN_IMPACT_1, this->object->position);
+                // Impact d'une traçante (version CD-ROM, vers 4965A) : effet 9 sans distance pour le joueur en vue cockpit, effet 10 sinon.
+                if (this == this->mission->player && this->mission->cockpit_view) {
+                    printf("SOUND: joueur touche en vue cockpit, PLAYER_HIT\n");
+                    this->mission->playEffect(SoundEffectIds::PLAYER_HIT);
+                } else {
+                    printf("SOUND: objet %s touche, GUN_IMPACT_1 (joueur %d, vue cockpit %d)\n", this->actor_name.c_str(), this == this->mission->player, this->mission->cockpit_view);
+                    this->mission->playEffect(SoundEffectIds::GUN_IMPACT_1, this->object->position);
+                }
             } else {
                 this->mission->explosions.push_back(new SCExplosion(event.weapon->obj->explos->objct, event.weapon->obj->position));
                 SCExplosion *explosion = new SCExplosion(this->object->entity->explos->objct, this->object->position);
@@ -506,6 +520,15 @@ void SCMissionActors::onMissionUpdate(const MissionUpdateEvent &event) {
     /*if (this->is_active == false) {
         return;
     }*/
+    // un acteur détruit n'est plus simulé : ses tirs en vol disparaissent avec lui
+    if (this->is_destroyed && !this->weapons_shooted.empty()) {
+        printf("ACTOR %s#%d detruit : %zu tirs retires\n", this->actor_name.c_str(), this->actor_id, this->weapons_shooted.size());
+        for (auto weapon : this->weapons_shooted) {
+            event.mission->onWeaponRemoved(weapon);
+            delete weapon;
+        }
+        this->weapons_shooted.clear();
+    }
     if (this->is_destroyed == true && this->is_active == false) {
         return;
     }
@@ -584,6 +607,9 @@ void SCMissionActors::onMissionUpdate(const MissionUpdateEvent &event) {
     if (ai_actor->is_destroyed == true && ai_actor->object->position.y < mission->area->getY(ai_actor->object->position.x, ai_actor->object->position.z)) {
         ai_actor->object->alive = false;
         ai_actor->is_active = false;
+        if (ai_actor->plane != nullptr) {
+            ai_actor->plane->makeCrashCrater();
+        }
         mission->explosions.push_back(new SCExplosion(ai_actor->object->entity->explos->objct, ai_actor->object->position));
         mission->playEffect(SoundEffectIds::EXPLOSION_4, ai_actor->object->position);
         if (ai_actor->object->entity->destroyed_object != nullptr && ai_actor->plane == nullptr) {
@@ -756,6 +782,12 @@ void SCMissionActorsPlayer::hasBeenHit(SCSimulatedObject *weapon, SCMissionActor
     if (this->object->alive == false) {
         return;
     }
+    if (weapon == nullptr) {
+        return;
+    }
+    if (weapon->obj == nullptr || weapon->obj->wdat == nullptr) {
+        return;
+    }
     int damage = weapon->obj->wdat->damage;
     if (this->plane != nullptr) {
         int nb_systems = this->plane->system_health.size();
@@ -917,7 +949,7 @@ void SCMissionActorsSwpn::fireMissile() {
            weapon_entity->dynn_miss->acceleration, weapon_entity->dynn_miss->turn_degre_per_sec,
            weapon_entity->missile_flight_time, weapon_entity->missile_fuse_radius);
     this->object->entity->swpn_data->weapons_round--;
-    this->fire_delay = this->object->entity->swpn_data->fire_interval;
+    this->fire_delay += (std::max)(this->object->entity->swpn_data->fire_interval, ORIGINAL_FRAME_SECONDS);
 }
 
 void SCMissionActorsSwpn::fireGun() {
@@ -959,11 +991,12 @@ void SCMissionActorsSwpn::fireGun() {
     shell->vz = velocity.z;
     this->weapons_shooted.push_back(shell);
     this->mission->onWeaponSpawned(shell);
-    this->mission->playOrUpdateEffect(SoundEffectIds::TURRET_FIRE, this, (this->object->position - SCRenderer::getInstance().getCamera()->getPosition()).Length());
+    this->mission->playOrUpdateEffect(SoundEffectIds::TURRET_FIRE, this, this->object->position);
     printf("SWPN %s#%d fire gun at %s speed=%.0f ammo=%d\n", this->actor_name.c_str(), this->actor_id,
            this->target->actor_name.c_str(), speed, data->weapons_round - 1);
     data->weapons_round--;
-    this->fire_delay = data->fire_interval;
+    // fire_interval 0 : un coup par image de l'original, 25 par seconde
+    this->fire_delay += (std::max)(data->fire_interval, ORIGINAL_FRAME_SECONDS);
 }
 
 void SCMissionActorsSwpn::onMissionUpdate(const MissionUpdateEvent &event) {
@@ -986,12 +1019,15 @@ void SCMissionActorsSwpn::updateFire() {
         this->target = nullptr;
         return;
     }
-    this->frames++;
+    float dt = GameTimer::getInstance().getDeltaTime();
+    this->target_search_delay -= dt;
+    this->fire_delay = (std::max)(this->fire_delay - dt, -ORIGINAL_FRAME_SECONDS);
     if (this->fire_delay > 0.0f) {
-        this->fire_delay -= GameTimer::getInstance().getDeltaTime();
         return;
     }
-    if (this->frames % 10 == 0) {
+    // recherche de la cible toutes les 10 images de l'original (0,4 s)
+    if (this->target_search_delay <= 0.0f) {
+        this->target_search_delay = (std::max)(this->target_search_delay + 10.0f * ORIGINAL_FRAME_SECONDS, 0.0f);
         SCMissionActors *previous = this->target;
         this->target = this->findTarget();
         if (this->target != previous) {

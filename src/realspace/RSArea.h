@@ -9,7 +9,9 @@
 #pragma once
 #include "precomp.h"
 #include "block_def.h"
+#include "AreaTileSet.h"
 #include "../commons/IFFSaxLexer.h"
+#include <functional>
 
 typedef struct MapObject{
     
@@ -100,6 +102,9 @@ public:
     
     RSArea();
     virtual ~RSArea();
+    virtual AreaTileSet tileSet() const {
+        return AreaTileSet::STRIKE_COMMANDER;
+    }
     
     void InitFromPAKFileName(const char* pakFilename);
     void InitFromZipFileName(std::string zipFilename);
@@ -120,12 +125,25 @@ public:
     //Per block objects list
     std::vector<MapObject> objects;
     std::vector<AreaOverlay> objectOverlay;
+    // Cratères posés en vol (Terrain_AddCraterDecal_98CF0) : un triangle texturé chacun, 20 au plus, le plus ancien remplacé.
+    // craters_version change à chaque cratère : un rendu qui a construit sa géométrie la refait.
+    std::vector<AreaOverlay> craters;
+    size_t next_crater{0};
+    int craters_version{0};
+    // [Game] craters, lu par SCMission au chargement (option de détail byte_7234B de l'original)
+    bool craters_enabled{true};
+    // weapon_id : identifiant de l'arme (1 à 12), 6 (MK-82) pour le crash d'un avion ; radius en mètres.
+    void addCrater(Vector3D impact, float radius, int weapon_id);
+    // Type du sol (octet 4 du sommet de terrain) au sommet le plus proche ; -1 hors de la carte.
+    int vertexTypeAt(float x, float z);
     std::vector<Cloud> clouds;
     float elevation[BLOCKS_PER_MAP];
 	TreArchive *tre;
     float getGroundLevel(int BLOC, float x, float y);
     // Altitude du sol sous un point ; un autre jeu y ajoute ses surfaces (PSArea : pont d'un porte-avions).
     virtual float getY(float x, float z);
+    // Quand il est posé et qu'il répond, remplace l'altitude des blocs dans getY (R4nkine : les triangles LVL0 qu'il dessine).
+    std::function<bool(float x, float z, float &height)> ground;
     void BuildSkirts();                  // pré-calcul des jupes (une fois après ParseHeightMap)
     void generateClouds(int count, float altitude, float spread);
     const PrecomputedSkirts& GetSkirts() const { return skirts_; }
@@ -177,7 +195,8 @@ private:
     void toneColor(int tone, float *color);
     MapVertex *highestVertex(MapVertex *tri0, MapVertex *tri1, MapVertex *tri2);
     void computeQuadColors(MapVertex *cur, MapVertex *right, MapVertex *bottomRight, MapVertex *bottom);
-    void ComputeTriangleColors();
+    // virtuelle : WOGArea (Wings of Glory) prend ses couleurs ailleurs que dans les gammes RANG
+    virtual void ComputeTriangleColors();
     void ComputeWaterShare();
     char name[16];
     PrecomputedSkirts skirts_;

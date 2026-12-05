@@ -422,7 +422,7 @@ void SCJetpPlane::updatePosition() {
     this->m_seed_x = this->x;   // memorise pour detecter une ecriture externe au prochain tic
     this->m_seed_y = this->y;
     this->m_seed_z = this->z;
-    this->groundlevel = this->area->getY(this->x, this->z);
+    this->groundlevel = this->area->getY(this->x, this->z) + this->ground_clearance;
 
     this->ptw.SetTranslation(this->x, this->y, this->z);
     this->forward = Vector3D(-this->ptw.v[2][0], -this->ptw.v[2][1], -this->ptw.v[2][2]);
@@ -651,6 +651,9 @@ void SCJetpPlane::checkStatus() {
         if (this->isOnRunWay()) {
             if (!this->on_ground) {
                 int rating = report_card(-this->climbspeed, this->roll, (int)this->vx, (int)(-this->vz * 1.944f), this->wheels);
+                if (rating != -1) {
+                    this->playTouchDown();
+                }
                 if (this->nocrash) {
                     if (rating == -1) {
                         this->status = MEXPLODE;
@@ -671,6 +674,7 @@ void SCJetpPlane::checkStatus() {
         } else {
             this->velocity = Vector3D(0.0f, 0.0f, 0.0f);
             this->vx = this->vy = this->vz = 0.0f;
+            this->makeCrashCrater();
             this->crached = true;
             this->object->alive = 0;
         }
@@ -732,7 +736,7 @@ void SCJetpPlane::Simulate() {
         this->flare_timer -= dt;
     this->updateWeaponTimers(dt);
 
-    this->groundlevel = this->area->getY(this->x, this->z);
+    this->groundlevel = this->area->getY(this->x, this->z) + this->ground_clearance;
 
     if (this->kinematic_mode) {
         this->computeThrust();
@@ -808,6 +812,7 @@ void SCJetpPlane::Simulate() {
     this->object->entity->position.z = this->z;
 
     this->updateSmoke();
+    this->updateEngineSound();
     this->tick_counter++;
     this->azimuthf = this->yaw;
     this->elevationf = this->pitch;

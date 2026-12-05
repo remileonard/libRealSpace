@@ -1,0 +1,93 @@
+//
+//  WOGPlane.h
+//  libRealSpace
+
+#pragma once
+#include "../strike_commander/precomp.h"
+#include "../strike_commander/SCJetpPlane.h"
+#include "WOGEntity.h"
+#include "WOGSound.h"
+
+class WOGPlane : public SCJetpPlane {
+public:
+    bool option_realistic_stall{ true };
+    bool option_easy_landing{ true };
+    bool option_power_bonus{ true };
+    bool option_structural_damage{ true };
+    bool option_gyroscopic{ false };
+    bool option_coupling{ false };
+    bool option_engine_torque{ false };
+    bool option_unlimited_fuel{ false };
+
+    bool option_gun_jam{ true };
+
+    WOGPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, float ELEVF_CSTE, float ROLLFF_CSTE, float s, float W, float fuel_weight, float Mthrust, float b, float ie_pi_AR, int MIN_LIFT_SPEED, RSArea *area, float x, float y, float z);
+    void Simulate() override;
+    void InitLoadout() override;
+    void Shoot(int weapon_hard_point_id, SCMissionActors *target, SCMission *mission) override;
+    void ShootDirect(int weapon_hard_point_id, SCMissionActors *target, SCMission *mission) override;
+    float stallSpeed();
+    // carburant restant / capacité (aiguille FUEL du cockpit)
+    float fuelFraction();
+
+protected:
+    static constexpr float FIXED_INCIDENCE_DEG = 2.25f;
+
+    WOGJDYN *wog_jdyn{ nullptr };
+    bool wog_loaded{ false };
+    float power_w{ 0.0f };
+    float horsepower{ 0.0f };
+    float oil{ 0.0f };
+    float wog_gain_engine{ 1.0f };
+    float wog_gain_wing{ 1.0f };
+    float wog_gain_elevator{ 1.0f };
+    float wog_gain_rudder{ 1.0f };
+    float wog_gain_aileron{ 1.0f };
+    float fuel_leak_kg_s{ 0.0f };
+    float oil_leak{ 0.0f };
+    bool structure_broken{ false };
+    bool stalled{ false };
+    float spin_timer{ 0.0f };
+
+    void loadFromWOGEntity();
+    bool isPlayer();
+    float throttleFraction();
+    float componentHealth(const char *const *names, size_t count, bool &found);
+    bool componentDamaged(const char *name);
+    bool componentDestroyed(const char *name);
+    void updateWOGDamageGains();
+    void breakStructure();
+    void checkStructure();
+    bool groundContactAllowed();
+    bool landableGround();
+    void burnFuelAndOil(float dt);
+    void limitAIStick();
+    // sons de DIGITAL.PAK joués par l'avion (WOG_SON.md § 4)
+    float last_load{ 0.0f };
+    float structure_sound_timer{ 0.0f };
+    float rolling_sound_timer{ 0.0f };
+    void playDigital(WOGSound::DigitalEffect effect, const char *reason);
+    void playDigitalHeld(WOGSound::DigitalEffect effect);
+    void requestTune(int tune, const char *reason);
+    void checkStructureSound(float load, float maxG);
+    void checkRollingSound();
+    static const int GUN_KINDS = 2;
+    float gun_heat[GUN_KINDS];
+    bool gun_jammed[GUN_KINDS];
+    bool gun_trigger_held{ false };
+
+    int loadStation(size_t hardpoint, RSEntity::WEAPS *weapon);
+    void fireWOG(int weapon_hard_point_id, SCMissionActors *target, SCMission *mission);
+    void launchWOG(int hardpoint, SCMissionActors *target, SCMission *mission);
+    int fullestStation(uint8_t weaponId);
+    int countProjectiles(SCMission *mission, int launchClass, int shooterFilter);
+    void testGunJam(int kind);
+    void coolGuns(float dt);
+    float signedTenths(float tenths);
+
+    void computeLift() override;
+    void computeDrag() override;
+    void computeThrust() override;
+    void processInput() override;
+    void checkStatus() override;
+};
