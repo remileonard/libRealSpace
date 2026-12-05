@@ -16,6 +16,8 @@ public:
     void loadMission() override;
     void createAiPlane(SCMissionActors *actor) override;
     RSEntity *createEntity() override;
+    // scripts de mission de Wings of Glory (WOGProg)
+    SCProg *createProg(SCMissionActors *actor, std::vector<PROG> prog, uint8_t prog_id) override;
     SCPlane *createPlane(MISN_PART *part);
     void startMusic() override;
     float minAirSpeed(SCPlane *plane) override;

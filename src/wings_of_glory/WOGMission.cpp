@@ -5,6 +5,7 @@
 #include "WOGMission.h"
 #include "WOGArea.h"
 #include "WOGMissionParser.h"
+#include "WOGProg.h"
 #include "WOGState.h"
 #include "WOGEntity.h"
 #include "WOGPlane.h"
@@ -131,6 +132,10 @@ static const int AI_CRUISE_MARGIN_MS = 5;
 
 RSEntity *WOGMission::createEntity() {
     return new WOGEntity();
+}
+
+SCProg *WOGMission::createProg(SCMissionActors *actor, std::vector<PROG> prog, uint8_t prog_id) {
+    return new WOGProg(actor, prog, this, prog_id);
 }
 
 SCPlane *WOGMission::createPlane(MISN_PART *part) {

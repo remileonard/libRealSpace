@@ -136,3 +136,49 @@ uint8_t WOGMissionParser::readLoadoutType(uint8_t *data, size_t size) {
     }
     return loadout_type_read;
 }
+
+// Un programme : instructions de 2 mots signés (opcode, argument) ; si le mot suivant vaut 9, le mot d'après est un argument
+// supplémentaire (rangé en OP_SPOT_DATA, comme Strike Commander) ; un opcode nul termine le programme (programmes numérotés
+// à partir de 0, 24 au plus).
+void WOGMissionParser::paseMissionScript(uint8_t *data, size_t size) {
+    ByteStream stream(data, size);
+    size_t words = size / 2;
+    size_t index = 0;
+    size_t extras = 0;
+    std::vector<PROG> *prog = new std::vector<PROG>();
+    while (index + 1 < words) {
+        int16_t opcode = stream.ReadShort();
+        int16_t arg = stream.ReadShort();
+        index += 2;
+        if (opcode == OP_NOOP) {
+            this->mission_data.prog.push_back(prog);
+            prog = new std::vector<PROG>();
+            continue;
+        }
+        PROG instruction;
+        instruction.opcode = (uint8_t)opcode;
+        instruction.arg = (uint16_t)arg;
+        prog->push_back(instruction);
+        if (index + 1 < words && stream.PeekUShort() == OP_SPOT_DATA) {
+            stream.ReadShort();
+            PROG extra;
+            extra.opcode = OP_SPOT_DATA;
+            extra.arg = (uint16_t)stream.ReadShort();
+            index += 2;
+            extras++;
+            prog->push_back(extra);
+        }
+    }
+    if (prog->size() > 0) {
+        printf("WOGMissionParser: %zu instructions apres le dernier opcode nul\n", prog->size());
+    }
+    delete prog;
+    printf("WOGMissionParser: PROG de %zu octets, %zu programmes, %zu arguments supplementaires\n", size, this->mission_data.prog.size(), extras);
+    for (size_t k = 0; k < this->mission_data.prog.size(); k++) {
+        printf("WOGMissionParser: programme %zu :", k);
+        for (const PROG &instruction : *this->mission_data.prog[k]) {
+            printf(" %d(%d)", (int)instruction.opcode, (int)(int16_t)instruction.arg);
+        }
+        printf("\n");
+    }
+}

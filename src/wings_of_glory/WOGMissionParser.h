@@ -14,4 +14,6 @@ public:
 
 protected:
     void parseMISN_AREA(uint8_t *data, size_t size) override;
+    // PROG de GLORY.EXE (analysis/wings/README.md § 8.1, 8.2) : mots de 16 bits, argument supplémentaire après la marque 9
+    void paseMissionScript(uint8_t *data, size_t size) override;
 };
