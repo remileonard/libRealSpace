@@ -1,9 +1,7 @@
 //
 //  WOGGameFlow.cpp
 //  libRealSpace
-//
-//  Déroulement de la campagne de Wings of Glory (Gameflow_RunScript_A9C9, README.md § 4.3, IMPL_WOG_DEROULEMENT.md).
-//
+
 #include "WOGGameFlow.h"
 #include "WOGConvPlayer.h"
 #include "WOGGameFlowParser.h"
@@ -16,8 +14,6 @@ WOGGameFlow::WOGGameFlow() {
 WOGGameFlow::~WOGGameFlow() {
 }
 
-// Copie de SCGameFlow::init avec le lecteur de GAMEFLOW.IFF de Wings of Glory (WOGGameFlowParser). Les fichiers sont
-// ceux d'AssetManager : GAMEFLOW.IFF, WWIOPTS.IFF, WWISHPS.PAK et WWIPALS.PAK.
 void WOGGameFlow::init() {
     TreEntry *gameflowIFF = Assets.GetEntryByName(Assets.gameflow_filename);
     TreEntry *optionIFF = Assets.GetEntryByName(Assets.option_filename);
@@ -35,7 +31,6 @@ void WOGGameFlow::init() {
     this->createMiss();
 }
 
-// Copie de SCGameFlow::createScen : écran de Wings of Glory (WOGScene).
 void WOGGameFlow::createScen() {
     if (this->zones != nullptr) {
         this->zones->clear();
@@ -47,8 +42,6 @@ void WOGGameFlow::createScen() {
     }
 }
 
-// Copie de SCGameFlow::flyMission ; SCStrike::create rend le vol enregistré (WOGStrike, ou R4WOGStrike pour
-// neowog_r4). Dans le jeu, WINGS_OF.EXE écrit op2misn.iff et se termine ; GLORY.EXE fait le vol.
 void WOGGameFlow::flyMission(uint8_t missionid) {
     WOGGameState.flight_from_gameflow = true;
     SCStrike *fly = SCStrike::create();
@@ -87,8 +80,6 @@ void WOGGameFlow::notPorted(EFCT *instruction, const char *name) {
     printf("WOG GAMEFLOW: %s %d, pas encore porte\n", name, instruction->value);
 }
 
-// Table de Gameflow_RunScript_A9C9 (cmp bx, 3Ah / jmp cs:off_AED6[bx]). 22, 39 à 43 et 45 à 49 sont des erreurs dans
-// le jeu : absentes de la table. ELSE (30), ENDIF (31) et OR_GROUP (33) sont traités par le jeu avant la table.
 void WOGGameFlow::initInstructions() {
     this->instructions.clear();
     this->instructions[WOG_PLAY_CONV] = std::bind(&WOGGameFlow::opPlayConv, this, std::placeholders::_1);
@@ -140,8 +131,6 @@ void WOGGameFlow::initInstructions() {
     this->instructions[WOG_CLEAR_SLOT_57] = std::bind(&WOGGameFlow::opClearSlotUnbounded, this, std::placeholders::_1);
     this->instructions[WOG_SET_RANK] = std::bind(&WOGGameFlow::opSetRank, this, std::placeholders::_1);
 }
-
-// PLAY_CONV (0) : Gameflow_PlayConversation_6719B → Conv_PlayScript_14F62, entrée n de GAMEFLOW\CONV.PAK.
 void WOGGameFlow::opPlayConv(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
@@ -150,7 +139,6 @@ void WOGGameFlow::opPlayConv(EFCT *instruction) {
     this->playWOGConv(instruction->value);
 }
 
-// PLAY_SCENE (1) : scène [partie+271] = n, puis arrêt du script ([partie+247] = 1).
 void WOGGameFlow::opPlayScene(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
@@ -160,8 +148,6 @@ void WOGGameFlow::opPlayScene(EFCT *instruction) {
     this->script_stopped = true;
 }
 
-// PLAY_MIDGAME (2) : Gameflow_PlayMidgame_6741E(n, registre) : n = 1 à 14, MIDGAMnn.PAK (14 rejoue MIDGAM03) ;
-// 15, le générique. Cinématiques de Wings of Glory pas encore portées.
 void WOGGameFlow::opPlayMidgameWOG(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
@@ -169,7 +155,6 @@ void WOGGameFlow::opPlayMidgameWOG(EFCT *instruction) {
     printf("WOG GAMEFLOW: PLAY_MIDGAME %d (registre %d), cinematique pas encore portee\n", instruction->value, WOGGameState.work_register);
 }
 
-// SET_FLAG (6) : GameVar_SetFlag_A455(n).
 void WOGGameFlow::opSetFlag(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
@@ -177,7 +162,6 @@ void WOGGameFlow::opSetFlag(EFCT *instruction) {
     WOGGameState.setVariable(instruction->value, 1);
 }
 
-// CLEAR_FLAG (7) : GameVar_Clear_A4F0(n).
 void WOGGameFlow::opClearFlag(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
@@ -185,17 +169,14 @@ void WOGGameFlow::opClearFlag(EFCT *instruction) {
     WOGGameState.setVariable(instruction->value, 0);
 }
 
-// IF_NOT_FLAG (9) : réussit si la variable n vaut 0.
 void WOGGameFlow::opIfNotGameFlag(EFCT *instruction) {
     this->wogTest(WOGGameState.getVariable(instruction->value) == 0, "IF_NOT_FLAG");
 }
 
-// IF_FLAG (10) : réussit si la variable n ne vaut pas 0.
 void WOGGameFlow::opIfGameFlag(EFCT *instruction) {
     this->wogTest(WOGGameState.getVariable(instruction->value) != 0, "IF_FLAG");
 }
 
-// QUIT_TO_DOS (11) : le jeu affiche « You just chose CMD_quit_to_dos. » (sub_9D78).
 void WOGGameFlow::opQuitToDos(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
@@ -203,8 +184,6 @@ void WOGGameFlow::opQuitToDos(EFCT *instruction) {
     printf("WOG GAMEFLOW: You just chose CMD_quit_to_dos.\n");
 }
 
-// GOTO_NEXT_MISSION (15) : sub_13C38(0) ; si sub_D20A rend une valeur, Gameflow_PlayMidgame_6741E(4, cette valeur)
-// (pas porté) ; [partie+252] = 2 : passage à la mission [partie+270] (SET_NEXT_MISSION).
 void WOGGameFlow::opGotoNextMission(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
@@ -213,39 +192,30 @@ void WOGGameFlow::opGotoNextMission(EFCT *instruction) {
     this->opGo(instruction);
 }
 
-// SAVE_GAME (16) : choix d'un fichier (sub_BA82), sauvegarde dans saved\ puis gensave.tmp (sub_BBDF). Format des
-// sauvegardes de Wings of Glory non lu : pas porté.
 void WOGGameFlow::opSaveGameWOG(EFCT *instruction) {
     this->notPorted(instruction, "SAVE_GAME");
 }
 
-// LOAD_GAME (17) : choix d'un fichier (sub_BE70), puis [partie+252] = 3. Pas porté.
 void WOGGameFlow::opLoadGameWOG(EFCT *instruction) {
     this->notPorted(instruction, "LOAD_GAME");
 }
 
-// TRAVEL (18) : Gameflow_Map_D51A(n) (chunks MAPS, INFO, WRLD, DATA, SPED). Pas porté.
 void WOGGameFlow::opTravel(EFCT *instruction) {
     this->notPorted(instruction, "TRAVEL");
 }
 
-// LOOK_AT_KILLBOARD (19) : Gameflow_KillBoard_C6D9(a, b), a et b = octets du mot. Pas porté.
 void WOGGameFlow::opKillBoardWOG(EFCT *instruction) {
     this->notPorted(instruction, "LOOK_AT_KILLBOARD");
 }
 
-// IF_MISSION_ACCEPTED (20) : réussit si [partie+874] ≠ 0.
 void WOGGameFlow::opIfMissionAccepted(EFCT *instruction) {
     this->wogTest(WOGGameState.mission_accepted != 0, "IF_MISSION_ACCEPTED");
 }
 
-// IF_MISSION_REFUSED (21) : réussit si [partie+874] = 0.
 void WOGGameFlow::opIfMissionRefused(EFCT *instruction) {
     this->wogTest(WOGGameState.mission_accepted == 0, "IF_MISSION_REFUSED");
 }
 
-// SET_MUSIC (24) : Music_LoadTune_13AF4(n), le morceau n de MIDGAMES\AMUSIC.PAK (banque 0 de RSMixer, celle du menu
-// principal), puis lancement (sub_13BB6).
 void WOGGameFlow::opSetMusicWOG(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
@@ -255,7 +225,6 @@ void WOGGameFlow::opSetMusicWOG(EFCT *instruction) {
     Mixer.playMusic(instruction->value);
 }
 
-// CLEAR_FLAGS_760_764 (25) : sub_D17C, variables 760 à 764 mises à 0.
 void WOGGameFlow::opClearFlags760(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
@@ -265,7 +234,6 @@ void WOGGameFlow::opClearFlags760(EFCT *instruction) {
     }
 }
 
-// CLEAR_SLOT (27) : si n < 8, mot [partie+690+26×n] = 0.
 void WOGGameFlow::opClearSlot(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
@@ -275,12 +243,10 @@ void WOGGameFlow::opClearSlot(EFCT *instruction) {
     }
 }
 
-// IF_AT_MOST_658 (28) : réussit si n ≤ [partie+658].
 void WOGGameFlow::opIfAtMost658(EFCT *instruction) {
     this->wogTest(instruction->value <= WOGGameState.byte_658, "IF_AT_MOST_658");
 }
 
-// CLEAR_FLAGS_261_269 (29) : sub_D1B1, variables 261 à 269 mises à 0.
 void WOGGameFlow::opClearFlags261(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
@@ -290,26 +256,19 @@ void WOGGameFlow::opClearFlags261(EFCT *instruction) {
     }
 }
 
-// IF_MISSION_SUCCESS (32) : réussit si l'octet [partie+540+n] vaut 1. Dans le jeu, misn2op.iff le remplit au retour
-// du vol (Gameflow_ReadMisn2Op_67CD9) ; ici, le compte rendu de la mission de libRealSpace, rangé par
-// SCGameFlow::applyMissionReport dans SCState::mission_flyed_success.
 void WOGGameFlow::opIfMissionSuccess(EFCT *instruction) {
     this->wogTest(GameState.mission_flyed_success[instruction->value], "IF_MISSION_SUCCESS");
 }
 
-// OR_GROUP (33) : les n tests qui suivent forment un « ou » (README.md § 4.3) ; un seul niveau est ouvert, après le
-// dernier test du groupe.
 void WOGGameFlow::opOrGroupWOG(EFCT *instruction) {
     this->or_remaining = instruction->value;
     this->or_result = false;
 }
 
-// IF_NEVER (35) : échoue toujours.
 void WOGGameFlow::opIfNever(EFCT *instruction) {
     this->wogTest(false, "IF_NEVER");
 }
 
-// LOST_PLANE_WARNING (36) : si [partie+253] ≠ 0, message « CMD_lost_plane_warning » (sub_9D78).
 void WOGGameFlow::opLostPlaneWarning(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
@@ -317,12 +276,10 @@ void WOGGameFlow::opLostPlaneWarning(EFCT *instruction) {
     printf("WOG GAMEFLOW: LOST_PLANE_WARNING\n");
 }
 
-// IF_BYTE_982 (37) : réussit si [partie+982] ≠ 0.
 void WOGGameFlow::opIfByte982(EFCT *instruction) {
     this->wogTest(WOGGameState.byte_982 != 0, "IF_BYTE_982");
 }
 
-// SET_SLOT (44) : si n < 8, mot [partie+690+26×n] = 1.
 void WOGGameFlow::opSetSlot(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
@@ -332,7 +289,6 @@ void WOGGameFlow::opSetSlot(EFCT *instruction) {
     }
 }
 
-// LOAD_VARIABLE (50) : registre = variable n.
 void WOGGameFlow::opLoadVariable(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
@@ -340,7 +296,6 @@ void WOGGameFlow::opLoadVariable(EFCT *instruction) {
     WOGGameState.work_register = WOGGameState.getVariable(instruction->value);
 }
 
-// STORE_VARIABLE (51) : variable n = registre.
 void WOGGameFlow::opStoreVariable(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
@@ -348,22 +303,18 @@ void WOGGameFlow::opStoreVariable(EFCT *instruction) {
     WOGGameState.setVariable(instruction->value, WOGGameState.work_register);
 }
 
-// IF_REGISTER_GREATER (52) : réussit si registre > n.
 void WOGGameFlow::opIfRegisterGreater(EFCT *instruction) {
     this->wogTest(WOGGameState.work_register > (int)instruction->value, "IF_REGISTER_GREATER");
 }
 
-// IF_REGISTER_EQUAL (53) : réussit si registre = n.
 void WOGGameFlow::opIfRegisterEqual(EFCT *instruction) {
     this->wogTest(WOGGameState.work_register == (int)instruction->value, "IF_REGISTER_EQUAL");
 }
 
-// IF_REGISTER_LESS (54) : réussit si registre < n.
 void WOGGameFlow::opIfRegisterLess(EFCT *instruction) {
     this->wogTest(WOGGameState.work_register < (int)instruction->value, "IF_REGISTER_LESS");
 }
 
-// LOAD_CONSTANT (55) : registre = n.
 void WOGGameFlow::opLoadConstant(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
@@ -371,8 +322,6 @@ void WOGGameFlow::opLoadConstant(EFCT *instruction) {
     WOGGameState.work_register = (int16_t)instruction->value;
 }
 
-// SET_SLOT_56 (56) : mot [partie+690+26×n] = 1, sans borne dans le jeu (n ≥ 8 écrirait au-delà des 8 enregistrements :
-// ignoré ici).
 void WOGGameFlow::opSetSlotUnbounded(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
@@ -384,7 +333,6 @@ void WOGGameFlow::opSetSlotUnbounded(EFCT *instruction) {
     }
 }
 
-// CLEAR_SLOT_57 (57) : mot [partie+690+26×n] = 0, sans borne dans le jeu.
 void WOGGameFlow::opClearSlotUnbounded(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
@@ -396,7 +344,6 @@ void WOGGameFlow::opClearSlotUnbounded(EFCT *instruction) {
     }
 }
 
-// SET_RANK (58) : texte du grade en [partie+965].
 void WOGGameFlow::opSetRank(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;

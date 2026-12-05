@@ -1,20 +1,15 @@
 //
 //  WOGArea.cpp
 //  libRealSpace
-//
-//  Terrain de Wings of Glory (strike_commander_re/analysis/wings/README.md § 7.6 et 7.7, IMPL_WOG_VOL.md).
-//
+
 #include "WOGArea.h"
 
-// Texture d'une case sans texture, par classe (compteurs [0BF42Ch] et [0BF42Dh] de GLORY.EXE) : classe 0 → textures 0
-// à 3 tour à tour (animation non portée : texture 0), classe 1 → 101, classe 2 → 100.
 static const uint16_t CLASS_TEXTURES[3] = {
     0,
     101,
     100
 };
-// Couleur sans texture, par classe (mov dword ptr [ebp-18Ch], …) : couleur de base de la palette ; le jeu y ajoute
-// une teinte selon la profondeur du sommet, de 0 à 7, 16 ou 20 (non portée : teinte 0).
+
 static const uint8_t CLASS_COLORS[3] = {
     183,
     110,
@@ -68,9 +63,6 @@ void WOGArea::classColor(uint8_t groundClass, float *color) {
     color[3] = 1.0f;
 }
 
-// Une texture entière par case : coins (1, 1), (l − 2, 1), (l − 2, h − 2), (1, h − 2) sur v0 = (r, c),
-// v1 = (r, c + 1), v2 = (r + 1, c + 1), v3 = (r + 1, c). Triangle bas de libRealSpace : (sommet, en bas à droite,
-// en bas) = (v0, v2, v3) ; triangle haut : (sommet, à droite, en bas à droite) = (v0, v1, v2).
 void WOGArea::textureUV(uint16_t imageID, MapVertex *vertex) {
     float low_u = 0.0f;
     float low_v = 0.0f;
@@ -97,11 +89,6 @@ void WOGArea::textureUV(uint16_t imageID, MapVertex *vertex) {
     vertex->upperUV[2][1] = high_v;
 }
 
-// Entrée 1 : la grille de 360 × 360 sommets, lue d'un bloc (Terrain_LoadElevationGrid_88DF0), découpée ici en
-// 18 × 18 blocs de 20 × 20 sommets, la disposition de RSArea. Ligne = z ÷ 1 000 + 180 (ligne 0 au nord),
-// colonne = x ÷ 1 000 + 180. Les entrées 2 et 3 sont vides : les niveaux de détail moyen (10 × 10) et bas (5 × 5)
-// prennent un sommet sur 2 et sur 4 de la grille, sans texture, comme le jeu qui ne texture que les 25 × 25 sommets
-// autour de la caméra et prend au-delà la couleur de la classe.
 void WOGArea::ParseBlocks(size_t lod, PakEntry *entry, size_t blockDim) {
     if (lod == BLOCK_LOD_MAX) {
         this->grid.assign(entry->data, entry->data + entry->size);
@@ -125,8 +112,6 @@ void WOGArea::ParseBlocks(size_t lod, PakEntry *entry, size_t blockDim) {
                 uint8_t texture = NO_TEXTURE;
                 this->gridCell(row, column, ground, texture);
                 vertex->height = 0;
-                // niveau de lumière du sommet : la grille n'en a pas (classe et texture seules). 255 : r4bridge::terrainModel
-                // prend l'intensité flag / 255 et r4bridge::shade rend alors la couleur de palette exacte de chaque texel
                 vertex->flag = 255;
                 vertex->type = ground & 0x0F;
                 vertex->v.x = (column - GRID_SIDE / 2) * GRID_STEP;
@@ -159,8 +144,6 @@ MapVertex *WOGArea::gridVertex(int lod, int row, int column) {
     return block->GetVertice(column % side, row % side);
 }
 
-// Couleur de chaque coin = couleur de la classe de son sommet (les couleurs de RSArea viennent des gammes RANG de la
-// palette, qui ne sont pas celles de Wings of Glory).
 void WOGArea::ComputeTriangleColors() {
     for (int lod = 0; lod < NUM_LODS; lod++) {
         int rows = this->GetAreaBlockByID(lod, 0)->sideSize * BLOCK_PER_MAP_SIDE;

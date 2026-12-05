@@ -1,9 +1,7 @@
 //
 //  WOGConvAssetManager.cpp
 //  libRealSpace
-//
-//  Données des conversations de Wings of Glory (IMPL_WOG_DEROULEMENT.md).
-//
+
 #include "WOGConvAssetManager.h"
 #include <cstdlib>
 
@@ -19,8 +17,6 @@ std::string WOGConvAssetManager::wwiFigureName(int entry) {
     return "WWISHPS" + std::to_string(entry);
 }
 
-// Comme ConvAssetManager::makeFigure, avec l'entrée de WWISHPS.PAK : un PAK d'images, ou une suite d'images. Aucune
-// palette n'est ajoutée pour ces figures (paletteID nul ; WOGConvPlayer::applyGroupPalette ne la lit pas).
 std::string WOGConvAssetManager::addWWIFigure(const std::string &scriptName) {
     std::string digits = scriptName.empty() ? scriptName : scriptName.substr(0, scriptName.size() - 1);
     int number = atoi(digits.c_str());

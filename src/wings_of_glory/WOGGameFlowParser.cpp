@@ -1,13 +1,9 @@
 //
 //  WOGGameFlowParser.cpp
 //  libRealSpace
-//
-//  GAMEFLOW.IFF de Wings of Glory (IMPL_WOG_DEROULEMENT.md).
-//
+
 #include "WOGGameFlowParser.h"
 
-// Gameflow_RunScript_A9C9 : une commande occupe 2 octets (commande, argument), 3 pour les commandes 0, 6, 7, 9, 10,
-// 19, 50, 51 et 55 (argument sur un mot, octet bas puis octet haut), y compris quand elle est sautée.
 static bool wordArgument(uint8_t opcode) {
     switch (opcode) {
     case 0:
@@ -41,7 +37,6 @@ void WOGGameFlowParser::parseOpCode(uint8_t *data, size_t size, std::vector<EFCT
     }
 }
 
-// Gameflow_TestRequ_A911 : entrées de 3 octets, la condition puis le numéro de variable sur un mot.
 void WOGGameFlowParser::parseRequBytes(uint8_t *data, size_t size, std::vector<REQU *> *requ_list) {
     for (size_t i = 0; i + 2 < size; i += 3) {
         REQU *requ = new REQU();

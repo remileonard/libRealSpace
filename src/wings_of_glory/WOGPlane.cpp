@@ -1,11 +1,7 @@
 //
 //  WOGPlane.cpp
 //  libRealSpace
-//
-//  Modèle de vol de Wings of Glory, lu dans EGLORY.EXE (strike_commander_re/analysis/wings/IMPL_WOG_PHYSIQUE.md).
-//  Repères : ceux de SCJetpPlane. Monde : X/Z horizontal, Y = altitude. Corps : vx = envergure, vy = normale,
-//  vz = −nez. Les noms de fonctions entre parenthèses sont ceux proposés pour EGLORY.EXE.
-//
+
 #include "WOGPlane.h"
 #include "WOGArea.h"
 #include "WOGIntel.h"
@@ -18,32 +14,21 @@
 namespace {
 const float RAD_TO_DEG = 57.29578f;
 const float G_SI = 9.797f;
-// Aero_PropellerThrust_75C2C : FixDiv(FixMul(FixMul(22600h, THRS), 472h), 347h) = ch × 550 × 4,445 / 3,277 (W)
 const float HORSEPOWER_FT_LBF_S = 550.0f;
 const float LBF_TO_N = 4.445f;
 const float M_TO_FT = 3.277f;
-// vitesse sous laquelle la puissance n'est plus divisée par la vitesse (cmp [esi+70h], 1400h)
 const float THRUST_MIN_SPEED_MS = 20.0f;
-// option de puissance augmentée : + 1/2 pour l'avion de 70 ch (cmp [esi+5Ch], 4600h), + 1/8 sinon
 const float POWER_BONUS_REFERENCE_HP = 70.0f;
 const float POWER_BONUS_REFERENCE = 0.5f;
 const float POWER_BONUS_OTHER = 0.125f;
-// Aero_ComputeLiftAndSideForce_75E7C : borne de l'incidence = décrochage + 6° (add 600h) ; altitude minimale du
-// décrochage réaliste : 5 m (cmp [edi+20h], 500h)
 const float LIFT_ALPHA_MARGIN_DEG = 6.0f;
 const float STALL_MIN_ALTITUDE_M = 5.0f;
-// Aero_ComputeDrag_7621C : borne de l'incidence et du dérapage = décrochage + 5° (add 500h)
 const float DRAG_ALPHA_MARGIN_DEG = 5.0f;
-// frottement au sol : cran de manette au-dessus duquel il est divisé par 2 (cmp byte ptr [esi+68h], 5), sinon × 4
 const float GROUND_FRICTION_NOTCH = 5.0f;
 const float GROUND_FRICTION_HIGH = 0.5f;
 const float GROUND_FRICTION_LOW = 4.0f;
-// PhysicsTicks_789EC : casse de structure sous −0,8 × facteur de charge maximal (FFFFFF34h)
 const float NEGATIVE_G_FACTOR = -204.0f / 256.0f;
-// dégâts de la casse sur chaque composant : 230/256 de sa résistance, au moins 1 (mov [ebp-78h], 0E6h)
 const float STRUCTURE_DAMAGE_FRACTION = 230.0f / 256.0f;
-// JDYN_UpdateDamageGains_7714C : fuite de carburant = 9 × dégâts du réservoir, + 9 si la conduite est touchée
-// (/256 kg/s) ; gains des ailes et du moteur = 0,75 × état + 0,25 (lea ecx,[ecx+ecx*2] / sar 2 / add 40h)
 const float FUEL_LEAK_TANK = 9.0f / 256.0f;
 const float FUEL_LEAK_LINE = 9.0f / 256.0f;
 const float OIL_LEAK_LINE = 1.0f / 65536.0f;
@@ -51,63 +36,44 @@ const float OIL_LEAK_ENGINE = 10.0f / 65536.0f;
 const float OIL_LEAK_ENGINE_THRESHOLD = 0.25f;
 const float DAMAGE_GAIN_SCALE = 0.75f;
 const float DAMAGE_GAIN_FLOOR = 0.25f;
-// Aero_AttitudeServo_75A38 : vitesse visée = ±2·√(q'·écart), accélération bornée à ±3·q'
 const float SERVO_SQRT_GAIN = 2.0f;
 const float SERVO_ACCEL_GAIN = 3.0f;
-// fréquence du tic d'origine prise par SCJetpPlane pour le servo (dword_70454 de STRIKE.EXE) ; la fréquence du tic
-// de GLORY.EXE n'est pas lue
 const float ORIGINAL_FPS = 25.0f;
-// Aero_RollCommand_76898 : vrille au décrochage pendant 1 s au plus (cmp [BEE9Ch], 100h) ; lacet × 16 (shl 4),
-// roulis / 4 (sar 2) ; terme de vrille borné au quart du roulis maximal, puis × 256 (shl 8) ; dièdre × 65536
-// au décrochage (shl 10h)
 const float SPIN_DURATION_S = 1.0f;
 const float SPIN_YAW_FACTOR = 16.0f;
 const float SPIN_ROLL_FACTOR = 0.25f;
 const float SPIN_COUPLING_SCALE = 256.0f;
 const float STALL_DIHEDRAL_SCALE = 65536.0f;
-// Aero_PitchCommand_7672C : effet gyroscopique = 2 × champ 24 × cos²(inclinaison) × cos(assiette) (lea [ecx+eax*2])
 const float GYROSCOPIC_FACTOR = 2.0f;
-// armes de Wings of Glory : numéro d'arme du chunk WDAT (masque du code = 1 << (numéro − 1))
 const uint8_t WEAPON_SYNCHRONIZED_GUN = 12;
 const uint8_t WEAPON_LEWIS_GUN = 14;
 const uint8_t WEAPON_ROCKET = 13;
 const uint8_t WEAPON_BOMB = 6;
-// classe de lancement du chunk WDAT ([arme+74h] dans WeaponSystem_LaunchFromStation_429C0)
 const uint8_t LAUNCH_ROCKET = 8;
 const uint8_t LAUNCH_BOMB = 9;
 const uint8_t LAUNCH_GUN = 13;
-// type du point d'emport (octet 1 de HPTS) et capacité (fonction 41B2C : mov esi, 6 / mov esi, 1)
 const int HARDPOINT_GUN = 0;
 const int HARDPOINT_BOMB = 2;
 const int HARDPOINT_ROCKET = 4;
 const int BOMB_CAPACITY = 1;
 const int ROCKET_CAPACITY = 6;
-// plafonds de projectiles en vol (cmp [BCDF0h], 0BEh / 0AAh) et tirages (rand ÷ 500, rand ÷ 1000)
 const int MAX_PROJECTILES_GUN = 190;
 const int MAX_PROJECTILES_ROCKET = 170;
 const int AI_GUN_RANDOM_DIVISOR = 500;
 const int ROCKET_RANDOM_DIVISOR = 1000;
 const int RANDOM_RANGE = 32768;
-// enrayage (WeaponSystem_Tick_43058, constructeur 41C58) : chaleur de 1 à 95, + 84/256 par coup, − 12/256 par tic
-// sans tir ; enrayage si un nombre au hasard de 0 à 99 est inférieur à la chaleur
 const float GUN_HEAT_MIN = 1.0f;
 const float GUN_HEAT_MAX = 95.0f;
 const float GUN_HEAT_PER_SHOT = 84.0f / 256.0f;
 const float GUN_COOL_PER_TICK = 12.0f / 256.0f;
 const int JAM_PERCENT = 100;
-// vitesse de la balle sans TRCR (valeur de SCPlane::launchDirect pour le canon de Strike Commander)
 const float DEFAULT_BULLET_SPEED = 1000.0f;
-// filtre de countProjectiles
 const int SHOOTER_ANY = 0;
 const int SHOOTER_PLAYER = 1;
 const int SHOOTER_OTHERS = 2;
-// pleine butée des manches de l'IA ([commandes+3Ch], [commandes+40h])
 const float AI_STICK_FULL_SCALE = 16.0f;
-// PhysicsTicks_789EC, au sol : lacet = palonnier × vitesse / 4 (sar 2) ; assiette ramenée vers le champ 27 d'au plus
-// 1° par tic (100h)
 const float GROUND_YAW_DIVISOR = 4.0f;
 const float GROUND_ATTITUDE_STEP_DEG = 1.0f;
-// Aero_GroundContactTest_76CE4 : types de sol où l'avion peut se poser (texture de la case, ou sa classe)
 const uint8_t LANDABLE_GROUND_1 = 1;
 const uint8_t LANDABLE_GROUND_2 = 2;
 const uint8_t LANDABLE_RANGE_1_MIN = 174;
@@ -115,14 +81,13 @@ const uint8_t LANDABLE_RANGE_1_MAX = 179;
 const uint8_t LANDABLE_RANGE_2_MIN = 224;
 const uint8_t LANDABLE_RANGE_2_MAX = 241;
 const uint8_t LANDABLE_GROUND_3 = 248;
-// composants des gains de dégâts (noms du chunk SYSM)
+
 const char *const WING_COMPONENTS[] = {
     "TWING",
     "MWING",
     "BWING"
 };
 const size_t WING_COMPONENT_COUNT = 3;
-// composants abîmés par la casse de structure (table de sauts de PhysicsTicks_789EC, 6 entrées)
 const char *const STRUCTURE_COMPONENTS[] = {
     "TWING",
     "MWING",
@@ -132,7 +97,7 @@ const char *const STRUCTURE_COMPONENTS[] = {
     "AILERON"
 };
 const size_t STRUCTURE_COMPONENT_COUNT = 6;
-} // namespace
+}
 
 WOGPlane::WOGPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, float ELEVF_CSTE, float ROLLFF_CSTE, float s, float W, float fuel_weight, float Mthrust, float b, float ie_pi_AR, int MIN_LIFT_SPEED, RSArea *area, float x, float y, float z)
     : SCJetpPlane(LmaxDEF, LminDEF, Fmax, Smax, ELEVF_CSTE, ROLLFF_CSTE, s, W, fuel_weight, Mthrust, b, ie_pi_AR, MIN_LIFT_SPEED, area, x, y, z) {
@@ -142,7 +107,6 @@ WOGPlane::WOGPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, float E
     }
 }
 
-// Valeurs de DYNM, ATMO, STBL (lues par RSEntity) et de JDYN, THRS (lues par WOGEntity).
 void WOGPlane::loadFromWOGEntity() {
     if (this->wog_loaded) {
         return;
@@ -150,7 +114,6 @@ void WOGPlane::loadFromWOGEntity() {
     if (this->object == nullptr || this->object->entity == nullptr) {
         return;
     }
-    // masse à vide, STBL, ATMO, AIRDENS.TBL ; les champs de la structure JDYN de Strike remplie par WOGEntity
     this->loadFromEntity();
     WOGEntity *entity = dynamic_cast<WOGEntity *>(this->object->entity);
     if (entity == nullptr || entity->wog_jdyn == nullptr) {
@@ -164,9 +127,7 @@ void WOGPlane::loadFromWOGEntity() {
     this->fuel_kg = this->wog_jdyn->fuel_kg;
     this->fuel = (int)this->fuel_kg;
     this->oil = this->wog_jdyn->oil;
-    // la consommation de Strike (SCJetpPlane::Simulate) est remplacée par burnFuelAndOil
     this->sfc = 0.0f;
-    // Aero_MaxRollRate_79B1C est celui de SCJetpPlane::maxRollRate : champs 7, 8 et 15
     this->max_turn_rate_dps = this->wog_jdyn->max_roll_rate_dps;
     this->stall_alpha_deg = (float)this->wog_jdyn->stall_alpha_deg;
     this->control_speed_ms = this->wog_jdyn->roll_reference_speed_ms;
@@ -180,7 +141,6 @@ bool WOGPlane::isPlayer() {
     return this->pilot != nullptr && this->pilot->actor_name == "PLAYER";
 }
 
-// cran de manette / 10 ([avion+64h] = cran × 256 / 10)
 float WOGPlane::throttleFraction() {
     return (this->thrust / 10) / 10.0f;
 }
@@ -196,8 +156,6 @@ float WOGPlane::signedTenths(float tenths) {
     return value / 10.0f;
 }
 
-// part de résistance restante d'un ou plusieurs composants (somme des valeurs courantes / somme des valeurs du
-// fichier), comme les sommes de dégâts des fonctions 3DB6C et 3DB10 d'EGLORY.EXE
 float WOGPlane::componentHealth(const char *const *names, size_t count, bool &found) {
     float current = 0.0f;
     float initial = 0.0f;
@@ -229,7 +187,6 @@ float WOGPlane::componentHealth(const char *const *names, size_t count, bool &fo
     return current / initial;
 }
 
-// fonction 3DA60 : un composant du nom a reçu des dégâts
 bool WOGPlane::componentDamaged(const char *name) {
     bool found = false;
     const char *names[] = {
@@ -238,9 +195,6 @@ bool WOGPlane::componentDamaged(const char *name) {
     float health = this->componentHealth(names, 1, found);
     return found && health < 1.0f;
 }
-
-// fonction 3DAB8 : les composants du nom sont détruits. Écart : la fonction répond vrai quand aucun composant ne
-// porte ce nom ; ici il en faut au moins un.
 bool WOGPlane::componentDestroyed(const char *name) {
     bool found = false;
     const char *names[] = {
@@ -250,7 +204,6 @@ bool WOGPlane::componentDestroyed(const char *name) {
     return found && health <= 0.0f;
 }
 
-// JDYN_UpdateDamageGains_7714C : gains 1 et fuites nulles pour un avion intact
 void WOGPlane::updateWOGDamageGains() {
     bool found = false;
     this->fuel_leak_kg_s = 0.0f;
@@ -319,7 +272,6 @@ void WOGPlane::updateWOGDamageGains() {
     }
 }
 
-// Aero_PropellerThrust_75C2C : poussée = puissance / max(vitesse, 20 m/s) × manette × gain moteur
 void WOGPlane::computeThrust() {
     if (!this->wog_loaded) {
         SCJetpPlane::computeThrust();
@@ -344,7 +296,6 @@ void WOGPlane::computeThrust() {
         }
     }
     thrust *= this->wog_gain_engine;
-    // PhysicsTicks_789EC : moteur arrêté sans carburant ou sans huile
     if (this->fuel_kg <= 0.0f || this->oil <= 0.0f) {
         thrust = 0.0f;
     }
@@ -352,7 +303,6 @@ void WOGPlane::computeThrust() {
     this->thrust_vector = Vector3D(0.0f, 0.0f, -thrust);
 }
 
-// Aero_ComputeLiftAndSideForce_75E7C
 void WOGPlane::computeLift() {
     if (!this->wog_loaded) {
         SCJetpPlane::computeLift();
@@ -373,7 +323,6 @@ void WOGPlane::computeLift() {
     }
     this->alpha_deg = -RAD_TO_DEG * (this->vy / V);
     this->beta_deg = -RAD_TO_DEG * (this->vx / V);
-    // Aero_DynamicPressure_75930 : ½ v² × densité de AIRDENS.TBL à l'altitude
     this->dynamic_pressure = 0.5f * this->airDensity(this->y) * V * V;
 
     float stall = (float)this->wog_jdyn->stall_alpha_deg;
@@ -398,7 +347,6 @@ void WOGPlane::computeLift() {
     Vector3D lift(0.0f, 0.0f, 0.0f);
     if (!hardStall) {
         alpha = (std::clamp)(alpha, -limit, limit);
-        // au-delà du décrochage la portance retombe ; côté négatif le code n'a pas la division par 2
         if (alpha > stall) {
             alpha = stall + (stall - alpha) / 2.0f;
         } else if (alpha < -stall) {
@@ -415,8 +363,6 @@ void WOGPlane::computeLift() {
     this->alpha_eff_deg = alpha;
     this->ae = alpha;
     this->lift_vector = lift;
-
-    // force latérale : (champ 17 / 8) × β × q ; nulle au-delà de la borne si l'option est active (joueur)
     Vector3D side(0.0f, 0.0f, 0.0f);
     bool sideStall = this->option_realistic_stall && player && fabsf(this->beta_deg) > limit;
     if (!sideStall) {
@@ -430,7 +376,6 @@ void WOGPlane::computeLift() {
     this->Lmin = -stall;
 }
 
-// Aero_ComputeDrag_7621C : D = q × [ k(1 + |α|/2 + α²/16) + k(1 + |β|/2 + β²/16)/8 + ATMO ], plus le frottement au sol
 void WOGPlane::computeDrag() {
     if (!this->wog_loaded) {
         SCJetpPlane::computeDrag();
@@ -481,8 +426,6 @@ void WOGPlane::computeDrag() {
     }
 }
 
-// Aero_PitchCommand_7672C, Aero_YawCommand_76B40, Aero_AttitudeServo_75A38, Aero_RollCommand_76898, et le bloc
-// « au sol » de PhysicsTicks_789EC. Manche et palonnier normalisés à ±1 comme dans SCJetpPlane::processInput.
 void WOGPlane::processInput() {
     if (!this->wog_loaded) {
         SCJetpPlane::processInput();
@@ -513,10 +456,8 @@ void WOGPlane::processInput() {
     bool player = this->isPlayer();
     float bankDeg = this->signedTenths(this->roll);
     float pitchDeg = this->signedTenths(this->pitch);
-
-    // consigne d'incidence : manche × champ 19 × gain de la gouverne de profondeur
     float alphaCommand = -this->elevator * (float)this->wog_jdyn->max_alpha_command_deg * this->wog_gain_elevator;
-    // effet gyroscopique, en vol, avion du joueur
+    
     if (this->option_gyroscopic && player && !this->on_ground) {
         float cosBank = cosf(bankDeg / RAD_TO_DEG);
         float cosPitch = cosf(pitchDeg / RAD_TO_DEG);
@@ -524,13 +465,11 @@ void WOGPlane::processInput() {
     }
     this->alpha_command_deg = alphaCommand;
 
-    // consigne de dérapage : palonnier × champ 20 × gain de la dérive ; lacet induit par le roulis (joueur)
     float betaCommand = pedal * (float)this->wog_jdyn->max_beta_command_deg * this->wog_gain_rudder;
     if (this->option_coupling && player) {
         betaCommand -= this->roll_speed * this->wog_jdyn->roll_yaw_coupling;
     }
 
-    // servo d'attitude, celui de STRIKE.EXE : q' = q × STBL / 100
     float qServo = this->dynamic_pressure * this->stability_gain / 100.0f;
     if (qServo < 0.0f) {
         qServo = 0.0f;
@@ -544,14 +483,12 @@ void WOGPlane::processInput() {
 
     float errYaw = betaCommand - this->beta_deg;
     float targetYawRate = copysignf(SERVO_SQRT_GAIN * sqrtf(qServo * fabsf(errYaw)), errYaw);
-    // même chiralité que SCJetpPlane::processInput (Z-up du jeu → Y-up)
+    
     targetYawRate = -targetYawRate;
     this->yaw_speed += (std::clamp)((targetYawRate - this->yaw_speed) * servoStep, -maxAccel, maxAccel);
 
-    // roulis
     float rollTarget = 0.0f;
     if (this->on_ground) {
-        // au sol : l'inclinaison est ramenée à 0 ; le facteur AEAE4h d'EGLORY.EXE n'est pas lu, pris ici à 1 / dt
         rollTarget = -bankDeg / dt;
     } else {
         rollTarget = this->maxRollRate() * this->rollers * this->wog_gain_aileron;
@@ -568,7 +505,6 @@ void WOGPlane::processInput() {
         this->spin_timer = 0.0f;
     }
     if (!this->on_ground && this->option_coupling) {
-        // dièdre : vitesse latérale (corps) × champ 26
         float dihedral = this->vx * this->wog_jdyn->dihedral;
         if (this->stalled) {
             dihedral *= STALL_DIHEDRAL_SCALE;
@@ -591,12 +527,8 @@ void WOGPlane::processInput() {
         }
         rollTarget += throttle * this->wog_jdyn->torque_roll;
     }
-    // le champ 6 borne l'écart de vitesse de roulis à chaque tic du jeu ; ramené ici à dt avec la fréquence du tic
-    // de SCJetpPlane
     float rollStep = (std::clamp)(rollTarget - this->roll_speed, -rollLimit * dt * ORIGINAL_FPS, rollLimit * dt * ORIGINAL_FPS);
     this->roll_speed += rollStep;
-
-    // au sol : lacet au palonnier (ou au manche) × vitesse / 4 ; assiette ramenée vers le champ 27 sous le champ 28
     if (this->on_ground) {
         float steer = pedal;
         if (steer == 0.0f) {
@@ -614,8 +546,6 @@ void WOGPlane::processInput() {
     this->azimuth_speedf = this->yaw_speed;
 }
 
-// commandes de l'IA (7DA54, 7DB44 d'EGLORY.EXE) : manche en profondeur et manche latéral bornés au débattement de la
-// classe d'habileté du pilote (INTEL.IFF, octets 34 à 39, sur 16)
 void WOGPlane::limitAIStick() {
     if (this->pilot == nullptr || this->isPlayer()) {
         return;
@@ -631,8 +561,6 @@ void WOGPlane::limitAIStick() {
     this->rollers = (std::clamp)(this->rollers, -rollLimit, rollLimit);
 }
 
-// PhysicsTicks_789EC : casse au-delà de la vitesse à ne pas dépasser ou du facteur de charge (joueur, option) ; sinon
-// vitesse bornée au champ 30 (au double après la casse)
 void WOGPlane::checkStructure() {
     float speed = this->velocity.Length();
     float maxG = (float)this->wog_jdyn->max_g;
@@ -681,7 +609,6 @@ void WOGPlane::breakStructure() {
     printf("WOGPlane: Your Wings Tear\n");
 }
 
-// Aero_GroundContactTest_76CE4 : type du sol sous l'avion
 bool WOGPlane::landableGround() {
     WOGArea *wogArea = dynamic_cast<WOGArea *>(this->area);
     if (wogArea == nullptr) {
@@ -710,7 +637,6 @@ bool WOGPlane::landableGround() {
     return false;
 }
 
-// Aero_GroundContactTest_76CE4 : vitesses et attitude ; limites doublées avec l'atterrissage facile (joueur)
 bool WOGPlane::groundContactAllowed() {
     float scale = 1.0f;
     if (this->option_easy_landing && this->isPlayer()) {
@@ -741,7 +667,6 @@ bool WOGPlane::groundContactAllowed() {
     return this->landableGround();
 }
 
-// SCJetpPlane::checkStatus, avec le contact de Wings of Glory à la place de la piste
 void WOGPlane::checkStatus() {
     if (!this->wog_loaded) {
         SCJetpPlane::checkStatus();
@@ -787,7 +712,6 @@ void WOGPlane::checkStatus() {
     }
 }
 
-// PhysicsTicks_789EC : carburant = champ 2 × manette + fuite ; huile = fuite seule
 void WOGPlane::burnFuelAndOil(float dt) {
     if (this->fuel_kg > 0.0f && this->oil > 0.0f) {
         float burn = 0.0f;
@@ -827,8 +751,6 @@ void WOGPlane::Simulate() {
     }
 }
 
-// Chargement : l'entrée i de la liste (WPNS, WPNG ou WPNB, choisie par WOGMission) va sur le point d'emport i
-// (fonction 42314 : un poste par point d'emport, dans l'ordre).
 void WOGPlane::InitLoadout() {
     std::vector<HPTS *> &hardpoints = this->object->entity->hpts;
     std::vector<RSEntity::WEAPS *> &weapons = this->object->entity->weaps;
@@ -847,7 +769,6 @@ void WOGPlane::InitLoadout() {
     }
 }
 
-// fonction 41B2C : capacité selon le type du point d'emport ; une arme que le point n'accepte pas n'est pas chargée
 int WOGPlane::loadStation(size_t hardpoint, RSEntity::WEAPS *weapon) {
     if (weapon == nullptr || weapon->objct == nullptr || weapon->objct->wdat == nullptr || weapon->nb_weap <= 0) {
         return 0;
@@ -886,7 +807,6 @@ void WOGPlane::ShootDirect(int weapon_hard_point_id, SCMissionActors *target, SC
     this->fireWOG(weapon_hard_point_id, target, mission);
 }
 
-// poste le plus chargé portant cette arme ; −1 sinon
 int WOGPlane::fullestStation(uint8_t weaponId) {
     int fullest = -1;
     int count = 0;
@@ -900,7 +820,6 @@ int WOGPlane::fullestStation(uint8_t weaponId) {
     return fullest;
 }
 
-// projectiles en vol dans la mission (classe de lancement, −1 : toutes), tirés par le joueur, par les autres, ou tous
 int WOGPlane::countProjectiles(SCMission *mission, int launchClass, int shooterFilter) {
     int count = 0;
     if (mission == nullptr) {
@@ -930,7 +849,6 @@ int WOGPlane::countProjectiles(SCMission *mission, int launchClass, int shooterF
     return count;
 }
 
-// WeaponSystem_LaunchFromStation_429C0 : mitrailleuses (classe 13), fusées (8), bombes (9 : branche 4145C)
 void WOGPlane::fireWOG(int weapon_hard_point_id, SCMissionActors *target, SCMission *mission) {
     if (weapon_hard_point_id < 0 || (size_t)weapon_hard_point_id >= this->weaps_load.size()) {
         return;
@@ -947,7 +865,6 @@ void WOGPlane::fireWOG(int weapon_hard_point_id, SCMissionActors *target, SCMiss
     if (launchClass == LAUNCH_GUN) {
         int kind = weaponId == WEAPON_LEWIS_GUN ? 1 : 0;
         this->gun_firing = true;
-        // détente tenue sur une mitrailleuse enrayée : elle refroidit (WeaponSystem_Tick_43058)
         if (this->gun_jammed[kind]) {
             return;
         }
@@ -958,7 +875,6 @@ void WOGPlane::fireWOG(int weapon_hard_point_id, SCMissionActors *target, SCMiss
         if (countProjectiles(mission, -1, SHOOTER_ANY) >= MAX_PROJECTILES_GUN) {
             return;
         }
-        // IA : balles en vol des autres avions < nombre au hasard ÷ 500 (le joueur passe toujours)
         if (!player && countProjectiles(mission, LAUNCH_GUN, SHOOTER_OTHERS) >= (std::rand() % RANDOM_RANGE) / AI_GUN_RANDOM_DIVISOR) {
             return;
         }
@@ -984,7 +900,6 @@ void WOGPlane::fireWOG(int weapon_hard_point_id, SCMissionActors *target, SCMiss
         if (countProjectiles(mission, -1, SHOOTER_ANY) >= MAX_PROJECTILES_ROCKET) {
             return;
         }
-        // fusées en vol du même camp (joueur : AEB00h, autres : AEAFCh) < nombre au hasard ÷ 1000
         int shooters = player ? SHOOTER_PLAYER : SHOOTER_OTHERS;
         if (countProjectiles(mission, LAUNCH_ROCKET, shooters) >= (std::rand() % RANDOM_RANGE) / ROCKET_RANDOM_DIVISOR) {
             return;
@@ -1008,10 +923,6 @@ void WOGPlane::fireWOG(int weapon_hard_point_id, SCMissionActors *target, SCMiss
     }
     this->weapon_timers[slot] += (std::max)(launcher->wdat->fire_interval, ORIGINAL_FRAME_SECONDS);
 }
-
-// Un projectile depuis le point d'emport : position du point tournée par l'orientation de l'avion (comme
-// PSPlane::launchFromHardpoint) ; balle : vitesse de l'avion + nez × vitesse initiale du TRCR ; bombe et fusée : comme
-// la MK-82 et le panier LAU-3 de SCPlane::launchDirect.
 void WOGPlane::launchWOG(int hardpoint, SCMissionActors *target, SCMission *mission) {
     SCWeaponLoadoutHardPoint *station = this->weaps_load[hardpoint];
     RSEntity *weaponObject = station->objct;
@@ -1072,8 +983,6 @@ void WOGPlane::launchWOG(int hardpoint, SCMissionActors *target, SCMission *miss
         mission->onWeaponSpawned(projectile);
     }
 }
-
-// WeaponSystem_Tick_43058 : tirage, puis chaleur + 84/256 (au plus 95)
 void WOGPlane::testGunJam(int kind) {
     if (std::rand() % JAM_PERCENT < (int)this->gun_heat[kind]) {
         this->gun_jammed[kind] = true;
@@ -1088,9 +997,6 @@ void WOGPlane::testGunJam(int kind) {
         this->gun_heat[kind] = GUN_HEAT_MAX;
     }
 }
-
-// sans détente : les deux chaleurs baissent de 12/256 par tic du jeu (ramené à dt à 25 tics par seconde, la fréquence
-// de SCJetpPlane) ; revenue à 1, la mitrailleuse se débloque
 void WOGPlane::coolGuns(float dt) {
     if (this->gun_trigger_held) {
         this->gun_trigger_held = false;

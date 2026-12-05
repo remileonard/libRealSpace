@@ -1,20 +1,14 @@
 //
 //  WOGProf.cpp
 //  libRealSpace
-//
-//  Profil d'un pilote de Wings of Glory (strike_commander_re/analysis/wings/WOG_IA.md § 4).
-//
+
 #include "WOGProf.h"
 
 namespace {
-// méthode 859C8 : cmp al, 0Ch / cmp al, 6
 const uint8_t SKILL_CLASS_1_ABOVE = 6;
 const uint8_t SKILL_CLASS_2_ABOVE = 12;
-// taille du chunk ATRB de Wings of Glory (cmp [esi+7Ch], 0Ah)
 const size_t WOG_ATRB_SIZE = 10;
-} // namespace
-
-// copie de RSProf::parsePROF__AI_ATRB (privée dans RSProf), plus le dixième octet
+}
 void WOGProf::parsePROF__AI_ATRB(uint8_t *data, size_t size) {
     if (data == nullptr) {
         return;

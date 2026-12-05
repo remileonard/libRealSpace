@@ -1,25 +1,19 @@
 //
 //  WOGRegister.cpp
 //  libRealSpace
-//
-//  sub_685E0 de WINGS_OF.EXE (IMPL_WOG_DEROULEMENT.md).
-//
+
 #include "WOGRegister.h"
 #include "WOGState.h"
 
-// Texte de chaque champ (format %X%Y%S, dseg 0BD7h et 0BDEh ; %X%Y%S_ avec le curseur, dseg 0BCFh et 0BE5h) :
-// nom en (127, 102), prénom en (127, 116).
+
 static const int FIELD_X = 127;
 static const int FIELD_Y[2] = {
     102,
     116
 };
-// Un champ garde au plus 14 caractères (cmp ax, 0Eh) et 110 pixels de large (sub_4926B comparé à 6Eh).
 static const size_t FIELD_MAX_LETTERS = 14;
 static const int FIELD_MAX_WIDTH = 110;
-// Valeur 4 donnée à la zone de texte ([bp+var_100]) ; son rôle de couleur n'est pas établi.
 static const uint8_t FIELD_COLOR = 4;
-// Grade écrit en [partie+965] à la fin (dseg 0BEDh).
 static const char *START_RANK = "2nd Lt.";
 
 WOGRegister::WOGRegister() {
@@ -34,8 +28,6 @@ WOGRegister::~WOGRegister() {
     }
 }
 
-// Formulaire : WWISHPS.PAK entrée 70, palette WWIPALS.PAK entrée 10, police FONTS\FORMFONT.SHP ; morceau 6 de
-// MIDGAMES\AMUSIC.PAK (Music_LoadTune_13AF4, banque 0 de RSMixer).
 void WOGRegister::init() {
     TreEntry *shapesEntry = Assets.GetEntryByName(Assets.optshps_filename);
     PakArchive shapes;
@@ -68,7 +60,6 @@ void WOGRegister::init() {
     }
 }
 
-// Largeur du texte dans la police du formulaire ; l'espacement entre lettres de sub_4926B n'a pas été lu (1 ici).
 int WOGRegister::textWidth(const std::string &text) {
     if (this->form_font == nullptr) {
         return 0;
@@ -85,8 +76,6 @@ void WOGRegister::onTextInput(const char *text) {
     }
 }
 
-// Retour arrière (code 14), Tab (15) et Entrée (28). Dans le jeu, Tab et Entrée agissent au relâchement de la touche
-// (état 2) ; ici à l'appui.
 void WOGRegister::onSpecialKey(SDL_Keycode key) {
     if (this->finished) {
         return;
@@ -98,9 +87,6 @@ void WOGRegister::onSpecialKey(SDL_Keycode key) {
     }
 }
 
-// Lettres a à z, A à Z et espace (table de dseg 4AEAh, codes clavier 16 à 25, 30 à 38, 44 à 50 et 57) ; le jeu fait la
-// majuscule avec la touche Maj, ici le caractère reçu de SDL la porte déjà. Pas d'espace en tête ; 14 caractères au
-// plus, et le texte allongé doit tenir dans 110 pixels.
 void WOGRegister::addLetter(char letter) {
     bool lower = letter >= 'a' && letter <= 'z';
     bool upper = letter >= 'A' && letter <= 'Z';
@@ -121,7 +107,6 @@ void WOGRegister::addLetter(char letter) {
     text = longer;
 }
 
-// Champ non vide : le dernier caractère est retiré. Prénom vide : retour au nom (di = 0).
 void WOGRegister::removeLetter(void) {
     std::string &text = this->fields[this->current];
     if (!text.empty()) {
@@ -133,7 +118,6 @@ void WOGRegister::removeLetter(void) {
     }
 }
 
-// Champ non vide : passage au prénom ; prénom non vide : fin de la saisie (di = 2).
 void WOGRegister::nextField(void) {
     if (this->fields[this->current].empty()) {
         return;
@@ -145,8 +129,6 @@ void WOGRegister::nextField(void) {
     this->finish();
 }
 
-// Fin de saisie : espaces de fin retirés ; nom en [partie+935], prénom en [partie+950], grade « 2nd Lt. » en
-// [partie+965] ; arrêt de la musique (sub_13C38). Ici : SCState (lu par les codes $ des conversations) et WOGState.
 void WOGRegister::finish(void) {
     this->finished = true;
     for (int i = 0; i < FIELD_COUNT; i++) {
@@ -168,7 +150,6 @@ void WOGRegister::finish(void) {
     this->stop();
 }
 
-// Les deux champs sont dessinés à chaque image ; celui en saisie est suivi du curseur « _ ».
 void WOGRegister::runFrame() {
     VGA.activate();
     FrameBuffer *frameBuffer = VGA.getFrameBuffer();

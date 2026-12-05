@@ -1,18 +1,13 @@
 //
 //  WOGGameFlow.h
 //  libRealSpace
-//
-//  Déroulement de la campagne de Wings of Glory (Gameflow_RunScript_A9C9 de WINGS_OF.EXE, table de 59 commandes,
-//  strike_commander_re/analysis/wings/README.md § 4, IMPL_WOG_DEROULEMENT.md) : la boucle de SCGameFlow avec sa propre
-//  table d'instructions, ses variables (WOGState) et ses conversations (WOGConvPlayer).
-//
+
 #pragma once
 #include "../strike_commander/precomp.h"
 #include "WOGState.h"
 
 class WOGGameFlow : public virtual SCGameFlow {
 public:
-    // Commandes des scripts EFCT (noms de README.md § 4.3 ; ceux de Pacific Strike quand l'effet est le même).
     enum WOGGameflowCommand : uint8_t {
         WOG_PLAY_CONV = 0,
         WOG_PLAY_SCENE = 1,
@@ -73,13 +68,10 @@ public:
 
 protected:
     WOGState &WOGGameState = WOGState::getInstance();
-    // OR_GROUP : tests du groupe qui restent à lire, et leur « ou »
     int or_remaining{ 0 };
     bool or_result{ false };
 
-    // conversation n de GAMEFLOW\CONV.PAK (numéro sur un mot : 287 conversations)
     void playWOGConv(uint16_t convId);
-    // un test du script, ou un membre d'un groupe OR_GROUP
     void wogTest(bool result, const char *name);
     void notPorted(EFCT *instruction, const char *name);
 

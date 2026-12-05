@@ -2,11 +2,6 @@
 //  main.cpp
 //  libRealSpace
 //
-//  Wings of Glory on R4nkine: the main of neowog with the screen, the VGA, the loader, the renderer and the timer of
-//  r4game. Les archives du jeu sont montées par WOGAssetManager (archives TRE à noms en clair et archives XTRE à noms
-//  hachés), puis le menu principal s'ouvre (WOGMainMenu) ; New Game mène au déroulement (WOGGameFlow), aux
-//  conversations (WOGConvPlayer) et au vol (R4WOGStrike) ; strike_commander_re/analysis/wings/IMPL_WOG_CHARGEMENT.md,
-//  IMPL_WOG_MENU.md et IMPL_WOG_DEROULEMENT.md.
 //
 
 #include "../../strike_commander/precomp.h"
@@ -27,9 +22,6 @@
 #include "../../wings_of_glory/WOGRegister.h"
 #include "../../engine/gametimer.h"
 
-// Archives de Wings of Glory, dans l'ordre de recherche. Les lignes « = » de WG.CFG (WINGS_OF.EXE) : WOGDATA1 à
-// WOGDATA3, WOGDAT3F et WOGDAT3G (cinématique 1 en français et en allemand) ; les lignes « @ » (GLORY.EXE) :
-// FLIGHTHD et FLIGHTCD, archives XTRE. Un fichier présent dans les deux sortes d'archives y est identique.
 static const char *WOG_ARCHIVES[] = {
     "WOGDATA1.TRE",
     "WOGDATA2.TRE",
@@ -40,7 +32,6 @@ static const char *WOG_ARCHIVES[] = {
     "FLIGHTCD.TRE"
 };
 
-// Fichiers attendus après le chargement, un par sorte de données.
 static const char *WOG_CHECKS[] = {
     "..\\..\\DATA\\GAMEFLOW\\GAMEFLOW.IFF",
     "..\\..\\DATA\\GAMEFLOW\\WWIOPTS.IFF",
@@ -64,8 +55,6 @@ static void loadWingsOfGlory(Loader *loader) {
     }
     assets.init(archives);
     loader->setProgress(50.0f);
-    // Dossiers construits par le jeu (Path_BuildDataPath_1F0C4 de WINGS_OF.EXE) ; les fichiers d'options et
-    // d'images sont WWIOPTS, WWISHPS et WWIPALS (chaînes de WINGS_OF.EXE), pas OPTIONS, OPTSHPS et OPTPALS.
     assets.intel_root_path = "..\\..\\DATA\\INTEL\\";
     assets.mission_root_path = "..\\..\\DATA\\MISSIONS\\";
     assets.object_root_path = "..\\..\\DATA\\OBJECTS\\";
@@ -82,8 +71,6 @@ static void loadWingsOfGlory(Loader *loader) {
     assets.conv_pal_filename = assets.gameflow_root_path + "CONVPALS.PAK";
     assets.convpak_filename = assets.gameflow_root_path + "CONV.PAK";
     assets.txm_filename = assets.texture_root_path + "TXMPACK.PAK";
-    // RSArea::InitFromRam lit un second jeu de textures (ACCPACK.PAK de Strike Commander, absent de Wings of Glory) :
-    // TXMPACK.PAK une seconde fois
     assets.acc_filename = assets.txm_filename;
     int missing = 0;
     for (const char *check : WOG_CHECKS) {
@@ -108,9 +95,6 @@ static void loadWingsOfGlory(Loader *loader) {
 int main(int argc, char *argv[]) {
     Config &config = Config::getInstance();
     config.load("./assets/config.ini");
-    // Options de [R4nkine] qui lisent les données avec le sens de Strike Commander : forêts et bâtiments d'après ses numéros
-    // de texture (bois, villes), terrain éclairé d'après les gammes RANG par type de sol. Les textures de TXMPACK.PAK et les
-    // classes de sol de Wings of Glory n'ont pas ce sens : désactivées (R4Settings::load les lit ensuite).
     config.setString("R4nkine", "forests", "off");
     config.setBool("R4nkine", "buildings", false);
     config.setBool("R4nkine", "sun_terrain", false);
@@ -124,7 +108,6 @@ int main(int argc, char *argv[]) {
     RSScreen::setInstance(std::make_unique<R4Screen>());
     RSVGA::setInstance(std::make_unique<R4VGA>());
     Loader::setInstance(std::make_unique<R4Loader>());
-    // Après le chargeur : AssetManager garde une référence au chargeur dès sa construction.
     AssetManager::setInstance(std::make_unique<WOGAssetManager>());
     GameEngine::setInstance(std::make_unique<GameEngine>());
 #ifdef R4GAME_AUDIO
@@ -160,8 +143,6 @@ int main(int argc, char *argv[]) {
     GameEngine *game = &GameEngine::instance();
     game->init();
     SCState::getInstance().Reset();
-    // Menu principal (MainMenu_Run_68D43). Dans le jeu, le logo ORIGIN.PAK et l'introduction (MIDGAM01.PAK) passent
-    // avant : pas encore portés.
     SCMainMenu *mainMenu = SCMainMenu::create();
     mainMenu->init();
     game->addActivity(mainMenu);

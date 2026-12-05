@@ -1,32 +1,25 @@
 //
 //  WOGEntity.cpp
 //  libRealSpace
-//
-//  Lecture des chunks JDYN et THRS de Wings of Glory (strike_commander_re/analysis/wings/IMPL_WOG_PHYSIQUE.md).
-//
+
 #include "WOGEntity.h"
 
 namespace {
-// valeurs par défaut des champs IA de Strike Commander (PlayerComponent_ResetVisualStateDefaults_A5620) : les champs
-// de l'IA de GLORY.EXE ne sont pas lus, SCAIBrain les prend dans la structure JDYN de Strike Commander
 const int16_t STRIKE_AI_SPEED_MAX = 500;
 const int16_t STRIKE_AI_SPEED_MIN = 100;
 const int16_t STRIKE_AI_SPEED_CRUISE = 231;
 const float STRIKE_AI_ENGAGE_RANGE = 11005.0f;
 const uint8_t STRIKE_AI_UNKNOWN_8A = 3;
 const uint8_t STRIKE_AI_DECISION_WEIGHT = 2;
-// TYPE de la mission (octet AEBA0h d'EGLORY.EXE, chunk TYPE lu par le chargeur de mission)
 const uint8_t LOADOUT_GROUND = 1;
 const uint8_t LOADOUT_BALLOON = 2;
-// champ 16 : FixMul(valeur, 280h) à la lecture
 const float INCIDENCE_DRAG_SCALE = 2.5f;
-} // namespace
+}
 
 WOGEntity::~WOGEntity() {
     delete this->wog_jdyn;
 }
 
-// THRS de 4 octets : puissance en chevaux (24.8). Aero_PropellerThrust_75C2C en fait des watts.
 void WOGEntity::parseREAL_OBJT_JETP_DYNM_THRS(uint8_t *data, size_t size) {
     if (size != 4) {
         RSEntity::parseREAL_OBJT_JETP_DYNM_THRS(data, size);
@@ -36,8 +29,6 @@ void WOGEntity::parseREAL_OBJT_JETP_DYNM_THRS(uint8_t *data, size_t size) {
     this->horsepower = bs.ReadFixedFloatLE();
 }
 
-// JDYN_ReadChunkFields_7A24C : 31 champs, little-endian. Les champs 1 à 4 sont des entiers décalés de 8 bits
-// (shl 8) à la lecture : la valeur réelle est le mot ÷ 256. Les autres i32 sont du 24.8 (÷ 256).
 void WOGEntity::parseREAL_OBJT_JETP_DYNM_JDYN(uint8_t *data, size_t size) {
     if (size != JDYN_SIZE) {
         RSEntity::parseREAL_OBJT_JETP_DYNM_JDYN(data, size);
@@ -49,7 +40,6 @@ void WOGEntity::parseREAL_OBJT_JETP_DYNM_JDYN(uint8_t *data, size_t size) {
     dyn->fuel_burn_kg_s = bs.ReadInt32LE() / 256.0f;
     dyn->oil = bs.ReadInt32LE() / 256.0f;
     dyn->field4 = bs.ReadInt32LE();
-    // le code fait (valeur 24.8) shl 8 : le mot du fichier est la force en newtons
     dyn->ground_friction_n = (float)bs.ReadInt32LE();
     dyn->roll_rate_step_dps = bs.ReadFixedFloatLE();
     dyn->max_roll_rate_dps = bs.ReadFixedFloatLE();
@@ -80,8 +70,6 @@ void WOGEntity::parseREAL_OBJT_JETP_DYNM_JDYN(uint8_t *data, size_t size) {
     delete this->wog_jdyn;
     this->wog_jdyn = dyn;
 
-    // structure JDYN de Strike Commander, lue par SCCockpit (facteur de charge, carburant) et SCAIBrain : les
-    // champs qui ont le même rôle dans les deux jeux, et les valeurs par défaut de Strike pour l'IA
     JDYN *strike = new JDYN();
     strike->fuel_capacity = (uint32_t)dyn->fuel_kg;
     strike->rate_limit_dps = dyn->roll_rate_step_dps;
@@ -102,8 +90,6 @@ void WOGEntity::parseREAL_OBJT_JETP_DYNM_JDYN(uint8_t *data, size_t size) {
     strike->ai_decision_weight = STRIKE_AI_DECISION_WEIGHT;
     this->jdyn = strike;
 }
-
-// copie de RSEntity::parseREAL_OBJT_JETP_WEAP, avec WPNG et WPNB
 void WOGEntity::parseREAL_OBJT_JETP_WEAP(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
     std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
@@ -117,8 +103,6 @@ void WOGEntity::parseREAL_OBJT_JETP_WEAP(uint8_t *data, size_t size) {
     lexer.InitFromRAM(data, size, handlers);
     this->weaps_standard = this->weaps;
 }
-
-// WPNG (bombes) : même lecture que WPNS (RSEntity::parseREAL_OBJT_JETP_WEAP_WPNS), rangée à part
 void WOGEntity::parseWPNG(uint8_t *data, size_t size) {
     std::vector<WEAPS *> saved = this->weaps;
     this->weaps.clear();
@@ -126,8 +110,6 @@ void WOGEntity::parseWPNG(uint8_t *data, size_t size) {
     this->weaps_ground = this->weaps;
     this->weaps = saved;
 }
-
-// WPNB (fusées) : même lecture que WPNS, rangée à part
 void WOGEntity::parseWPNB(uint8_t *data, size_t size) {
     std::vector<WEAPS *> saved = this->weaps;
     this->weaps.clear();

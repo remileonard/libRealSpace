@@ -1,15 +1,9 @@
 //
 //  WOGMissionParser.cpp
 //  libRealSpace
-//
-//  Fichier de mission de Wings of Glory (strike_commander_re/analysis/wings/README.md § 8.7 et 8.8, IMPL_WOG_VOL.md).
-//
 #include "../strike_commander/precomp.h"
 #include "WOGMissionParser.h"
 #include <cmath>
-
-// Test de la forme P (méthode +8 de la zone, 10B2Ch) : la boîte de la forme B, puis le point dans le polygone par
-// comptage des côtés croisés (impair = dedans).
 bool WOGPolygonArea::contains(const Vector3D &point) const {
     if (point.y < this->position.y || point.y > this->position.y + this->height) {
         return false;
@@ -34,11 +28,6 @@ bool WOGPolygonArea::contains(const Vector3D &point) const {
     }
     return inside;
 }
-
-// Mission_ReadAreas (14208h) et Area_ReadCommon (13FE4h) de GLORY.EXE : forme (1 octet), nom de 32 octets, point de
-// référence (3 int32 24.8), puis selon la forme : S 1 int32 (49 octets), C 2 int32 (53), B 5 int32 (65), P 5 int32,
-// un mot n et n × 2 int32 (67 + 8 × n). Une autre lettre arrête le jeu (erreur 900Fh) ; ici la lecture s'arrête.
-// Le jeu français lit FARE avant AREA ; les deux chunks ne diffèrent que par les noms des zones.
 void WOGMissionParser::parseMISN_AREA(uint8_t *data, size_t size) {
     size_t offset = 0;
     int cpt = 0;
@@ -120,7 +109,6 @@ void WOGMissionParser::parseMISN_AREA(uint8_t *data, size_t size) {
 }
 
 namespace {
-// lecteur du chunk TYPE ; une seule mission est lue à la fois
 uint8_t loadout_type_read = 0;
 const uint8_t LOADOUT_TYPE_MAX = 2;
 
@@ -136,15 +124,13 @@ void readMISN(uint8_t *data, size_t size) {
     handlers["TYPE"] = std::bind(&readTYPE, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
-} // namespace
-
+}
 uint8_t WOGMissionParser::readLoadoutType(uint8_t *data, size_t size) {
     loadout_type_read = 0;
     IFFSaxLexer lexer;
     std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
     handlers["MISN"] = std::bind(&readMISN, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
-    // chargeur de mission : cmp al, 2 / jbe → sinon 0
     if (loadout_type_read > LOADOUT_TYPE_MAX) {
         return 0;
     }

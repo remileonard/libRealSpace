@@ -1,11 +1,7 @@
 //
 //  WOGRegister.h
 //  libRealSpace
-//
-//  Formulaire d'engagement du Royal Flying Corps, ouvert par New Game : sub_685E0 de WINGS_OF.EXE (fonction pas
-//  encore nommée, nom proposé NewGame_EnlistmentForm_685E0 ; strike_commander_re/analysis/wings/IMPL_WOG_DEROULEMENT.md).
-//  Deux champs remplis l'un après l'autre (nom, prénom), puis le grade « 2nd Lt. ».
-//
+
 #pragma once
 #include "../strike_commander/precomp.h"
 
@@ -17,7 +13,6 @@ public:
     void runFrame() override;
 
 private:
-    // Champs du formulaire, dans l'ordre de saisie.
     enum Field {
         FIELD_LAST_NAME = 0,
         FIELD_FIRST_NAME = 1,

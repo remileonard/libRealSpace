@@ -10,7 +10,6 @@
 WOGAssetManager::WOGAssetManager() {
 }
 
-// Chaque XTreArchive libère les entrées qu'elle a rendues et les données qu'elle a décompressées.
 WOGAssetManager::~WOGAssetManager() {
     this->releaseXtres();
 }

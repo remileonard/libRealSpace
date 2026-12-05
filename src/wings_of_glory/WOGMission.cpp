@@ -1,9 +1,7 @@
 //
 //  WOGMission.cpp
 //  libRealSpace
-//
-//  Mission de Wings of Glory (strike_commander_re/analysis/wings/README.md § 8, IMPL_WOG_VOL.md).
-//
+
 #include "WOGMission.h"
 #include "WOGArea.h"
 #include "WOGMissionParser.h"
@@ -21,7 +19,6 @@ const char *WOGMission::DEFAULT_PLAYER_PLANE = "CAMEL";
 WOGMission::WOGMission() {
 }
 
-// Comme PSMission : SCMission() (base virtuelle) a déjà été construite par la classe la plus dérivée.
 WOGMission::WOGMission(std::string missionName, std::unordered_map<std::string, RSEntity *> *objCache) {
     this->mission_name = missionName;
     this->obj_cache = objCache;
@@ -29,10 +26,6 @@ WOGMission::WOGMission(std::string missionName, std::unordered_map<std::string, 
     subscription_id = this->messageBus.subscribeEvent(std::bind(&WOGMission::onEvent, this, std::placeholders::_1));
 }
 
-// Mission_ReadPartRecord (14888h) de GLORY.EXE : le nom « plch » désigne l'avion du joueur. Mission lancée par
-// OP2MISN.IFF (le déroulement) : le premier des bits 760, 761, 762, 763, 764, 766 qui vaut 1 donne pup, camel,
-// spadxiii, se5a, fokkdr1 ou planex (push 2F8h … push 2FEh / call 29BE0h) ; aucun : le nom reste plch. Mission lancée
-// sans OP2MISN.IFF : toujours camel (149E4h).
 std::string WOGMission::playerPlaneName(const std::string &name) {
     if (name != PLAYER_PLANE_MARK) {
         return name;
@@ -66,8 +59,6 @@ std::string WOGMission::playerPlaneName(const std::string &name) {
     return name;
 }
 
-// Le cockpit se déduit du nom de l'avion (les avions de Wings of Glory n'ont pas de chunk CKPT) : un fichier
-// OBJECTS\<nom>CKPT.IFF par avion que le joueur peut piloter.
 std::string WOGMission::cockpitName(const std::string &plane) {
     static const char *PLANES[5] = {
         "PUP",
@@ -99,16 +90,12 @@ void WOGMission::startMusic() {
 void WOGMission::onMusicUpdate() {
 }
 
-// QuickTurn (83A80) et vol sur trajet (77F94) d'EGLORY.EXE : champ 31 de JDYN + 5 m/s (add eax, 5 / add ecx, 500h)
 static const int AI_CRUISE_MARGIN_MS = 5;
 
-// Objets de Wings of Glory : JDYN de 98 octets et THRS en chevaux (WOGEntity).
 RSEntity *WOGMission::createEntity() {
     return new WOGEntity();
 }
 
-// Avion d'un objet : modèle de vol d'EGLORY.EXE (WOGPlane). Les valeurs du constructeur de SCPlane sont remplacées
-// par celles du fichier au premier tic (WOGPlane::loadFromWOGEntity) ; masse et carburant servent d'ici là.
 SCPlane *WOGMission::createPlane(MISN_PART *part) {
     RSEntity *entity = part->entity;
     BoudingBox *box = entity->GetBoudingBpx();
@@ -131,7 +118,6 @@ SCPlane *WOGMission::createPlane(MISN_PART *part) {
     return new WOGPlane(maxG, -maxG / 2.0f, 40.0f, 60.0f, pitchRate, rollRate, entity->wing_area, (float)entity->weight_in_kg, fuelKg, 0.0f, halfSpan, 0.83f, 0, this->area, part->position.x, part->position.y, part->position.z);
 }
 
-// Copie de SCMission::LoadProfile, avec un WOGProf.
 RSProf *WOGMission::LoadProfile(std::string name) {
     WOGProf *profile = new WOGProf();
     std::string filename = Assets.intel_root_path + name + ".IFF";
@@ -153,8 +139,6 @@ WOGIntel *WOGMission::intelOf(SCMission *mission) {
     return &wogMission->wog_intel;
 }
 
-// Après applyDifficulty, qui change FL et donc la classe d'habileté. Chaque objet de mission a sa propre WOGEntity
-// (LoadEntity), les valeurs sont donc propres à l'avion et à son pilote.
 void WOGMission::applyIntel() {
     for (auto actor : this->actors) {
         if (actor->plane == nullptr || actor->profile == nullptr || actor->object == nullptr) {
@@ -172,7 +156,6 @@ void WOGMission::applyIntel() {
     }
 }
 
-// Copie de SCMission::createAiPlane, avec l'avion de Wings of Glory (createPlane).
 void WOGMission::createAiPlane(SCMissionActors *actor) {
     MISN_PART *part = actor->object;
     actor->pilot = new WOGPilot();
@@ -228,9 +211,6 @@ void WOGMission::createAiPlane(SCMissionActors *actor) {
     actor->pilot->plane = actor->plane;
 }
 
-// Copie de SCMission::loadMission, avec ce qui change pour Wings of Glory : lecture du fichier de mission
-// (WOGMissionParser), terrain (WOGArea, TERRAIN\<nom>.PAK), avion du joueur (playerPlaneName), objet sans fichier
-// (entité vide, comme PSMission) ; la mission d'entraînement de Strike Commander (SCTrainingMenu) n'y est pas.
 void WOGMission::loadMission() {
     this->difficulty = Config::getInstance().getInt("Gameplay", "difficulty", 0);
     std::string miss_file_name = Assets.mission_root_path + this->mission_name;
@@ -240,12 +220,11 @@ void WOGMission::loadMission() {
         printf("WOGMission: mission %s absente\n", miss_file_name.c_str());
         return;
     }
-    // zones de forme P en plus (WOGMissionParser)
+    
     this->mission = new WOGMissionParser();
     this->mission->InitFromRAM(mission_tre->data, mission_tre->size);
     this->loadout_type = WOGMissionParser::readLoadoutType(mission_tre->data, mission_tre->size);
 
-    // INTEL.IFF de Wings of Glory (WOGIntel) : les distances et la formation vont dans le RSIntel de SCAIBrain
     TreEntry *intel_tre = Assets.GetEntryByName(Assets.intel_root_path + "INTEL.IFF");
     if (intel_tre != nullptr) {
         this->wog_intel.InitFromRAM(intel_tre->data, intel_tre->size);
@@ -265,7 +244,7 @@ void WOGMission::loadMission() {
                                 this->world->light_direction[0], this->world->light_direction[1],
                                 this->world->light_direction[2]);
     }
-    // chunk TERA du monde (World_ReadTera, D420h) : « map » = ..\..\DATA\TERRAIN\MAP.PAK, lu dans les archives
+    
     std::string area_fn = "..\\..\\DATA\\TERRAIN\\" + this->world->tera + ".PAK";
     std::transform(area_fn.begin(), area_fn.end(), area_fn.begin(), ::toupper);
     WOGArea *wogArea = new WOGArea();
@@ -273,8 +252,8 @@ void WOGMission::loadMission() {
     this->area = wogArea;
     this->area->craters_enabled = Config::getInstance().getBool("Game", "craters", true);
 
-    Renderer.InvalidateAABBCache();             // ou InvalidateAABBCache(oldArea);
-    Renderer.PrecomputeAABBs(this->area, 0, 1); // optionnel: pré-calc LOD 0-1
+    Renderer.InvalidateAABBCache();
+    Renderer.PrecomputeAABBs(this->area, 0, 1);
 
     for (auto &area_entity : this->area->objects) {
         area_entity.entity = LoadEntity(area_entity.name);
@@ -285,13 +264,13 @@ void WOGMission::loadMission() {
     int cpt_actor = 0;
     for (auto part : mission->mission_data.parts) {
         int search_id = 0;
-        // plch : l'avion du joueur (Mission_ReadPartRecord, 149E4h)
+        
         part->member_name = playerPlaneName(part->member_name);
         if (part->entity == nullptr) {
             part->entity = LoadEntity(part->member_name);
         }
         if (part->entity == nullptr) {
-            // comme PSMission : l'objet existe pour les scripts et les scènes, sans modèle ni avion
+            
             part->entity = this->createEntity();
             part->entity->name = part->member_name;
             part->entity->entity_type = EntityType::ornt;
@@ -377,7 +356,7 @@ void WOGMission::loadMission() {
                     actor->plane->pilot = actor;
                     this->actors.push_back(actor);
                     this->player = actor;
-                    // cockpit de l'avion du joueur, que SCCockpit::init charge (OBJECTS\<cockpit_name>.IFF)
+                    
                     part->entity->cockpit_name = cockpitName(part->member_name);
                     actor->on_nav_map = true;
                 } else {
@@ -418,19 +397,15 @@ void WOGMission::loadMission() {
             for (auto runway : this->area->objectOverlay) {
                 Vector3D pos = actor->object->position;
 
-                // Vérifier si la position de l'objet est à l'intérieur de la piste
                 if (pos.x >= runway.lx && pos.x <= runway.hx &&
                     pos.z >= runway.ly && pos.z <= runway.hy) {
 
-                    // Calculer les dimensions de la piste
                     float width = std::abs(runway.lx - runway.hx);
                     float length = std::abs(runway.ly - runway.hy);
 
-                    // Calculer l'orientation (angle) de la piste
                     float angle = std::atan2(runway.ly - runway.hy,
                                              runway.lx - runway.hx);
 
-                    // Recalculer la bounding box
                     actor->object->entity->bb.min.x = -width / 2.0f;
                     actor->object->entity->bb.max.x = width / 2.0f;
                     actor->object->entity->bb.min.y = -5;
@@ -438,7 +413,6 @@ void WOGMission::loadMission() {
                     actor->object->entity->bb.min.z = -length / 2.0f;
                     actor->object->entity->bb.max.z = length / 2.0f;
 
-                    // Appliquer l'orientation à l'objet
                     actor->object->azymuth = angle * 180.0f / M_PI;
 
                     break;

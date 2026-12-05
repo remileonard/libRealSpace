@@ -1,9 +1,7 @@
 //
 //  WOGConvPlayer.cpp
 //  libRealSpace
-//
-//  Conversations de Wings of Glory (Conv_PlayScript_14F62, README.md § 5, IMPL_WOG_DEROULEMENT.md).
-//
+
 #include "WOGConvPlayer.h"
 #include "WOGConvAssetManager.h"
 
@@ -40,7 +38,6 @@ bool WOGConvPlayer::readSignedWord(int16_t &value) {
     return true;
 }
 
-// ConvRec_ReadName_18AAF : nom sur 9 octets, terminé par 0.
 bool WOGConvPlayer::readName(std::string &value) {
     if (this->pos + 9 > this->script_size) {
         return false;
@@ -53,7 +50,6 @@ bool WOGConvPlayer::readName(std::string &value) {
     return true;
 }
 
-// Texte terminé par 0 (CP437), sans numéro de voix après lui.
 bool WOGConvPlayer::readText(ConvRecord &record) {
     record.text.clear();
     while (this->pos < this->script_size) {
@@ -67,8 +63,6 @@ bool WOGConvPlayer::readText(ConvRecord &record) {
     return false;
 }
 
-// GROUP_SHOT_ADD_CHARACTER (1) qui suivent un plan de groupe (cmp byte ptr es:[bx], 1) : figure (9), x, y
-// (ConvRec_ReadFigure_18C04). Derrière GROUP_SHOT_WWI, la figure est une entrée de WWISHPS.PAK.
 bool WOGConvPlayer::readFigures(bool wwi) {
     WOGConvAssetManager &assets = static_cast<WOGConvAssetManager &>(ConvAssetManager::getInstance());
     while (this->pos < this->script_size && this->script[this->pos] == CONV_GROUP_SHOT_ADD_CHARACTER) {
@@ -88,10 +82,6 @@ bool WOGConvPlayer::readFigures(bool wwi) {
     return true;
 }
 
-// GROUP_SHOT (0) et GROUP_SHOT_WWI (18) : décor (9), puis les GROUP_SHOT_ADD_CHARACTER qui suivent. Les SHOW_TEXT qui
-// viennent ensuite sont, dans le jeu, des commandes de premier niveau dessinées sur ce plan ; ils sont rattachés ici au
-// plan (niveau 1), comme le fait PSConvPlayer, pour que SCConvPlayer::buildGroupShot garde le décor et leur couleur
-// (un SHOW_TEXT de premier niveau prend la couleur du plan précédent, ConvFrame::copyCloseUp).
 bool WOGConvPlayer::readGroupShot(size_t at, bool wwi) {
     ConvRecord shot;
     shot.offset = at;
@@ -115,8 +105,6 @@ bool WOGConvPlayer::readGroupShot(size_t at, bool wwi) {
     return true;
 }
 
-// CLOSEUP (3) : visage (9), image (1), décor (9), x, y, texte, couleur (1) (ConvRec_ReadCloseup_18AD6) ; puis les
-// CLOSEUP_SAME (19) et CLOSEUP_CONTINUATION (4) qui suivent, texte seul.
 bool WOGConvPlayer::readCloseUp(size_t at) {
     ConvRecord line;
     line.offset = at;
@@ -141,7 +129,6 @@ bool WOGConvPlayer::readCloseUp(size_t at) {
     return true;
 }
 
-// SHOW_TEXT (10) : couleur (1), texte (ConvRec_ReadText_18D3D).
 bool WOGConvPlayer::readShowText(size_t at) {
     ConvRecord text;
     text.offset = at;
@@ -154,7 +141,6 @@ bool WOGConvPlayer::readShowText(size_t at) {
     return true;
 }
 
-// JUMP (12) : n (mot, ConvRec_ReadNumber_18DDA) ; le pointeur du script avance de n octets (add [di+4], ax).
 bool WOGConvPlayer::readJump(size_t at) {
     uint16_t distance = 0;
     if (!this->readWord(distance)) {
@@ -165,9 +151,6 @@ bool WOGConvPlayer::readJump(size_t at) {
     return true;
 }
 
-// Conv_PlayScript_14F62 : la boucle s'arrête quand le pointeur atteint la fin de l'entrée de CONV.PAK. CLOSEUP_SAME (19)
-// ou CLOSEUP_CONTINUATION (4) seuls : « CONT or SAME out of place! » ; autre commande : « Got lost while running the
-// conversation! ».
 void WOGConvPlayer::SetArchive(PakEntry *convPakEntry) {
     if (convPakEntry->size == 0) {
         Game->log("Conversation entry is empty: Unable to load it.\n");
@@ -231,7 +214,6 @@ void WOGConvPlayer::applyGroupPalette(void) {
     VGA.setPalette(&this->palette);
 }
 
-// image k du jeu = image k + 1 de l'ensemble de libRealSpace (comme SCConvPlayer : kFaceHead = 1 pour l'image 0)
 void WOGConvPlayer::drawFaceImage(int image) {
     ConvFrame *frame = this->current_frame;
     RLEShape *shape = frame->face->appearances->GetShape(image + 1);
@@ -247,9 +229,6 @@ void WOGConvPlayer::drawFaceImage(int image) {
     shape->SetPosition(&saved);
 }
 
-// TalkingHead_Draw_1C860 : image 0 ; puis l'image [+27h] (l'octet « image » du CLOSEUP, TalkingHead_SetBaseFrame_1C84D)
-// si elle n'est ni 0 ni -1 ; puis la bouche [+25h] si elle n'est ni 0 ni -1. Pas de coiffure (image 1) ni d'habits
-// (image 34), que Strike Commander dessine. Bouche : numéro d'image de la synchronisation des lèvres de SCConvPlayer.
 void WOGConvPlayer::drawCloseUpFace(int mouth) {
     ConvFrame *frame = this->current_frame;
     this->drawFaceImage(0);
