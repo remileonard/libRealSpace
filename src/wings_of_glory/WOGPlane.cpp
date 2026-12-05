@@ -780,6 +780,8 @@ void WOGPlane::checkStatus() {
         return;
     }
     this->checkStructure();
+    bool was_held = this->held_on_ground;
+    this->held_on_ground = false;
     if (this->y > this->groundlevel + 1.0f) {
         if (!this->takeoff) {
             this->takeoff = true;
@@ -798,7 +800,12 @@ void WOGPlane::checkStatus() {
                 this->checkRollingSound();
             }
             if (fabsf(this->vz) < 5.0f && this->thrust < 20) {
+                if (!was_held) {
+                    printf("WOGPlane: %s arrete au sol (%.2f m/s, gaz %d)\n", this->object->member_name.c_str(), this->velocity.Length(), this->thrust);
+                }
+                this->held_on_ground = true;
                 this->thrust = 0;
+                this->velocity = Vector3D(0.0f, 0.0f, 0.0f);
                 this->vx = 0.0f;
                 this->vy = 0.0f;
                 this->vz = 0.0f;
@@ -854,6 +861,10 @@ void WOGPlane::Simulate() {
         this->updateWOGDamageGains();
     }
     SCJetpPlane::Simulate();
+    // la gravité ajoutée par updateVelocity, après checkStatus, ferait glisser l'avion arrêté (assiette au sol nez levé)
+    if (this->held_on_ground) {
+        this->velocity = Vector3D(0.0f, 0.0f, 0.0f);
+    }
     if (this->wog_loaded) {
         float dt = GameTimer::getInstance().getDeltaTime();
         if (dt <= 0.0f) {

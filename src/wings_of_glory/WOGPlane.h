@@ -47,6 +47,8 @@ protected:
     float oil_leak{ 0.0f };
     bool structure_broken{ false };
     bool stalled{ false };
+    // arrêté au sol (checkStatus : moins de 5 m/s et moins de 20 % de gaz), tenu immobile jusqu'à la fin de l'image
+    bool held_on_ground{ false };
     float spin_timer{ 0.0f };
 
     void loadFromWOGEntity();
