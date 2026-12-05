@@ -10,12 +10,12 @@
 class WOGPlane : public SCJetpPlane {
 public:
     bool option_realistic_stall{ true };
-    bool option_easy_landing{ false };
-    bool option_power_bonus{ false };
+    bool option_easy_landing{ true };
+    bool option_power_bonus{ true };
     bool option_structural_damage{ true };
-    bool option_gyroscopic{ true };
-    bool option_coupling{ true };
-    bool option_engine_torque{ true };
+    bool option_gyroscopic{ false };
+    bool option_coupling{ false };
+    bool option_engine_torque{ false };
     bool option_unlimited_fuel{ false };
 
     bool option_gun_jam{ true };
@@ -25,6 +25,7 @@ public:
     void InitLoadout() override;
     void Shoot(int weapon_hard_point_id, SCMissionActors *target, SCMission *mission) override;
     void ShootDirect(int weapon_hard_point_id, SCMissionActors *target, SCMission *mission) override;
+    float stallSpeed();
 
 protected:
     static constexpr float FIXED_INCIDENCE_DEG = 2.25f;

@@ -1113,16 +1113,17 @@ void SCStrike::setMission(char const *missionName) {
     this->player_plane->object = playerCoord;
     float ground = this->area->getY(new_position.x, new_position.z);
     if (fabs(ground - new_position.y) > 10.0f) {
+        this->player_plane->on_ground = 0;
         this->player_plane->SetThrottle(100);
         this->player_plane->SetWheel();
         this->player_plane->vz = -20;
-        // départ en vol : au moins 150 noeuds le long du nez, sinon l'avion décroche
-        const float min_air_speed = 150.0f / 1.944f;
+        // départ en vol : au moins la vitesse minimale de la mission le long du nez, sinon l'avion décroche
+        float min_air_speed = this->current_mission->minAirSpeed(this->player_plane);
         float start_speed = this->player_plane->velocity.Length();
         if (start_speed < min_air_speed) {
             float start_yaw = tenthOfDegreeToRad(this->player_plane->yaw);
             this->player_plane->velocity = Vector3D(-sinf(start_yaw) * min_air_speed, 0.0f, -cosf(start_yaw) * min_air_speed);
-            printf("STRIKE: depart en vol a %.0f m d'altitude, vitesse %.1f m/s portee a %.1f m/s (150 noeuds)\n", new_position.y - ground, start_speed, min_air_speed);
+            printf("STRIKE: depart en vol a %.0f m d'altitude, vitesse %.1f m/s portee a %.1f m/s\n", new_position.y - ground, start_speed, min_air_speed);
         }
         this->player_plane->Simulate();
     }

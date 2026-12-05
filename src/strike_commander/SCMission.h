@@ -64,6 +64,10 @@ protected:
     MessageBus &messageBus = MessageBus::getInstance();
     void onEvent(const EventMessage &event);
 public:
+    // vitesse minimale d'un avion qui commence la mission en vol : 150 noeuds, en m/s
+    static constexpr float kMinAirSpeed = 150.0f / 1.944f;
+    // virtuelle : WOGMission prend la vitesse de décrochage de l'avion (chunk JDYN)
+    virtual float minAirSpeed(SCPlane *plane);
     // virtuelle : WOGMission (Wings of Glory) n'a pas la musique de combat de Strike Commander
     virtual void startMusic();
     std::vector<SCMissionScene *> scenes;

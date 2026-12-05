@@ -18,6 +18,7 @@ public:
     RSEntity *createEntity() override;
     SCPlane *createPlane(MISN_PART *part);
     void startMusic() override;
+    float minAirSpeed(SCPlane *plane) override;
     RSProf *LoadProfile(std::string name) override;
     uint8_t loadout_type{ 0 };
     WOGIntel wog_intel;

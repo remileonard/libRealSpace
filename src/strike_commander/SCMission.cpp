@@ -181,8 +181,12 @@ void SCMission::createAiPlane(SCMissionActors *actor) {
     if (abs(this->area->getY(part->position.x, part->position.z) - part->position.y) <= 10) {
         part->position.y = this->area->getY(part->position.x, part->position.z);
     }
+    float ground = this->area->getY(part->position.x, part->position.z);
     actor->plane->on_ground = part->speed == 0;
-    if (part->position.y < this->area->getY(part->position.x, part->position.z)) {
+    if (part->position.y - ground > 10.0f) {
+        actor->plane->on_ground = false;
+    }
+    if (part->position.y < ground) {
         actor->plane->on_ground = true;
     }
     if (actor->plane->on_ground) {
@@ -196,6 +200,12 @@ void SCMission::createAiPlane(SCMissionActors *actor) {
         actor->plane->vz = -20;
         float spawn_yaw = tenthOfDegreeToRad(actor->plane->yaw);
         float spawn_speed = (float)part->speed;
+        // départ en vol : au moins 150 noeuds le long du nez, sinon l'avion décroche
+        float min_air_speed = this->minAirSpeed(actor->plane);
+        if (spawn_speed < min_air_speed) {
+            printf("MISSION: %s part en vol a %.0f m d'altitude, vitesse %.1f m/s portee a %.1f m/s\n", part->member_name.c_str(), part->position.y - ground, spawn_speed, min_air_speed);
+            spawn_speed = min_air_speed;
+        }
         actor->plane->velocity = Vector3D(-sinf(spawn_yaw) * spawn_speed, 0.0f, -cosf(spawn_yaw) * spawn_speed);
         actor->pilot->target_azimut = actor->plane->azimuthf / 10.0f;
         actor->pilot->target_speed = -20;
@@ -1111,6 +1121,10 @@ SCMissionScene *SCMission::findSceneAt(Vector3D position) {
     return nullptr;
 }
 
+float SCMission::minAirSpeed(SCPlane *plane) {
+    return SCMission::kMinAirSpeed;
+}
+
 void SCMission::placeRelativeToPlayer(SCMissionActors *actor) {
     if (this->player == nullptr || this->player->plane == nullptr) {
         return;
@@ -1148,9 +1162,20 @@ void SCMission::placeRelativeToPlayer(SCMissionActors *actor) {
         actor->plane->z = position.z;
         actor->plane->yaw = norm3600((360.0f - heading) * 10.0f);
         // Vitesse initiale le long du nouveau nez (AIAircraft_SpawnAndConditionalLoadProfile_53363).
-        if (part->speed != 0) {
+        float ground = this->area->getY(position.x, position.z);
+        bool airborne = position.y - ground > 10.0f;
+        if (airborne) {
+            actor->plane->on_ground = false;
+        }
+        if (part->speed != 0 || airborne) {
             float spawn_yaw = tenthOfDegreeToRad(actor->plane->yaw);
             float spawn_speed = (float) part->speed;
+            // départ en vol : au moins 150 noeuds le long du nez, sinon l'avion décroche
+            float min_air_speed = this->minAirSpeed(actor->plane);
+            if (airborne && spawn_speed < min_air_speed) {
+                printf("MISSION: %s place en vol pres du joueur a %.0f m d'altitude, vitesse %.1f m/s portee a %.1f m/s\n", part->member_name.c_str(), position.y - ground, spawn_speed, min_air_speed);
+                spawn_speed = min_air_speed;
+            }
             actor->plane->velocity = Vector3D(-sinf(spawn_yaw) * spawn_speed, 0.0f, -cosf(spawn_yaw) * spawn_speed);
         }
         if (actor->pilot != nullptr) {

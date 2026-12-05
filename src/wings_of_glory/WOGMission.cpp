@@ -156,6 +156,14 @@ void WOGMission::applyIntel() {
     }
 }
 
+float WOGMission::minAirSpeed(SCPlane *plane) {
+    WOGPlane *wogPlane = dynamic_cast<WOGPlane *>(plane);
+    if (wogPlane == nullptr) {
+        return SCMission::minAirSpeed(plane);
+    }
+    return wogPlane->stallSpeed();
+}
+
 void WOGMission::createAiPlane(SCMissionActors *actor) {
     MISN_PART *part = actor->object;
     actor->pilot = new WOGPilot();
@@ -183,8 +191,12 @@ void WOGMission::createAiPlane(SCMissionActors *actor) {
     if (abs(this->area->getY(part->position.x, part->position.z) - part->position.y) <= 10) {
         part->position.y = this->area->getY(part->position.x, part->position.z);
     }
+    float ground = this->area->getY(part->position.x, part->position.z);
     actor->plane->on_ground = part->speed == 0;
-    if (part->position.y < this->area->getY(part->position.x, part->position.z)) {
+    if (part->position.y - ground > 10.0f) {
+        actor->plane->on_ground = false;
+    }
+    if (part->position.y < ground) {
         actor->plane->on_ground = true;
     }
     if (actor->plane->on_ground) {
@@ -198,6 +210,12 @@ void WOGMission::createAiPlane(SCMissionActors *actor) {
         actor->plane->vz = -20;
         float spawn_yaw = tenthOfDegreeToRad(actor->plane->yaw);
         float spawn_speed = (float)part->speed;
+        // départ en vol : au moins la vitesse de décrochage le long du nez
+        float min_air_speed = this->minAirSpeed(actor->plane);
+        if (spawn_speed < min_air_speed) {
+            printf("WOGMission: %s part en vol a %.0f m d'altitude, vitesse %.1f m/s portee a %.1f m/s\n", part->member_name.c_str(), part->position.y - ground, spawn_speed, min_air_speed);
+            spawn_speed = min_air_speed;
+        }
         actor->plane->velocity = Vector3D(-sinf(spawn_yaw) * spawn_speed, 0.0f, -cosf(spawn_yaw) * spawn_speed);
         actor->pilot->target_azimut = actor->plane->azimuthf / 10.0f;
         actor->pilot->target_speed = -20;

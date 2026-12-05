@@ -137,6 +137,19 @@ void WOGPlane::loadFromWOGEntity() {
     printf("WOGPlane: %s, %.0f kg, %.0f ch, %.1f kg de carburant\n", this->object->member_name.c_str(), this->mass_kg, this->horsepower, this->fuel_kg);
 }
 
+// vitesse où la portance à l'incidence de décrochage (champs 8, 17 et 18 de JDYN) égale le poids, à l'altitude de l'avion
+float WOGPlane::stallSpeed() {
+    this->loadFromWOGEntity();
+    if (!this->wog_loaded) {
+        return 0.0f;
+    }
+    float stall = (float)this->wog_jdyn->stall_alpha_deg;
+    float coefficient = this->wog_jdyn->lift_slope * stall + this->wog_jdyn->lift_at_zero;
+    float speed = sqrtf(2.0f * this->mass_kg * G_SI / (this->airDensity(this->y) * coefficient * this->wog_gain_wing));
+    printf("WOGPlane: %s, vitesse de decrochage %.1f m/s (%.0f noeuds) : %.0f kg, coefficient %.2f a %.0f degres, %.0f m\n", this->object->member_name.c_str(), speed, speed * 1.944f, this->mass_kg, coefficient, stall, this->y);
+    return speed;
+}
+
 bool WOGPlane::isPlayer() {
     return this->pilot != nullptr && this->pilot->actor_name == "PLAYER";
 }
