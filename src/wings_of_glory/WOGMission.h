@@ -19,6 +19,8 @@ public:
     SCPlane *createPlane(MISN_PART *part);
     void startMusic() override;
     float minAirSpeed(SCPlane *plane) override;
+    // Music_RequestTune_6769C : morceau demandé par le jeu (WOGPlane)
+    void requestTune(int tune, const char *reason);
     RSProf *LoadProfile(std::string name) override;
     uint8_t loadout_type{ 0 };
     WOGIntel wog_intel;
@@ -27,6 +29,7 @@ public:
 protected:
     void applyIntel();
     void onMusicUpdate() override;
+    void onActorDestroyed(SCMissionActors *actor) override;
 
 public:
     static std::string playerPlaneName(const std::string &name);

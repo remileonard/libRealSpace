@@ -1,0 +1,130 @@
+//
+//  WOGSound.cpp
+//  libRealSpace
+//
+
+#include "WOGSound.h"
+
+// DigitalSfx_LoadFromPak_699F8 : 32 octets d'en-tête, puis les échantillons
+static const size_t DIGITAL_HEADER_SIZE = 32;
+static const uint32_t DIGITAL_RATE = 11025;
+// en-tête VOC (version 1.20 pour le bloc 9) et bloc 9 : fréquence, 8 bits, mono, codec 0 (non signé)
+static const size_t VOC_HEADER_SIZE = 26;
+static const size_t VOC_BLOCK9_HEADER_SIZE = 12;
+
+WOGSound::~WOGSound() {
+    for (uint8_t *voc : this->vocs) {
+        delete[] voc;
+    }
+}
+
+MemSound *WOGSound::makeVoc(const uint8_t *entry, size_t size, size_t index) {
+    uint32_t samples = (uint32_t)entry[0] | ((uint32_t)entry[1] << 8) | ((uint32_t)entry[2] << 16) | ((uint32_t)entry[3] << 24);
+    uint32_t rate = (uint32_t)entry[4] | ((uint32_t)entry[5] << 8);
+    if (samples > size - DIGITAL_HEADER_SIZE) {
+        samples = (uint32_t)(size - DIGITAL_HEADER_SIZE);
+    }
+    if (rate == 0) {
+        rate = DIGITAL_RATE;
+    }
+    size_t blockLength = VOC_BLOCK9_HEADER_SIZE + samples;
+    size_t vocSize = VOC_HEADER_SIZE + 4 + blockLength + 1;
+    uint8_t *voc = new uint8_t[vocSize];
+    memcpy(voc, "Creative Voice File\x1A", 20);
+    voc[20] = (uint8_t)VOC_HEADER_SIZE;
+    voc[21] = 0;
+    voc[22] = 0x14;
+    voc[23] = 0x01;
+    voc[24] = 0x1F;
+    voc[25] = 0x11;
+    uint8_t *block = voc + VOC_HEADER_SIZE;
+    block[0] = 9;
+    block[1] = (uint8_t)(blockLength & 0xFF);
+    block[2] = (uint8_t)((blockLength >> 8) & 0xFF);
+    block[3] = (uint8_t)((blockLength >> 16) & 0xFF);
+    uint8_t *format = block + 4;
+    format[0] = (uint8_t)(rate & 0xFF);
+    format[1] = (uint8_t)((rate >> 8) & 0xFF);
+    format[2] = 0;
+    format[3] = 0;
+    format[4] = 8;
+    format[5] = 1;
+    format[6] = 0;
+    format[7] = 0;
+    format[8] = 0;
+    format[9] = 0;
+    format[10] = 0;
+    format[11] = 0;
+    uint8_t *pcm = format + VOC_BLOCK9_HEADER_SIZE;
+    // échantillons signés du jeu, non signés en VOC
+    for (uint32_t i = 0; i < samples; i++) {
+        pcm[i] = entry[DIGITAL_HEADER_SIZE + i] ^ 0x80;
+    }
+    voc[vocSize - 1] = 0;
+    this->vocs.push_back(voc);
+    MemSound *sound = new MemSound();
+    sound->data = voc;
+    sound->size = vocSize;
+    sound->id = (uint8_t)index;
+    return sound;
+}
+
+void WOGSound::init() {
+    if (this->wog_initialized) {
+        return;
+    }
+    this->wog_initialized = true;
+    AssetManager &assets = AssetManager::getInstance();
+    TreEntry *tre = assets.GetEntryByName(assets.sound_root_path + "DIGITAL.PAK");
+    if (tre == nullptr) {
+        printf("WOGSound: %sDIGITAL.PAK absent\n", assets.sound_root_path.c_str());
+        return;
+    }
+    PakArchive *pak = new PakArchive();
+    pak->InitFromRAM("DIGITAL.PAK", tre->data, tre->size);
+    for (size_t i = 0; i < pak->GetNumEntries(); i++) {
+        PakEntry *entry = pak->GetEntry(i);
+        if (entry == nullptr || entry->size <= DIGITAL_HEADER_SIZE) {
+            this->sounds.push_back(nullptr);
+            continue;
+        }
+        MemSound *sound = this->makeVoc(entry->data, entry->size, i);
+        this->sounds.push_back(sound);
+        printf("WOGSound: son %zu, %zu octets\n", i, entry->size - DIGITAL_HEADER_SIZE);
+    }
+    delete pak;
+    this->initEffects();
+}
+
+MemSound *WOGSound::digital(size_t n) {
+    if (n >= this->sounds.size()) {
+        return nullptr;
+    }
+    return this->sounds[n];
+}
+
+WOGSound::DigitalEffect WOGSound::explosionEffect(int16_t size) {
+    if (size >= 200) {
+        return EXPLOSION_LARGE;
+    }
+    if (size >= 45) {
+        return EXPLOSION_MEDIUM;
+    }
+    return EXPLOSION_SMALL;
+}
+
+// Effets de libRealSpace associés aux sons de DIGITAL.PAK (WOG_SON.md § 4). Les explosions de destruction sont jouées par
+// WOGMission::onActorDestroyed (taille de l'explosion) ; l'écrasement, la Lewis, la structure et le roulage par WOGPlane ;
+// aucune séquence XMIDI.
+void WOGSound::initEffects() {
+    this->addEffect(SoundEffectIds::GUN_FIRE, GUN_SYNCHRONIZED);
+    this->addEffect(SoundEffectIds::TOUCH_DOWN, TOUCH_DOWN);
+    this->addEffect(SoundEffectIds::GUN_IMPACT_1, OBJECT_HIT);
+    this->addEffect(SoundEffectIds::PLAYER_HIT, PLANE_HIT);
+    this->addEffect(SoundEffectIds::ENGINE_START_MIL, ENGINE_START);
+    this->addEffect(SoundEffectIds::ENGINE_START_AFB, ENGINE_START);
+    this->addEffect(SoundEffectIds::ENGINE_SHUT_DOWN, ENGINE_STOP);
+    this->addEffect(SoundEffectIds::ENGINE_MIL_SHUT_DOWN, ENGINE_STOP);
+    this->addEffect(SoundEffectIds::ENGINE_AFB_SHUT_DOWN, ENGINE_STOP);
+    printf("WOGSound: %zu sons, %zu effets associes\n", this->sounds.size(), this->effects.size());
+}

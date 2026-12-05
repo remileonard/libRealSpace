@@ -70,7 +70,8 @@ public:
     // Effets joués en séquence XMIDI (SOUNDFX.ADL) : numéro de la séquence de chaque effet.
     std::unordered_map<int, int> fx_effects;
     virtual ~RSSound() = default;
-    void init();
+    // virtuelle : WOGSound (Wings of Glory) lit SOUND\DIGITAL.PAK, des sons bruts au lieu des VOC de DSOUNDFX.PAK
+    virtual void init();
     MemSound *effect(SoundEffectIds id);
     int fxEffect(SoundEffectIds id);
     static RSSound& getInstance() {

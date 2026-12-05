@@ -20,6 +20,7 @@
 #include "../../wings_of_glory/WOGGameFlow.h"
 #include "../../wings_of_glory/WOGMainMenu.h"
 #include "../../wings_of_glory/WOGRegister.h"
+#include "../../wings_of_glory/WOGSound.h"
 #include "../../engine/gametimer.h"
 
 static const char *WOG_ARCHIVES[] = {
@@ -89,6 +90,8 @@ static void loadWingsOfGlory(Loader *loader) {
     RSFontManager::getInstance().init();
     ConvAssetManager::setInstance(std::make_unique<WOGConvAssetManager>());
     ConvAssetManager::getInstance().init();
+    loader->setProgress(95.0f);
+    RSSound::getInstance().init();
     loader->setProgress(100.0f);
 }
 
@@ -106,6 +109,8 @@ int main(int argc, char *argv[]) {
     RSVGA::setInstance(std::make_unique<R4VGA>());
     Loader::setInstance(std::make_unique<R4Loader>());
     AssetManager::setInstance(std::make_unique<WOGAssetManager>());
+    // avant GameEngine, qui garde une référence sur RSSound
+    RSSound::setInstance(std::make_unique<WOGSound>());
     GameEngine::setInstance(std::make_unique<GameEngine>());
 #ifdef R4GAME_AUDIO
     RSMixer::setInstance(std::make_unique<R4Mixer>());

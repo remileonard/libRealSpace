@@ -6,6 +6,7 @@
 #include "../strike_commander/precomp.h"
 #include "../strike_commander/SCJetpPlane.h"
 #include "WOGEntity.h"
+#include "WOGSound.h"
 
 class WOGPlane : public SCJetpPlane {
 public:
@@ -59,6 +60,15 @@ protected:
     bool landableGround();
     void burnFuelAndOil(float dt);
     void limitAIStick();
+    // sons de DIGITAL.PAK joués par l'avion (WOG_SON.md § 4)
+    float last_load{ 0.0f };
+    float structure_sound_timer{ 0.0f };
+    float rolling_sound_timer{ 0.0f };
+    void playDigital(WOGSound::DigitalEffect effect, const char *reason);
+    void playDigitalHeld(WOGSound::DigitalEffect effect);
+    void requestTune(int tune, const char *reason);
+    void checkStructureSound(float load, float maxG);
+    void checkRollingSound();
     static const int GUN_KINDS = 2;
     float gun_heat[GUN_KINDS];
     bool gun_jammed[GUN_KINDS];

@@ -12,6 +12,7 @@
 #include "WOGBrain.h"
 #include "WOGPilot.h"
 #include "WOGProf.h"
+#include "WOGSound.h"
 
 const char *WOGMission::PLAYER_PLANE_MARK = "PLCH";
 const char *WOGMission::DEFAULT_PLAYER_PLANE = "CAMEL";
@@ -83,11 +84,47 @@ std::string WOGMission::cockpitName(const std::string &plane) {
     return "";
 }
 
+// Music_LoadSet_66798 : COMBAT.DAT et COMBAT.ADL (ou .MID) de SOUND\, la banque 2 de RSMusic ; au début de la mission
+// (fonction 1199Ch), le morceau du chunk TUNE (WOG_SON.md § 2)
 void WOGMission::startMusic() {
-    printf("WOGMission: musique du vol pas encore portee\n");
+    printf("WOGMission: musique du vol, banque COMBAT, morceau %d du chunk TUNE\n", (int)this->mission->mission_data.tune);
+    SCMission::startMusic();
 }
 
 void WOGMission::onMusicUpdate() {
+}
+
+void WOGMission::requestTune(int tune, const char *reason) {
+    this->musicRequest(tune, reason);
+}
+
+// Fonction 40640h : la destruction d'un objet joue l'effet 6, 7 ou 8 selon la taille de son explosion (valeur y du chunk EXPL),
+// volume selon la distance à la caméra. Pas de morceau de Strike Commander (SCMission::onActorDestroyed n'est pas appelée).
+void WOGMission::onActorDestroyed(SCMissionActors *actor) {
+    // fonction 52EACh (« YOU HAVE BEEN SHOT DOWN ») : morceau 5
+    if (actor == this->player) {
+        this->requestTune(5, "joueur abattu");
+    }
+    if (actor->object == nullptr || actor->object->entity == nullptr || actor->object->entity->explos == nullptr) {
+        printf("WOGMission: %s detruit, sans chunk EXPL, pas de son\n", actor->actor_name.c_str());
+        return;
+    }
+    WOGSound *wogSound = dynamic_cast<WOGSound *>(&this->sound);
+    if (wogSound == nullptr) {
+        printf("WOGMission: %s detruit, pas de WOGSound\n", actor->actor_name.c_str());
+        return;
+    }
+    int16_t size = actor->object->entity->explos->y;
+    WOGSound::DigitalEffect effect = WOGSound::explosionEffect(size);
+    MemSound *sound = wogSound->digital(effect);
+    if (sound == nullptr) {
+        printf("WOGMission: %s detruit, son %d absent\n", actor->actor_name.c_str(), (int)effect);
+        return;
+    }
+    Vector3D position = actor->object->position;
+    float distance = (position - this->Renderer.getCamera()->getPosition()).Length();
+    printf("WOGMission: %s detruit, explosion de taille %d, son %d, distance %.0f m\n", actor->actor_name.c_str(), (int)size, (int)effect, distance);
+    this->Mixer.playEffectAt(-1, sound->data, sound->size, position, distance);
 }
 
 static const int AI_CRUISE_MARGIN_MS = 5;

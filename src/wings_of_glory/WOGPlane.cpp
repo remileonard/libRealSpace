@@ -8,6 +8,7 @@
 #include "WOGMission.h"
 #include "WOGProf.h"
 #include "../engine/gametimer.h"
+#include "../engine/RSMixer.h"
 #include <algorithm>
 #include <cmath>
 
@@ -28,6 +29,15 @@ const float GROUND_FRICTION_NOTCH = 5.0f;
 const float GROUND_FRICTION_HIGH = 0.5f;
 const float GROUND_FRICTION_LOW = 4.0f;
 const float NEGATIVE_G_FACTOR = -204.0f / 256.0f;
+// Aero_SumForces_764C0 : son 12 au plus toutes les 3 s (mov dword ptr [0xafff4], 0x300) ; fonction 39BB8h : son 13 rejoué au sol
+// toutes les 2,75 s (cmp dword ptr [0xaf68c], 0x2c0) au-dessus de 2 m/s (cmp dword ptr [ebp - 0x28], 0x200)
+const float STRUCTURE_SOUND_INTERVAL_S = 3.0f;
+const float ROLLING_SOUND_INTERVAL_S = 704.0f / 256.0f;
+const float ROLLING_SOUND_MIN_SPEED_MS = 2.0f;
+// Music_RequestTune_6769C : morceau 5 (moteur en feu, ailes arrachées, abattu)
+const int TUNE_DISASTER = 5;
+// clé d'un son tenu de DIGITAL.PAK dans le mixeur, distincte des séquences XMIDI et des clés de SCMission::vocKey
+const int DIGITAL_HELD_KEY_BASE = -1000;
 const float STRUCTURE_DAMAGE_FRACTION = 230.0f / 256.0f;
 const float FUEL_LEAK_TANK = 9.0f / 256.0f;
 const float FUEL_LEAK_LINE = 9.0f / 256.0f;
@@ -578,6 +588,9 @@ void WOGPlane::checkStructure() {
     float speed = this->velocity.Length();
     float maxG = (float)this->wog_jdyn->max_g;
     float load = (this->lift_force * this->inverse_mass) / G_SI;
+    if (this->isPlayer()) {
+        this->checkStructureSound(load, maxG);
+    }
     if (this->option_structural_damage && this->isPlayer() && !this->structure_broken) {
         if (speed > this->wog_jdyn->never_exceed_speed_ms || load > maxG || load < NEGATIVE_G_FACTOR * maxG) {
             this->breakStructure();
@@ -620,6 +633,80 @@ void WOGPlane::breakStructure() {
     }
     this->structure_broken = true;
     printf("WOGPlane: Your Wings Tear\n");
+    this->playDigital(WOGSound::WINGS_TEAR, "ailes arrachees");
+    this->requestTune(TUNE_DISASTER, "ailes arrachees");
+}
+
+// Fonction 789ECh et Aero_SumForces_764C0 : joue un son de DIGITAL.PAK à la position de l'avion, volume selon la distance à
+// la caméra
+void WOGPlane::playDigital(WOGSound::DigitalEffect effect, const char *reason) {
+    WOGSound *sound = dynamic_cast<WOGSound *>(&RSSound::getInstance());
+    if (sound == nullptr) {
+        return;
+    }
+    MemSound *digital = sound->digital(effect);
+    if (digital == nullptr) {
+        printf("WOGPlane: son %d absent (%s)\n", (int)effect, reason);
+        return;
+    }
+    Vector3D position(this->x, this->y, this->z);
+    float distance = (position - SCRenderer::getInstance().getCamera()->getPosition()).Length();
+    printf("WOGPlane: %s, son %d (%s), distance %.0f m\n", this->object->member_name.c_str(), (int)effect, reason, distance);
+    RSMixer::getInstance().playEffectAt(-1, digital->data, digital->size, position, distance);
+}
+
+// son tenu par l'avion (tir de la Lewis) : relancé quand il a fini, sinon position et volume mis à jour
+void WOGPlane::playDigitalHeld(WOGSound::DigitalEffect effect) {
+    WOGSound *sound = dynamic_cast<WOGSound *>(&RSSound::getInstance());
+    if (sound == nullptr) {
+        return;
+    }
+    MemSound *digital = sound->digital(effect);
+    if (digital == nullptr) {
+        return;
+    }
+    Vector3D position(this->x, this->y, this->z);
+    float distance = (position - SCRenderer::getInstance().getCamera()->getPosition()).Length();
+    RSMixer::getInstance().playOrUpdateEffectAt(DIGITAL_HELD_KEY_BASE - (int)effect, digital->data, digital->size, this, position, distance);
+}
+
+void WOGPlane::requestTune(int tune, const char *reason) {
+    if (!this->isPlayer() || this->pilot == nullptr) {
+        return;
+    }
+    WOGMission *mission = dynamic_cast<WOGMission *>(this->pilot->mission);
+    if (mission == nullptr) {
+        return;
+    }
+    mission->requestTune(tune, reason);
+}
+
+// Aero_SumForces_764C0 (joueur) : son 12 quand le facteur de charge atteint la moitié du maximum (champ 21 de JDYN) sans
+// diminuer, au plus toutes les 3 s
+void WOGPlane::checkStructureSound(float load, float maxG) {
+    float dt = GameTimer::getInstance().getDeltaTime();
+    this->structure_sound_timer -= dt;
+    float current = fabsf(load);
+    if (current >= this->last_load && current >= maxG / 2.0f && this->structure_sound_timer <= 0.0f) {
+        printf("WOGPlane: facteur de charge %.2f (maximum %.0f)\n", load, maxG);
+        this->playDigital(WOGSound::STRUCTURE_LOAD, "structure sous charge");
+        this->structure_sound_timer = STRUCTURE_SOUND_INTERVAL_S;
+    }
+    this->last_load = current;
+}
+
+// Fonction 39BB8h : au sol, au-dessus de 2 m/s, son 13 toutes les 2,75 s
+void WOGPlane::checkRollingSound() {
+    float speed = this->velocity.Length();
+    if (speed <= ROLLING_SOUND_MIN_SPEED_MS) {
+        return;
+    }
+    if (this->rolling_sound_timer >= ROLLING_SOUND_INTERVAL_S) {
+        this->playDigital(WOGSound::TOUCH_DOWN, "roulage");
+        this->rolling_sound_timer = 0.0f;
+        return;
+    }
+    this->rolling_sound_timer += GameTimer::getInstance().getDeltaTime();
 }
 
 bool WOGPlane::landableGround() {
@@ -699,6 +786,9 @@ void WOGPlane::checkStatus() {
         if (this->on_ground || this->groundContactAllowed()) {
             if (!this->on_ground) {
                 this->playTouchDown();
+                this->rolling_sound_timer = 0.0f;
+            } else {
+                this->checkRollingSound();
             }
             if (fabsf(this->vz) < 5.0f && this->thrust < 20) {
                 this->thrust = 0;
@@ -715,6 +805,9 @@ void WOGPlane::checkStatus() {
             this->vy = 0.0f;
             this->vz = 0.0f;
             this->makeCrashCrater();
+            if (!this->crached) {
+                this->playDigital(WOGSound::CRASH, "ecrasement au sol");
+            }
             this->crached = true;
             this->object->alive = 0;
         }
@@ -949,7 +1042,10 @@ void WOGPlane::launchWOG(int hardpoint, SCMissionActors *target, SCMission *miss
             speed = weaponObject->tracer_info->muzzle_speed;
         }
         velocity = this->getWeaponIntialVector(speed);
-        if (mission != nullptr) {
+        // WeaponSystem_Tick_43058 : son 3 pour la Lewis (masque 8192), 2 pour la mitrailleuse synchronisée
+        if (weaponObject->wdat->weapon_id == WEAPON_LEWIS_GUN) {
+            this->playDigitalHeld(WOGSound::GUN_LEWIS);
+        } else if (mission != nullptr) {
             mission->playOrUpdateEffect(SoundEffectIds::GUN_FIRE, this, this->position);
         }
     } else if (launchClass == LAUNCH_BOMB) {
