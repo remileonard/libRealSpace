@@ -1477,10 +1477,21 @@ r4::Mat4 missionPartMatrix(const MISN_PART &part) {
 }
 
 int scImage(TileSet tiles, int image) {
+    if (tiles == TileSet::WINGS_OF_GLORY) {
+        return -1;
+    }
     if (tiles == TileSet::STRIKE_COMMANDER || image == TEXTURE_NONE || image < 220) {
         return image;
     }
     return image < 226 ? -1 : image - 3;
+}
+
+bool scTerrainTypes(TileSet tiles) {
+    return tiles != TileSet::WINGS_OF_GLORY;
+}
+
+bool scPalette(TileSet tiles) {
+    return tiles != TileSet::WINGS_OF_GLORY;
 }
 
 bool groundHeight(RSArea *area, float x, float z, float &height) {

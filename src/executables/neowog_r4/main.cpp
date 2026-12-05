@@ -95,9 +95,6 @@ static void loadWingsOfGlory(Loader *loader) {
 int main(int argc, char *argv[]) {
     Config &config = Config::getInstance();
     config.load("./assets/config.ini");
-    config.setString("R4nkine", "forests", "off");
-    config.setBool("R4nkine", "buildings", false);
-    config.setBool("R4nkine", "sun_terrain", false);
     GameTimer::getInstance().setTimer(std::make_unique<R4Timer>());
     SCRenderer::setInstance(std::make_unique<R4Renderer>());
     SCMainMenu::registerType<WOGMainMenu>();

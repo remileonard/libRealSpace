@@ -9,6 +9,7 @@
 
 #include "R4Data.h"
 #include "R4Bridge.h"
+#include "realspace/AreaTileSet.h"
 
 #include "r4/assets/model.h"
 #include "r4/scene/node.h"
@@ -63,15 +64,17 @@ std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &
 // (as the old RunwayTexture), the flat painted markings under a grain of worn paint mapped on the ground
 std::shared_ptr<r4::assets::Model> overlayModel(RSArea *area, const VGAPalette &palette, const std::vector<AreaOverlay> &overlays, int imageBase, float uvScale, bool clearHoles, int hdSize = 0);
 
-// The tiles of a game. Pacific Strike has 3 images more before its harbors (islands in the sea, 220-225): its images from 226 (the
-// harbors, the downtowns, the houses, the fields, the farms and the villages) are those of Strike Commander, 3 numbers further. Its
-// buildings are those of the 1940s.
-enum class TileSet {
-    STRIKE_COMMANDER,
-    PACIFIC_STRIKE
-};
+// The tiles of a game, given by its area (RSArea::tileSet). Pacific Strike has 3 images more before its harbors (islands in the sea,
+// 220-225): its images from 226 (the harbors, the downtowns, the houses, the fields, the farms and the villages) are those of Strike
+// Commander, 3 numbers further. Its buildings are those of the 1940s. Wings of Glory has its own images: none is a tile of Strike Commander.
+using TileSet = AreaTileSet;
 // the image of Strike Commander that shows the same as image in tiles; -1: an image that Strike Commander does not have
 int scImage(TileSet tiles, int image);
+// the terrain types of the vertices are those of Strike Commander (TerrainType: water, sand, rock, green, jungle) and its ramps
+// of colors are the ranges of the palette (topTone, the waves, the green of the forests)
+bool scTerrainTypes(TileSet tiles);
+// the palette of the area is that of Strike Commander: the colors of treeModel are its numbers
+bool scPalette(TileSet tiles);
 
 // NOISE: the green terrain types under a noise of woods and clearings; TEXTURES: the trees painted in the textures
 enum class ForestMode {

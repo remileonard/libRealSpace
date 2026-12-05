@@ -9,6 +9,7 @@
 #pragma once
 #include "precomp.h"
 #include "block_def.h"
+#include "AreaTileSet.h"
 #include "../commons/IFFSaxLexer.h"
 #include <functional>
 
@@ -101,6 +102,9 @@ public:
     
     RSArea();
     virtual ~RSArea();
+    virtual AreaTileSet tileSet() const {
+        return AreaTileSet::STRIKE_COMMANDER;
+    }
     
     void InitFromPAKFileName(const char* pakFilename);
     void InitFromZipFileName(std::string zipFilename);

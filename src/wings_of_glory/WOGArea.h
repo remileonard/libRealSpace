@@ -12,6 +12,9 @@ public:
     static const uint16_t NO_TEXTURE = 255;
 
     void InitFromWOGFileName(const std::string &pakFilename);
+    AreaTileSet tileSet() const override {
+        return AreaTileSet::WINGS_OF_GLORY;
+    }
     bool gridCell(int row, int column, uint8_t &ground, uint8_t &texture);
 
 protected:

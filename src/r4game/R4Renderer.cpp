@@ -841,11 +841,14 @@ void R4Renderer::useArea(RSArea *area, const std::vector<r4::Vec3> *keepOut) {
     r4bridge::Lighting lighting = objectLighting();
     std::shared_ptr<r4::assets::Model> terrain;
     std::shared_ptr<r4::assets::Model> overlay;
+    // the tiles of the game of the area: what its images, its terrain types and its palette share with Strike Commander
+    const r4bridge::TileSet tiles = area->tileSet();
+    const bool scTypes = r4bridge::scTerrainTypes(tiles);
     if (newArea) {
         r4bridge::TerrainLight light;
         light.ranges = &terrain_ranges;
         light.lighting = lighting;
-        light.dynamic = settings_.sunTerrain;
+        light.dynamic = settings_.sunTerrain && scTypes;
         light.relief = settings_.terrainRelief;
         // the sea of Pacific Strike out of the atlas: its image of 512 x 512 would make all the cells of the atlas as large
         r4bridge::TerrainSea sea;
@@ -856,7 +859,7 @@ void R4Renderer::useArea(RSArea *area, const std::vector<r4::Vec3> *keepOut) {
         }
         r4bridge::TerrainDetail detail;
         detail.detail = settings_.terrainDetail;
-        detail.waves = settings_.waterWaves;
+        detail.waves = scTypes ? settings_.waterWaves : 0;
         terrain = r4bridge::terrainModel(area, palette, {0, 40000, 100000, 1e30f}, light, sea, detail);
         overlay = r4bridge::overlayModel(area, palette, area->objectOverlay, r4bridge::OVERLAY_IMAGE_BASE, 128.0f, false, settings_.runwayTexture);
     }
@@ -865,8 +868,6 @@ void R4Renderer::useArea(RSArea *area, const std::vector<r4::Vec3> *keepOut) {
         around.push_back({object.position.x, object.position.z, 40.0f});
     }
     size_t buildings = 0;
-    // the images of Pacific Strike, 3 numbers further than those of Strike Commander from its harbors, and its buildings of the 1940s
-    const r4bridge::TileSet tiles = dynamic_cast<PSArea *>(area) ? r4bridge::TileSet::PACIFIC_STRIKE : r4bridge::TileSet::STRIKE_COMMANDER;
     std::shared_ptr<r4::assets::Model> city = settings_.buildings ? r4bridge::cityModel(area, palette, lighting, around, &buildings, tiles) : nullptr;
     R4Screen *screen = R4Screen::current();
     screen->device().beginHostInterop();
@@ -887,7 +888,8 @@ void R4Renderer::useArea(RSArea *area, const std::vector<r4::Vec3> *keepOut) {
     }
     screen->device().endHostInterop();
     size_t trees = 0;
-    if (settings_.forests) {
+    // the trees: the green terrain types and the colors of Strike Commander
+    if (settings_.forests && scTypes && r4bridge::scPalette(tiles)) {
         forests_ = makeForests(area, trees);
     }
     areaVersion_++;
@@ -896,6 +898,7 @@ void R4Renderer::useArea(RSArea *area, const std::vector<r4::Vec3> *keepOut) {
     areaStats_.clouds = clouds_ ? clouds_->children().size() : 0;
     areaStats_.ms = (double)(SDL_GetPerformanceCounter() - start) * 1000.0 / (double)SDL_GetPerformanceFrequency();
     const r4bridge::ImageCacheStats cache = r4bridge::imageCacheStats();
+    std::printf("[R4Renderer] tiles %d: sun on the terrain %s, waves %s, forests %s\n", (int)tiles, settings_.sunTerrain && scTypes ? "on" : "off", scTypes && settings_.waterWaves > 0 ? "on" : "off", settings_.forests && scTypes && r4bridge::scPalette(tiles) ? "on" : "off");
     std::printf("[R4Renderer] area in %.0f ms: %zu trees, %zu buildings, shadows %s; textures since the start: %zu found, %zu made in %.0f ms\n", areaStats_.ms, trees, buildings, settings_.shadows ? "on" : "off", cache.hits, cache.made, cache.makeMs);
 }
 
@@ -908,7 +911,7 @@ r4::scene::NodePtr R4Renderer::makeForests(RSArea *area, size_t &trees) {
     fs.mode = settings_.forestMode;
     fs.density = settings_.forestDensity;
     fs.palette = &palette;
-    fs.tiles = dynamic_cast<PSArea *>(area) ? r4bridge::TileSet::PACIFIC_STRIKE : r4bridge::TileSet::STRIKE_COMMANDER;
+    fs.tiles = area->tileSet();
     for (const r4::Vec3 &k : keepOut_) {
         fs.keepOut.push_back({k.x, k.y, std::max(k.z * 2, 150.0f)});
     }
