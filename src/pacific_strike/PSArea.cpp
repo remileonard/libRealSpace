@@ -47,7 +47,7 @@ void PSArea::ParseTriFile(PakEntry *entry) {
     }
     overlay.vertices = vertices;
     if (numvertice > 0) {
-        printf("PSArea: premier sommet (%.1f, %.1f, %.1f), emprise X %.1f a %.1f, Z %.1f a %.1f\n", vertices[0].x, vertices[0].y, vertices[0].z, overlay.lx, overlay.hx, overlay.ly, overlay.hy);
+        printf("PSArea: premier sommet (%.1f, %.1f, %.1f), emprise X %d a %d, Z %d a %d\n", vertices[0].x, vertices[0].y, vertices[0].z, overlay.lx, overlay.hx, overlay.ly, overlay.hy);
     }
 
     // Faces : 28 octets, toujours un triangle.

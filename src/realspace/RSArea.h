@@ -54,8 +54,10 @@ typedef struct AreaBlock{
     
 } AreaBlock;
 struct AoVPoints {
-    int32_t x, z, y;      // i32 LE chacun  (es:[si], es:[si+4], es:[si+8])
-    uint8_t pad;          // +0x0C, non lu par le jeu
+    float x;
+    float z;
+    float y;
+    uint8_t pad;
 };
 
 struct AreaOverlayTriangles {
