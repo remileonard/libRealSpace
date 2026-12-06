@@ -4,9 +4,10 @@
 //
 //  The engine of r4_debugger, as DebugGame for the legacy debugger: it starts on R4DebugHome, and the menu File asks it for an
 //  activity of a game. The activity is started at the start of the next frame, out of the drawing of the menu. A new game is
-//  loaded as its executable loads it (neosc_r4, neops_r4, neowog_r4): all the activities are closed, the mixer and the renderer
-//  are made again (they keep the music, the palette and the textures of a game), the archives, the fonts, the conversations,
-//  the sounds and the cursor of the game are read, its types of flight, conversation and game
+//  loaded as its executable loads it (neosc_r4, neops_r4, neowog_r4), as DebugGame: all the activities are closed, the mixer and
+//  the renderer are made again (they keep the music, the palette and the textures of a game), AssetManager is emptied (a
+//  WOGAssetManager for Wings of Glory only), the archives, the fonts, the conversations and the sounds are read in the thread
+//  of the loader (its bar and its log), then the cursor of the game is read, its types of flight, conversation and game
 //  flow are registered, and a new R4DebugHome is put at the bottom of the stack.
 //
 #pragma once
@@ -56,11 +57,7 @@ public:
 private:
     void launchPending();
     void closeActivities();
-    void loadStrikeCommander();
-    void loadTacticalOperations();
-    void loadPacificStrike();
-    void loadWingsOfGlory();
-    void setPaths(const std::string &gameflow, const std::string &options, const std::string &conv_data, const std::string &convpak, const std::string &navmap);
+    void registerTypes(Game game);
     void resetState();
     void startMission();
     void startGameflow();

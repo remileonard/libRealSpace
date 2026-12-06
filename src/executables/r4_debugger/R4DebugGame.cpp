@@ -3,6 +3,7 @@
 //  libRealSpace
 //
 #include "R4DebugGame.h"
+#include "../../engine/Loader.h"
 #include "../../engine/gametimer.h"
 #include "../../pacific_strike/PSConvAssetManager.h"
 #include "../../pacific_strike/PSConvplayer.h"
@@ -18,6 +19,7 @@
 #include "../../tactical_operation/TOConvAssetManager.h"
 #include "../../tactical_operation/TOConvPlayer.h"
 #include "../../tactical_operation/TOGameflow.h"
+#include "../../wings_of_glory/WOGAssetManager.h"
 #include "../../wings_of_glory/WOGConvAssetManager.h"
 #include "../../wings_of_glory/WOGConvPlayer.h"
 #include "../../wings_of_glory/WOGGameFlow.h"
@@ -152,7 +154,9 @@ void R4DebugGame::closeActivities() {
     printf("R4DebugGame: activities closed, map of the renderer reset\n");
 }
 
-void R4DebugGame::setPaths(const std::string &gameflow, const std::string &options, const std::string &conv_data, const std::string &convpak, const std::string &navmap) {
+namespace {
+
+void setPaths(const std::string &gameflow, const std::string &options, const std::string &conv_data, const std::string &convpak, const std::string &navmap) {
     AssetManager &assets = AssetManager::getInstance();
     assets.intel_root_path = "..\\..\\DATA\\INTEL\\";
     assets.mission_root_path = "..\\..\\DATA\\MISSIONS\\";
@@ -175,90 +179,113 @@ void R4DebugGame::setPaths(const std::string &gameflow, const std::string &optio
     assets.convpak_filename = assets.gameflow_root_path + convpak;
 }
 
+// the managers read from the archives, in the thread of the loader as the executables do: the mixer, the fonts, the
+// conversations and the sounds
+void loadManagers(Loader *loader, std::unique_ptr<ConvAssetManager> conv, std::unique_ptr<RSSound> sound) {
+    RSMixer::getInstance().init();
+    loader->setProgress(60.0f);
+    RSFontManager::getInstance().init();
+    loader->setProgress(70.0f);
+    ConvAssetManager::setInstance(std::move(conv));
+    ConvAssetManager::getInstance().init();
+    loader->setProgress(90.0f);
+    RSSound::setInstance(std::move(sound));
+    RSSound::getInstance().init();
+    loader->setProgress(100.0f);
+}
+
 // neosc_r4
-void R4DebugGame::loadStrikeCommander() {
+void loadStrikeCommander(Loader *loader) {
     AssetManager &assets = AssetManager::getInstance();
+    loader->setProgress(0.0f);
     std::vector<std::string> archives;
     archives.push_back("BIGTRE.TRE");
     archives.push_back("LILTRE.TRE");
     archives.push_back("VOCLIST.TRE");
     assets.ReadISOImage("./SC.DAT");
     assets.init(archives);
-    this->setPaths("GAMEFLOW.IFF", "OPTIONS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
-    RSFontManager::getInstance().init();
-    ConvAssetManager::setInstance(std::make_unique<ConvAssetManager>());
-    ConvAssetManager::getInstance().init();
-    RSSound::setInstance(std::make_unique<RSSound>());
-    RSSound::getInstance().init();
-    RSMixer::getInstance().init();
-    SCStrike::registerType<R4DebugStrike>();
-    SCConvPlayer::registerType<SCConvPlayer>();
-    SCGameFlow::registerType<R4DebugGameFlow>();
+    loader->setProgress(50.0f);
+    setPaths("GAMEFLOW.IFF", "OPTIONS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
+    loadManagers(loader, std::make_unique<ConvAssetManager>(), std::make_unique<RSSound>());
 }
 
 // DebugGame::loadTO
-void R4DebugGame::loadTacticalOperations() {
+void loadTacticalOperations(Loader *loader) {
     AssetManager &assets = AssetManager::getInstance();
+    loader->setProgress(0.0f);
     std::vector<std::string> archives;
     archives.push_back("TOBIGTRE.TRE");
     archives.push_back("LILTRE.TRE");
     archives.push_back("TOVOCLST.TRE");
     assets.ReadISOImage("./SC.DAT");
     assets.init(archives);
-    this->setPaths("GAMEFLO2.IFF", "OPTIONS2.IFF", "CONVDAT2.IFF", "CONV2.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP2.IFF");
-    RSFontManager::getInstance().init();
-    ConvAssetManager::setInstance(std::make_unique<TOConvAssetManager>());
-    ConvAssetManager::getInstance().init();
-    RSSound::setInstance(std::make_unique<RSSound>());
-    RSSound::getInstance().init();
-    RSMixer::getInstance().init();
-    SCStrike::registerType<R4DebugStrike>();
-    SCConvPlayer::registerType<TOConvPlayer>();
-    SCGameFlow::registerType<R4DebugTOGameFlow>();
+    loader->setProgress(50.0f);
+    setPaths("GAMEFLO2.IFF", "OPTIONS2.IFF", "CONVDAT2.IFF", "CONV2.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP2.IFF");
+    loadManagers(loader, std::make_unique<TOConvAssetManager>(), std::make_unique<RSSound>());
 }
 
 // neops_r4
-void R4DebugGame::loadPacificStrike() {
+void loadPacificStrike(Loader *loader) {
     AssetManager &assets = AssetManager::getInstance();
+    loader->setProgress(0.0f);
     std::vector<std::string> archives;
     archives.push_back("PACIFIC.DAT");
     assets.init(archives);
-    this->setPaths("GAMEFLOW.IFF", "OPTIONS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
-    RSFontManager::getInstance().init();
-    ConvAssetManager::setInstance(std::make_unique<PSConvAssetManager>());
-    ConvAssetManager::getInstance().init();
-    RSSound::setInstance(std::make_unique<PSSound>());
-    RSSound::getInstance().init();
-    RSMixer::getInstance().init();
-    SCStrike::registerType<R4DebugPSStrike>();
-    SCConvPlayer::registerType<PSConvPlayer>();
-    SCGameFlow::registerType<R4DebugPSGameFlow>();
+    loader->setProgress(50.0f);
+    setPaths("GAMEFLOW.IFF", "OPTIONS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
+    loadManagers(loader, std::make_unique<PSConvAssetManager>(), std::make_unique<PSSound>());
 }
 
-// neowog_r4
-void R4DebugGame::loadWingsOfGlory() {
+// neowog_r4: AssetManager is a WOGAssetManager for its archives XTRE
+void loadWingsOfGlory(Loader *loader) {
     AssetManager &assets = AssetManager::getInstance();
+    loader->setProgress(0.0f);
     std::vector<std::string> archives;
     for (const char *archive : kWogArchives) {
         archives.push_back(archive);
     }
     assets.init(archives);
-    this->setPaths("GAMEFLOW.IFF", "WWIOPTS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
+    loader->setProgress(50.0f);
+    setPaths("GAMEFLOW.IFF", "WWIOPTS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
     assets.optshps_filename = assets.gameflow_root_path + "WWISHPS.PAK";
     assets.optpals_filename = assets.gameflow_root_path + "WWIPALS.PAK";
     assets.acc_filename = assets.txm_filename;
-    RSFontManager::getInstance().init();
-    ConvAssetManager::setInstance(std::make_unique<WOGConvAssetManager>());
-    ConvAssetManager::getInstance().init();
-    RSSound::setInstance(std::make_unique<WOGSound>());
-    RSSound::getInstance().init();
-    RSMixer::getInstance().init();
-    SCStrike::registerType<R4DebugWOGStrike>();
-    SCConvPlayer::registerType<WOGConvPlayer>();
-    SCGameFlow::registerType<R4DebugWOGGameFlow>();
+    loadManagers(loader, std::make_unique<WOGConvAssetManager>(), std::make_unique<WOGSound>());
 }
 
-// the mixer is made again: R4Mixer::init reads the music and the effects of the game once
+} // namespace
+
+// the types of flight, conversation and game flow of the game
+void R4DebugGame::registerTypes(Game game) {
+    switch (game) {
+    case Game::STRIKE_COMMANDER:
+        SCStrike::registerType<R4DebugStrike>();
+        SCConvPlayer::registerType<SCConvPlayer>();
+        SCGameFlow::registerType<R4DebugGameFlow>();
+        break;
+    case Game::TACTICAL_OPERATIONS:
+        SCStrike::registerType<R4DebugStrike>();
+        SCConvPlayer::registerType<TOConvPlayer>();
+        SCGameFlow::registerType<R4DebugTOGameFlow>();
+        break;
+    case Game::PACIFIC_STRIKE:
+        SCStrike::registerType<R4DebugPSStrike>();
+        SCConvPlayer::registerType<PSConvPlayer>();
+        SCGameFlow::registerType<R4DebugPSGameFlow>();
+        break;
+    case Game::WINGS_OF_GLORY:
+        SCStrike::registerType<R4DebugWOGStrike>();
+        SCConvPlayer::registerType<WOGConvPlayer>();
+        SCGameFlow::registerType<R4DebugWOGGameFlow>();
+        break;
+    default:
+        break;
+    }
+}
+
+// as DebugGame: one AssetManager emptied by AssetManager::init for each game, a WOGAssetManager for Wings of Glory only; the
+// archives and the managers in the thread of the loader, with its bar and its log; the mixer and the renderer made again (they
+// keep the music, the palette and the textures of a game)
 void R4DebugGame::loadGame(Game game) {
     if (game == this->game_ || game == Game::NONE) {
         return;
@@ -270,23 +297,41 @@ void R4DebugGame::loadGame(Game game) {
 #else
     RSMixer::setInstance(std::make_unique<RSMixer>());
 #endif
+    const bool wings = game == Game::WINGS_OF_GLORY;
+    const bool wog_manager = dynamic_cast<WOGAssetManager *>(&AssetManager::getInstance()) != nullptr;
+    if (wings && !wog_manager) {
+        AssetManager::setInstance(std::make_unique<WOGAssetManager>());
+        printf("R4DebugGame: WOGAssetManager for Wings of Glory\n");
+    } else if (!wings && wog_manager) {
+        AssetManager::setInstance(std::make_unique<AssetManager>());
+        printf("R4DebugGame: AssetManager\n");
+    }
     AssetManager::getInstance().SetBase("./assets");
+    Loader &loader = Loader::getInstance();
+    loader.init();
     switch (game) {
     case Game::STRIKE_COMMANDER:
-        this->loadStrikeCommander();
+        loader.startLoading(loadStrikeCommander);
         break;
     case Game::TACTICAL_OPERATIONS:
-        this->loadTacticalOperations();
+        loader.startLoading(loadTacticalOperations);
         break;
     case Game::PACIFIC_STRIKE:
-        this->loadPacificStrike();
+        loader.startLoading(loadPacificStrike);
         break;
     case Game::WINGS_OF_GLORY:
-        this->loadWingsOfGlory();
+        loader.startLoading(loadWingsOfGlory);
         break;
     default:
         break;
     }
+    while (!loader.isLoadingComplete()) {
+        loader.runFrame();
+        Screen->refresh();
+        SDL_PumpEvents();
+    }
+    loader.close();
+    this->registerTypes(game);
     // the renderer of the program is used for the first game; the next ones have a new one, without the palette, the textures and
     // the models of the game before (R4Renderer keeps them by the addresses of the objects, that a new game can take again)
     if (this->game_ != Game::NONE) {

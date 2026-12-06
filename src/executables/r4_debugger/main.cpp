@@ -15,7 +15,6 @@
 #include "../../r4game/R4Mixer.h"
 #endif
 #include "../../engine/gametimer.h"
-#include "../../wings_of_glory/WOGAssetManager.h"
 #include "R4DebugScreen.h"
 #include "R4DebugStrike.h"
 #include "R4DebugGame.h"
@@ -30,9 +29,6 @@ int main(int argc, char *argv[]) {
     RSScreen::setInstance(std::make_unique<R4DebugScreen>());
     RSVGA::setInstance(std::make_unique<R4VGA>());
     Loader::setInstance(std::make_unique<R4Loader>());
-    // WOGAssetManager reads the archives XTRE of Wings of Glory and gives the others to AssetManager: one manager for the four
-    // games, set before GameEngine and the managers that keep a reference on it
-    AssetManager::setInstance(std::make_unique<WOGAssetManager>());
     GameEngine::setInstance(std::make_unique<R4DebugGame>());
 #ifdef R4GAME_AUDIO
     RSMixer::setInstance(std::make_unique<R4Mixer>());
