@@ -177,7 +177,9 @@ void SCCockpit::init() {
     if (player_plane != nullptr) {
         if (player_plane->object->entity != nullptr) {
             RSEntity *e = player_plane->object->entity;
-            cockpit_def = Assets.GetEntryByName("..\\..\\DATA\\OBJECTS\\" + e->cockpit_name + ".IFF");
+            if (!e->cockpit_name.empty() && e->cockpit_name != "") {
+                cockpit_def = Assets.GetEntryByName("..\\..\\DATA\\OBJECTS\\" + e->cockpit_name + ".IFF");
+            }
         }
     }
     if (cockpit_def == nullptr) {
