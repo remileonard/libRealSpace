@@ -128,7 +128,7 @@ public:
     void vrEndStereoFrame() override;
 
 protected:
-    // after the panels of R4nkine, before the swap: an interface of a program over the frame (r4debugger)
+    // after the panels of R4nkine, before the swap: an interface of a program over the frame (r4_debugger)
     virtual void drawOverlay(SDL_Window *window, int pixelWidth, int pixelHeight);
 
 private:
