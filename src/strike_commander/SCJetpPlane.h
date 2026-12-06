@@ -20,6 +20,7 @@
 
 class SCJetpPlane : public SCPlane {
     friend class DebugStrike;
+    friend class R4DebugStrike;
 
 protected:
     // L'etat d'orientation est la matrice ptw, tournee chaque tick par omega*dt (comme

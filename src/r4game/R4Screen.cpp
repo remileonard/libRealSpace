@@ -657,6 +657,7 @@ void R4Screen::refresh(void) {
     const Uint64 panel = SDL_GetPerformanceCounter();
     panel_->draw(m_window, this->width, this->height, &post_->settings, frameMs, frame);
     configPanel_->draw(m_window, this->width, this->height);
+    drawOverlay(m_window, this->width, this->height);
     lastPanelMs_ = msSince(panel);
     device_->endGpuTimer();
     device_->endGpuFrame();
@@ -672,6 +673,9 @@ void R4Screen::refresh(void) {
     device_->endPass();
     device_->endHostInterop();
     beginFrame();
+}
+
+void R4Screen::drawOverlay(SDL_Window *window, int pixelWidth, int pixelHeight) {
 }
 
 void R4Screen::fxTurnOnTv() {

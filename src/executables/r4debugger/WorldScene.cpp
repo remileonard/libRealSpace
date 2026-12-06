@@ -28,11 +28,15 @@ std::string upper(std::string s) {
 }
 
 // the terrain file in the data folder, whatever the case of its name
+// the terrain of the world: a file of the data folder, or of the image SC.DAT (AssetManager::GetFileData, as RSArea reads it)
 std::string findTerrain(const std::string &dataDir, const std::string &tera) {
     for (const std::string &name : {upper(tera) + ".PAK", tera + ".PAK", tera + ".pak"}) {
         SDL_RWops *f = SDL_RWFromFile((dataDir + name).c_str(), "rb");
         if (f) {
             SDL_RWclose(f);
+            return name;
+        }
+        if (AssetManager::getInstance().GetFileData(name) != nullptr) {
             return name;
         }
     }

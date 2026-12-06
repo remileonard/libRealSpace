@@ -169,6 +169,7 @@ struct MoodState {
 
 class SCAIBrain {
     friend class DebugStrike;
+    friend class R4DebugStrike;
 public:
     static constexpr float TICK_DURATION = 1.0f / 25.0f;
     SCAIBrain(SCMissionActors *owner);
