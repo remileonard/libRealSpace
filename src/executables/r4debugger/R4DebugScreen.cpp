@@ -166,12 +166,19 @@ void R4DebugScreen::drawOverlay(SDL_Window *window, int pixelWidth, int pixelHei
     if (gui_->beginMenu("File")) {
         R4DebugGame *game = R4DebugGame::current();
         if (game != nullptr) {
-            if (gui_->beginMenu("Strike Commander")) {
-                if (gui_->menuItem("Test mission SC")) {
-                    game->request(R4DebugGame::Launch::MISSION_SC);
+            for (int g = 0; g < R4DebugGame::GAME_COUNT; g++) {
+                const R4DebugGame::Game game_of_menu = R4DebugGame::gameAt(g);
+                if (gui_->beginMenu(R4DebugGame::gameName(game_of_menu))) {
+                    if (gui_->menuItem("Mission")) {
+                        game->request(R4DebugGame::Launch::MISSION, game_of_menu);
+                    }
+                    if (gui_->menuItem("Gameflow")) {
+                        game->request(R4DebugGame::Launch::GAMEFLOW, game_of_menu);
+                    }
+                    gui_->endMenu();
                 }
-                gui_->endMenu();
             }
+            gui_->menuSeparator();
             if (gui_->menuItem("Object Viewer")) {
                 game->request(R4DebugGame::Launch::OBJECT_VIEWER);
             }

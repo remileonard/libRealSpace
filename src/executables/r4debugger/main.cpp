@@ -15,52 +15,11 @@
 #include "../../r4game/R4Mixer.h"
 #endif
 #include "../../engine/gametimer.h"
+#include "../../wings_of_glory/WOGAssetManager.h"
 #include "R4DebugScreen.h"
 #include "R4DebugStrike.h"
 #include "R4DebugGame.h"
 #include "R4DebugHome.h"
-
-// the files of the game and the managers that read them, in the thread of the loader
-static void loadAssets(Loader *loader) {
-    AssetManager &assets = AssetManager::getInstance();
-    loader->setProgress(0.0f);
-    // the files of "Test mission SC" (DebugGame::testMissionSC), with the voices of neosc_r4
-    std::vector<std::string> treFiles;
-    treFiles.push_back("BIGTRE.TRE");
-    treFiles.push_back("LILTRE.TRE");
-    treFiles.push_back("VOCLIST.TRE");
-    treFiles.push_back("TOBIGTRE.TRE");
-    treFiles.push_back("PACIFIC.DAT");
-    assets.ReadISOImage("./SC.DAT");
-    assets.init(treFiles);
-    loader->setProgress(50.0f);
-    assets.intel_root_path = "..\\..\\DATA\\INTEL\\";
-    assets.mission_root_path = "..\\..\\DATA\\MISSIONS\\";
-    assets.object_root_path = "..\\..\\DATA\\OBJECTS\\";
-    assets.sound_root_path = "..\\..\\DATA\\SOUND\\";
-    assets.texture_root_path = "..\\..\\DATA\\TXM\\";
-    assets.gameflow_root_path = "..\\..\\DATA\\GAMEFLOW\\";
-    assets.gameflow_filename = assets.gameflow_root_path + "GAMEFLOW.IFF";
-    assets.optshps_filename = assets.gameflow_root_path + "OPTSHPS.PAK";
-    assets.optpals_filename = assets.gameflow_root_path + "OPTPALS.PAK";
-    assets.optfont_filename = assets.gameflow_root_path + "OPTFONT.IFF";
-    assets.navmap_filename = "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF";
-    assets.conv_pak_filename = assets.gameflow_root_path + "CONVSHPS.PAK";
-    assets.option_filename = assets.gameflow_root_path + "OPTIONS.IFF";
-    assets.conv_data_filename = assets.gameflow_root_path + "CONVDATA.IFF";
-    assets.conv_pal_filename = assets.gameflow_root_path + "CONVPALS.PAK";
-    assets.txm_filename = assets.texture_root_path + "TXMPACK.PAK";
-    assets.acc_filename = assets.texture_root_path + "ACCPACK.PAK";
-    assets.convpak_filename = assets.gameflow_root_path + "CONV.PAK";
-    RSMixer::getInstance().init();
-    loader->setProgress(60.0f);
-    RSFontManager::getInstance().init();
-    loader->setProgress(70.0f);
-    ConvAssetManager::getInstance().init();
-    loader->setProgress(90.0f);
-    RSSound::getInstance().init();
-    loader->setProgress(100.0f);
-}
 
 int main(int argc, char *argv[]) {
     Config &config = Config::getInstance();
@@ -71,6 +30,9 @@ int main(int argc, char *argv[]) {
     RSScreen::setInstance(std::make_unique<R4DebugScreen>());
     RSVGA::setInstance(std::make_unique<R4VGA>());
     Loader::setInstance(std::make_unique<R4Loader>());
+    // WOGAssetManager reads the archives XTRE of Wings of Glory and gives the others to AssetManager: one manager for the four
+    // games, set before GameEngine and the managers that keep a reference on it
+    AssetManager::setInstance(std::make_unique<WOGAssetManager>());
     GameEngine::setInstance(std::make_unique<R4DebugGame>());
 #ifdef R4GAME_AUDIO
     RSMixer::setInstance(std::make_unique<R4Mixer>());
@@ -95,18 +57,10 @@ int main(int argc, char *argv[]) {
         SDL_PumpEvents();
     }
     assets.SetBase("./assets");
-    loader.init();
-    loader.startLoading(loadAssets);
-    while (!loader.isLoadingComplete()) {
-        loader.runFrame();
-        screen.refresh();
-        SDL_PumpEvents();
-    }
-    GameEngine *game = &GameEngine::instance();
+    R4DebugGame *game = static_cast<R4DebugGame *>(&GameEngine::instance());
+    // the game first: R4Renderer::init, VGA.init and Mouse.init read the palette and the cursor in its archives
+    game->loadGame(R4DebugGame::Game::STRIKE_COMMANDER);
     game->init();
-    R4DebugHome *home = new R4DebugHome();
-    home->init();
-    game->addActivity(home);
     printf("r4debugger: choose an activity in the menu File\n");
     game->run();
     return EXIT_SUCCESS;

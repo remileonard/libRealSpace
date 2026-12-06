@@ -32,6 +32,9 @@ static int mission_idx = 0;
  * mission selection, keyboard input, game simulation, and rendering.
  */
 class SCStrike : public IActivity, public Creatable<SCStrike> {
+    // the debug windows of r4debugger, the same for every game
+    friend class R4DebugFlight;
+
 protected:
     uint8_t camera_mode;
     uint8_t nav_point_id{0};

@@ -8,6 +8,7 @@
 #include "../../r4bridge/R4Bridge.h"
 #include "../../r4bridge/R4Data.h"
 #include "../../r4game/R4Screen.h"
+#include "R4DebugGame.h"
 #include "TerrainDiag.h"
 
 #include "r4/axes.h"
@@ -277,14 +278,15 @@ void R4DebugObjectViewer::init(void) {
         return;
     }
     this->palette_.initFromFileRam(paletteEntry->data, paletteEntry->size);
-    // the TRE files of Strike Commander and Tactical Operations: PACIFIC.DAT, opened last by main.cpp, is left out (r4objviewer did not
-    // open it); it is known by an object of Pacific Strike
     this->game_tres_ = assets.tres.size();
-    if (!assets.tres.empty() && assets.tres.back()->GetEntryByName("..\\..\\DATA\\OBJECTS\\HELLCAT.IFF") != nullptr) {
-        this->game_tres_ = assets.tres.size() - 1;
-    }
     this->listObjects();
-    this->worlds_ = listWorlds(assets, "./", this->game_tres_);
+    // the missions and the worlds of the format of Strike Commander only: those of Pacific Strike and Wings of Glory are read
+    // by their own parsers (PSMissionParser, WOGMissionParser)
+    R4DebugGame *engine = R4DebugGame::current();
+    const R4DebugGame::Game game = engine != nullptr ? engine->game() : R4DebugGame::Game::STRIKE_COMMANDER;
+    if (game == R4DebugGame::Game::STRIKE_COMMANDER || game == R4DebugGame::Game::TACTICAL_OPERATIONS) {
+        this->worlds_ = listWorlds(assets, "./", this->game_tres_);
+    }
     printf("R4DebugObjectViewer: %zu objects, %zu missions or worlds with their terrain\n", this->objects_.size(), this->worlds_.size());
     this->device_->beginHostInterop();
     R4Screen::countInterop();
@@ -705,6 +707,17 @@ void R4DebugObjectViewer::viewControls(r4::ui::Context &gui, r4::ui::Rect area) 
 
 void R4DebugObjectViewer::listPanel(r4::ui::Context &gui, r4::ui::Rect area) {
     gui.beginPanel("objects", area, "Object Viewer");
+    R4DebugGame *engine = R4DebugGame::current();
+    if (engine != nullptr) {
+        std::vector<std::string> games;
+        for (int g = 0; g < R4DebugGame::GAME_COUNT; g++) {
+            games.push_back(R4DebugGame::gameName(R4DebugGame::gameAt(g)));
+        }
+        int chosen = R4DebugGame::gameIndex(engine->game());
+        if (gui.select("Game", chosen, games) && chosen >= 0) {
+            engine->request(R4DebugGame::Launch::OBJECT_VIEWER, R4DebugGame::gameAt(chosen));
+        }
+    }
     if (gui.radio("Mode", this->mode_, names("Objects", "Missions")) && this->mode_ == 1 && this->current_world_ < 0 && !this->worlds_.empty()) {
         this->request_world_ = 0;
     }

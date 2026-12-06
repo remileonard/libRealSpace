@@ -3,6 +3,7 @@
 //  libRealSpace
 //
 #include "R4DebugSoundPlayer.h"
+#include "R4DebugGame.h"
 
 #include <cmath>
 #include <cstdio>
@@ -232,6 +233,17 @@ void R4DebugSoundPlayer::debugPanels(r4::ui::Context &gui, r4::ui::Rect windows,
 void R4DebugSoundPlayer::listPanel(r4::ui::Context &gui, r4::ui::Rect area) {
     std::vector<Item> &items = this->tab_ == 0 ? this->xmidi_ : this->vocs_;
     gui.beginPanel("sounds", area, "Sounds");
+    R4DebugGame *engine = R4DebugGame::current();
+    if (engine != nullptr) {
+        std::vector<std::string> games;
+        for (int g = 0; g < R4DebugGame::GAME_COUNT; g++) {
+            games.push_back(R4DebugGame::gameName(R4DebugGame::gameAt(g)));
+        }
+        int chosen = R4DebugGame::gameIndex(engine->game());
+        if (gui.select("Game", chosen, games) && chosen >= 0) {
+            engine->request(R4DebugGame::Launch::SOUND_PLAYER, R4DebugGame::gameAt(chosen));
+        }
+    }
     std::vector<std::string> tabs;
     tabs.push_back("XMIDI");
     tabs.push_back("VOC");

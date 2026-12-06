@@ -65,7 +65,7 @@ struct SCWeaponLoadoutHardPoint {
 
 class SCPlane {
     friend class DebugStrike;
-    friend class R4DebugStrike;
+    friend class R4DebugFlight;
 
 protected:
     int thrust{0};

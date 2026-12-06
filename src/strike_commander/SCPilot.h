@@ -47,7 +47,7 @@ private:
 
 class SCPilot {
     friend class DebugStrike;
-    friend class R4DebugStrike;
+    friend class R4DebugFlight;
 private:
     bool alive{true};
     enum TurnState {
