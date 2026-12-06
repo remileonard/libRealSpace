@@ -2,7 +2,7 @@
 //  main.cpp
 //  libRealSpace
 //
-//  r4debugger: the debugger of libRealSpace on R4nkine. The screen, the VGA, the loader and the renderer of r4game, the debug
+//  r4_debugger: the debugger of libRealSpace on R4nkine. The screen, the VGA, the loader and the renderer of r4game, the debug
 //  interface of R4DebugScreen, and the activities of R4DebugGame chosen in the menu File (a mission, the object viewer, the sound
 //  player), as the legacy debugger.
 //
@@ -61,7 +61,7 @@ int main(int argc, char *argv[]) {
     // the game first: R4Renderer::init, VGA.init and Mouse.init read the palette and the cursor in its archives
     game->loadGame(R4DebugGame::Game::STRIKE_COMMANDER);
     game->init();
-    printf("r4debugger: choose an activity in the menu File\n");
+    printf("r4_debugger: choose an activity in the menu File\n");
     game->run();
     return EXIT_SUCCESS;
 }

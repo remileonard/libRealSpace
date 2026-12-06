@@ -2,7 +2,7 @@
 //  R4DebugObjectViewer.h
 //  libRealSpace
 //
-//  The object viewer of r4debugger (the former executable r4objviewer): the objects, the missions and the worlds of Strike
+//  The object viewer of r4_debugger (the former executable r4objviewer): the objects, the missions and the worlds of Strike
 //  Commander and Tactical Operations, read by libRealSpace and drawn by R4nkine with its own renderer, in the frame of R4Screen.
 //  Mouse on the view: left button turns, Shift + left button moves, wheel zooms. Keyboard: up and down arrows, previous or
 //  next object; in a mission, W A S D and the arrows move, Q E turn, R F zoom, Shift faster.

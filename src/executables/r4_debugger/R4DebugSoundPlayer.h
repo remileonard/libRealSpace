@@ -2,7 +2,7 @@
 //  R4DebugSoundPlayer.h
 //  libRealSpace
 //
-//  The sound player of r4debugger (the former executable r4soundplayer): the sounds of Strike Commander as neosc_r4 plays them
+//  The sound player of r4_debugger (the former executable r4soundplayer): the sounds of Strike Commander as neosc_r4 plays them
 //  with R4Mixer. The effects of SOUNDFX (XMIDI rendered into PCM with the synthesizer of [Sound] midi_music), the digitized
 //  effects of DSOUNDFX.PAK (VOC) and the music. A sound plays at a direction and a distance from the listener, or passes in
 //  front of it (Doppler effect). Export writes a WAV.

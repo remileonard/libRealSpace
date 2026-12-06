@@ -2,7 +2,7 @@
 //  R4DebugScreen.h
 //  libRealSpace
 //
-//  The screen of r4debugger: the window of R4Screen, with the debug interface of the activity (R4DebugView) over the frame,
+//  The screen of r4_debugger: the window of R4Screen, with the debug interface of the activity (R4DebugView) over the frame,
 //  drawn with the GUI of R4nkine. The bar of menus is always shown; F12 shows and hides the windows and the panel, and while they
 //  are shown, the cursor is shown and the mouse is not relative.
 //

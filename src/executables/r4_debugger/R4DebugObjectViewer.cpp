@@ -2,7 +2,7 @@
 //  R4DebugObjectViewer.cpp
 //  libRealSpace
 //
-//  The content of r4objviewer (executables/r4objviewer/main.cpp), as an activity of r4debugger.
+//  The content of r4objviewer (executables/r4objviewer/main.cpp), as an activity of r4_debugger.
 //
 #include "R4DebugObjectViewer.h"
 #include "../../r4bridge/R4Bridge.h"

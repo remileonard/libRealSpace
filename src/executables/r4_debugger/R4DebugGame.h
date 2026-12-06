@@ -2,7 +2,7 @@
 //  R4DebugGame.h
 //  libRealSpace
 //
-//  The engine of r4debugger, as DebugGame for the legacy debugger: it starts on R4DebugHome, and the menu File asks it for an
+//  The engine of r4_debugger, as DebugGame for the legacy debugger: it starts on R4DebugHome, and the menu File asks it for an
 //  activity of a game. The activity is started at the start of the next frame, out of the drawing of the menu. A new game is
 //  loaded as its executable loads it (neosc_r4, neops_r4, neowog_r4): all the activities are closed, the mixer and the renderer
 //  are made again (they keep the music, the palette and the textures of a game), the archives, the fonts, the conversations,

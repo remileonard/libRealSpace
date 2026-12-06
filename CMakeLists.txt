@@ -94,7 +94,7 @@ add_subdirectory(src/wings_of_glory)
 add_subdirectory(src/executables/neosc_r4)
 add_subdirectory(src/executables/neops_r4)
 add_subdirectory(src/executables/neowog_r4)
-add_subdirectory(src/executables/r4debugger)
+add_subdirectory(src/executables/r4_debugger)
 add_subdirectory(src/enhanced)
 add_subdirectory(src/executables/strike_commander_enhanced)
 add_subdirectory(src/executables/ps_enhanced)
@@ -154,7 +154,7 @@ file(COPY "${CMAKE_SOURCE_DIR}/resources/AcPlus_IBM_VGA_9x16.ttf" DESTINATION "$
 file(COPY "${CMAKE_SOURCE_DIR}/resources/config.ini" DESTINATION "${CMAKE_BINARY_DIR}")
 # Installation des exécutables et des DLLs
 install(TARGETS ${SCE_TARGET_NAME} ${SC_TARGET_NAME} ${TO_TARGET_NAME} ${PS_TARGET_NAME} ${DEBUGGER_TARGET_NAME} ${CONFIG_TARGET_NAME} DESTINATION ".")
-set(R4_INSTALL_TARGETS ${PSE_TARGET_NAME} neosc_r4 neops_r4 r4debugger)
+set(R4_INSTALL_TARGETS ${PSE_TARGET_NAME} neosc_r4 neops_r4 r4_debugger)
 install(TARGETS ${R4_INSTALL_TARGETS} DESTINATION ".")
 if (WIN32)
     # OpenAL Soft (r4nkine_audio) et les autres DLL liées aux exécutables R4nkine

@@ -2,7 +2,7 @@
 //  R4DebugHome.h
 //  libRealSpace
 //
-//  The first activity of r4debugger, under the others: a screen that tells to choose an activity in the menu File, as
+//  The first activity of r4_debugger, under the others: a screen that tells to choose an activity in the menu File, as
 //  DebugEmptyActivity of the legacy debugger.
 //
 #pragma once

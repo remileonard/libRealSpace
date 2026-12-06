@@ -2,7 +2,7 @@
 //  R4DebugView.h
 //  libRealSpace
 //
-//  An activity of r4debugger that has its own debug interface: R4DebugScreen calls it each frame with the GUI of R4nkine.
+//  An activity of r4_debugger that has its own debug interface: R4DebugScreen calls it each frame with the GUI of R4nkine.
 //
 #pragma once
 

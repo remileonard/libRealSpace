@@ -2,7 +2,7 @@
 //  R4DebugWOGStrike.h
 //  libRealSpace
 //
-//  The debug flight of Wings of Glory in r4debugger: the flight of R4WOGStrike, with the debug windows of R4DebugFlight, the same for
+//  The debug flight of Wings of Glory in r4_debugger: the flight of R4WOGStrike, with the debug windows of R4DebugFlight, the same for
 //  every game.
 //
 #pragma once
