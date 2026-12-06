@@ -22,7 +22,11 @@
 #include "../../wings_of_glory/WOGConvPlayer.h"
 #include "../../wings_of_glory/WOGGameFlow.h"
 #include "../../wings_of_glory/WOGSound.h"
+#include "R4DebugGameFlow.h"
 #include "R4DebugHome.h"
+#include "R4DebugPSGameFlow.h"
+#include "R4DebugTOGameFlow.h"
+#include "R4DebugWOGGameFlow.h"
 #include "R4DebugObjectViewer.h"
 #include "R4DebugSoundPlayer.h"
 #include "R4DebugPSStrike.h"
@@ -189,7 +193,7 @@ void R4DebugGame::loadStrikeCommander() {
     RSMixer::getInstance().init();
     SCStrike::registerType<R4DebugStrike>();
     SCConvPlayer::registerType<SCConvPlayer>();
-    SCGameFlow::registerType<SCGameFlow>();
+    SCGameFlow::registerType<R4DebugGameFlow>();
 }
 
 // DebugGame::loadTO
@@ -210,7 +214,7 @@ void R4DebugGame::loadTacticalOperations() {
     RSMixer::getInstance().init();
     SCStrike::registerType<R4DebugStrike>();
     SCConvPlayer::registerType<TOConvPlayer>();
-    SCGameFlow::registerType<TOGameFlow>();
+    SCGameFlow::registerType<R4DebugTOGameFlow>();
 }
 
 // neops_r4
@@ -228,7 +232,7 @@ void R4DebugGame::loadPacificStrike() {
     RSMixer::getInstance().init();
     SCStrike::registerType<R4DebugPSStrike>();
     SCConvPlayer::registerType<PSConvPlayer>();
-    SCGameFlow::registerType<PSGameFlow>();
+    SCGameFlow::registerType<R4DebugPSGameFlow>();
 }
 
 // neowog_r4
@@ -251,7 +255,7 @@ void R4DebugGame::loadWingsOfGlory() {
     RSMixer::getInstance().init();
     SCStrike::registerType<R4DebugWOGStrike>();
     SCConvPlayer::registerType<WOGConvPlayer>();
-    SCGameFlow::registerType<WOGGameFlow>();
+    SCGameFlow::registerType<R4DebugWOGGameFlow>();
 }
 
 // the mixer is made again: R4Mixer::init reads the music and the effects of the game once

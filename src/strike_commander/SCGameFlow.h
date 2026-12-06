@@ -54,6 +54,8 @@
  * It has a getShape method which gets a shape from the PakArchive.
  */
 class SCGameFlow : public IActivity, public Creatable<SCGameFlow> {
+    // the debug windows of r4debugger, the same for every game
+    friend class R4DebugFlow;
 
 public:
     SCGameFlow();

@@ -2,7 +2,7 @@
 # les activités de chaque jeu (Strike Commander, Tactical Operations, Pacific Strike, Wings of Glory) : mission, déroulement, la
 # visionneuse d'objets (ex-r4objviewer) et le lecteur de sons (ex-r4soundplayer).
 # R4DebugStrike ne dépend pas de l'ancien débogueur (DebugStrike) : celui-ci pourra être retiré avec le rendu ancien.
-add_executable(r4debugger main.cpp R4DebugGame.cpp R4DebugHome.cpp R4DebugScreen.cpp R4DebugFlight.cpp R4DebugStrike.cpp R4DebugPSStrike.cpp R4DebugWOGStrike.cpp R4DebugSoundPlayer.cpp R4DebugObjectViewer.cpp WorldScene.cpp TerrainDiag.cpp)
+add_executable(r4debugger main.cpp R4DebugGame.cpp R4DebugHome.cpp R4DebugScreen.cpp R4DebugFlight.cpp R4DebugStrike.cpp R4DebugPSStrike.cpp R4DebugWOGStrike.cpp R4DebugFlow.cpp R4DebugGameFlow.cpp R4DebugTOGameFlow.cpp R4DebugPSGameFlow.cpp R4DebugWOGGameFlow.cpp R4DebugSoundPlayer.cpp R4DebugObjectViewer.cpp WorldScene.cpp TerrainDiag.cpp)
 target_include_directories(r4debugger PRIVATE ${SC_INCLUDES} ${CMAKE_SOURCE_DIR}/src ${SDL2_INCLUDE_DIRS} ${OPENGL_INCLUDE_DIR})
 target_link_libraries(r4debugger PRIVATE r4game r4bridge wings_of_glory strike_commander pacific_strike tactical_operation engine realspace commons ${SDL2_LIBRARIES} imgui::imgui ${OPENGL_LIBRARIES})
 if(APPLE AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")
