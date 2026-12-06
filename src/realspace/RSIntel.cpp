@@ -22,7 +22,10 @@ void RSIntel::parseINTL(uint8_t *data, size_t size) {
     lexer.InitFromRAM(data, size, handlers);
 }
 void RSIntel::parseINTL_VERS(uint8_t *data, size_t size) {
-    this->version = *(uint16_t*)data;
+    this->version = data[0];
+    if (size >= 2) {
+        this->version = data[0] | (data[1] << 8);
+    }
 }
 void RSIntel::parseINTL_NUMS(uint8_t *data, size_t size) {
     ByteStream stream;

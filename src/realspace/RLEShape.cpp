@@ -422,11 +422,11 @@ bool RLEShape::WriteColorWithBox(uint8_t *dst, int16_t dx, int16_t dy, uint8_t c
 }
 RLEShape *RLEShape::GetEmptyShape(void) {
 
-    static uint8_t data[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+    static uint8_t data[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
     RLEShape * shape;
     shape = new RLEShape();
-    shape->init(data, 9);
+    shape->init(data, 10);
 
     return shape;
 }
