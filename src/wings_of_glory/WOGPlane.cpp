@@ -3,6 +3,7 @@
 //  libRealSpace
 
 #include "WOGPlane.h"
+#include "WOGState.h"
 #include "WOGArea.h"
 #include "WOGIntel.h"
 #include "WOGMission.h"
@@ -162,6 +163,18 @@ float WOGPlane::stallSpeed() {
 
 bool WOGPlane::isPlayer() {
     return this->pilot != nullptr && this->pilot->actor_name == "PLAYER";
+}
+
+// options du panneau du vol (WOGState::flight_options, octets de la structure BCC40h) déjà reliées au modèle de vol :
+// BCC60h décrochage réaliste, BCC61h atterrissage facile, BCC66h enrayage, BCC67h puissance augmentée, BCC68h casse de
+// structure (analysis/wings/WOG_OPTIONS.md § 3)
+void WOGPlane::readFlightOptions() {
+    const uint8_t *options = WOGState::getInstance().flight_options;
+    this->option_realistic_stall = options[32] != 0;
+    this->option_easy_landing = options[33] != 0;
+    this->option_gun_jam = options[38] != 0;
+    this->option_power_bonus = options[39] != 0;
+    this->option_structural_damage = options[40] != 0;
 }
 
 float WOGPlane::fuelFraction() {
@@ -857,6 +870,9 @@ void WOGPlane::burnFuelAndOil(float dt) {
 
 void WOGPlane::Simulate() {
     this->loadFromWOGEntity();
+    if (this->isPlayer()) {
+        this->readFlightOptions();
+    }
     if (this->wog_loaded) {
         this->updateWOGDamageGains();
     }

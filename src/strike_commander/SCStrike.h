@@ -225,6 +225,8 @@ public:
     virtual SCMission *createMission(char const *missionName);
     virtual SCCockpit *createCockpit();
     virtual SCVirtualCockpit *createVirtualCockpit(SCCockpit *cockpit);
+    // virtuelle : WOGStrike crée le panneau d'options de Wings of Glory
+    virtual SCFlightOptions *createFlightOptions();
 };
 
 #endif /* defined(__libRealSpace__SCStrike__) */

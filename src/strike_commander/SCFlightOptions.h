@@ -62,19 +62,20 @@ public:
     DetailPreview detail_preview;
 
     SCFlightOptions();
-    ~SCFlightOptions();
-    void init();
+    // virtuelles : WOGFlightOptions (Wings of Glory) a son propre panneau
+    virtual ~SCFlightOptions();
+    virtual void init();
     // Ouvre le panneau sur l'écran principal.
-    void open();
+    virtual void open();
     // Ouvre le panneau directement sur l'écran EXIT GAME (touche Échap, fin d'une éjection ou d'un crash) ; CONTINUE le ferme.
-    void openExitGame(ExitMode mode);
+    virtual void openExitGame(ExitMode mode);
     // Souris sur les boutons de l'écran affiché (SCPanel::checkButtons).
-    void checkButtons();
+    virtual void checkButtons();
     // Bandeau, fond et boutons de l'écran affiché.
-    void draw(FrameBuffer *frameBuffer);
+    virtual void draw(FrameBuffer *frameBuffer);
     // Changement d'écran ou fermeture demandés par un clic, appliqués après checkButtons (un bouton ne
     // change pas l'écran pendant sa propre action).
-    void applyPending();
+    virtual void applyPending();
 
 private:
     bool opened_on_exit_game{ false };

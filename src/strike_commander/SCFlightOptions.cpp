@@ -22,7 +22,18 @@ void SCFlightOptions::loadScreen(Screen screen, const char *file) {
         printf("OPTIONS: %s absent\n", path.c_str());
         return;
     }
-    target.pack.InitFromRAM(file, entry->data, entry->size);
+    // l'archive s'arrête à la taille annoncée par son premier mot, qui peut être plus courte que le fichier (RESTART.SHP de
+    // Wings of Glory : 28 512 octets sur 29 300) ; PakArchive refuse une taille qui ne concorde pas
+    ByteStream header(entry->data, entry->size);
+    size_t advertised = header.ReadUInt32LE();
+    if (advertised > entry->size) {
+        advertised = entry->size;
+    }
+    target.pack.InitFromRAM(file, entry->data, advertised);
+    if (target.pack.GetNumEntries() <= IMAGE_BACKGROUND) {
+        printf("OPTIONS: %s sans images (%zu entrees)\n", path.c_str(), target.pack.GetNumEntries());
+        return;
+    }
     PakEntry *title = target.pack.GetEntry(IMAGE_TITLE);
     target.title.init(title->data, title->size);
     Point2D title_position;

@@ -1069,6 +1069,9 @@ RSEntity * SCStrike::loadWeapon(std::string name) {
     return nullptr;
 }
 
+SCFlightOptions *SCStrike::createFlightOptions() {
+    return new SCFlightOptions();
+}
 SCCockpit *SCStrike::createCockpit() {
     return new SCCockpit();
 }
@@ -1883,7 +1886,7 @@ void SCStrike::stopAllSounds(const char *reason) {
 
 void SCStrike::openFlightOptions() {
     if (this->flight_options == nullptr) {
-        this->flight_options = new SCFlightOptions();
+        this->flight_options = this->createFlightOptions();
         this->flight_options->init();
     }
     this->flight_options->area = this->area;

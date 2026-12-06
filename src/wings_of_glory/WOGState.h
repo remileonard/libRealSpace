@@ -32,8 +32,14 @@ public:
     std::string rank;
     Slot slots[SLOT_COUNT];
     bool flight_from_gameflow{ false };
+    // options du vol : les octets de la structure BCC40h d'EGLORY.EXE, au même décalage (analysis/wings/WOG_OPTIONS.md)
+    static const int FLIGHT_OPTION_COUNT = 48;
+    uint8_t flight_options[FLIGHT_OPTION_COUNT]{};
+    void resetFlightOptions();
 
 private:
-    WOGState() = default;
+    WOGState() {
+        this->resetFlightOptions();
+    }
     std::unordered_map<uint16_t, int16_t> variables;
 };

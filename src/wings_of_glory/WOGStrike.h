@@ -14,6 +14,7 @@ public:
 
     SCCockpit *createCockpit() override;
     SCVirtualCockpit *createVirtualCockpit(SCCockpit *cockpit) override;
+    SCFlightOptions *createFlightOptions() override;
 
 protected:
     SCMission *createMission(char const *missionName) override;

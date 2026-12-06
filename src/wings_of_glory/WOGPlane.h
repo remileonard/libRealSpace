@@ -53,6 +53,7 @@ protected:
 
     void loadFromWOGEntity();
     bool isPlayer();
+    void readFlightOptions();
     float throttleFraction();
     float componentHealth(const char *const *names, size_t count, bool &found);
     bool componentDamaged(const char *name);
