@@ -4,6 +4,7 @@
 //
 #include "WOGCockpit.h"
 #include "WOGPlane.h"
+#include "../engine/gametimer.h"
 
 void WOGCockpit::init() {
     RSPalette palette;
@@ -290,4 +291,58 @@ void WOGCockpit::RenderInstrument3D(WOGCockpitInstrument *instrument, FrameBuffe
     if (instrument->has_overlay) {
         this->drawImage(fb, instrument->XSHP.GetShape(0), center_x, center_y);
     }
+}
+
+// la police large du PLAQUES.IFF (FORM FONT / WIDE), sinon la première
+RSFont *WOGCockpit::plaqueFont() {
+    std::vector<PLaqueFont> &fonts = this->wog_cockpit->PLAQ.fonts;
+    for (PLaqueFont &plaque : fonts) {
+        if (plaque.size == wide) {
+            return plaque.font;
+        }
+    }
+    if (fonts.empty()) {
+        return nullptr;
+    }
+    return fonts[0].font;
+}
+
+bool WOGCockpit::RenderCommMessages(Point2D pmfd_text, FrameBuffer *fb) {
+    if (this->wog_cockpit == nullptr || this->current_mission == nullptr || this->current_mission->radio_messages.empty()) {
+        return false;
+    }
+    if (fb == nullptr) {
+        fb = VGA.getFrameBuffer();
+    }
+    if (this->radio_mission_timer == 0.0f) {
+        if (this->current_mission->radio_messages[0]->sound != nullptr) {
+            Mixer.playSoundVoc(this->current_mission->radio_messages[0]->sound->data, this->current_mission->radio_messages[0]->sound->size);
+        }
+        this->radio_mission_timer = 400.0f * TUNED_FRAME_SECONDS;
+    }
+    RLEShape *background_message = this->wog_cockpit->PLAQ.shapes.GetShape(2);
+    Point2D b_message_pos;
+    b_message_pos.x = pmfd_text.x;
+    b_message_pos.y = pmfd_text.y - background_message->GetHeight() - 1;
+    background_message->SetPosition(&b_message_pos);
+    fb->drawShape(background_message);
+    RSFont *font = this->plaqueFont();
+    if (font != nullptr) {
+        Point2D radio_text;
+        radio_text.x = 4;
+        radio_text.y = b_message_pos.y + 3;
+        std::string radio_message = this->current_mission->radio_messages[0]->message;
+        std::transform(radio_message.begin(), radio_message.end(), radio_message.begin(), ::toupper);
+        fb->printText(font, &radio_text, (char *)radio_message.c_str(), 0, 0, (uint32_t)radio_message.size(), 1, 2);
+    } else {
+        printf("WOGCockpit: PLAQUES.IFF sans police, message \"%s\" non affiche\n", this->current_mission->radio_messages[0]->message.c_str());
+    }
+    if (this->radio_mission_timer > 0.0f) {
+        this->radio_mission_timer -= GameTimer::getInstance().getDeltaTime();
+    }
+    if (this->radio_mission_timer <= 0.0f) {
+        this->current_mission->radio_messages.erase(this->current_mission->radio_messages.begin());
+        this->radio_mission_timer = 0.0f;
+    }
+    return true;
 }

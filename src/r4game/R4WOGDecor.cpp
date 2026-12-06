@@ -36,14 +36,18 @@ float R4WOGDecor::number(const char *key, float fallback) {
 
 void R4WOGDecor::readSettings() {
     this->settings.treeScale = std::max(0.05f, number("tree_scale", this->settings.treeScale));
-    this->settings.treesPerKm2 = std::max(0.0f, number("trees_per_km2", this->settings.treesPerKm2));
+    this->settings.grovesPerKm2 = std::max(0.0f, number("groves_per_km2", this->settings.grovesPerKm2));
+    this->settings.groveTreesMin = std::max(1.0f, number("grove_trees_min", this->settings.groveTreesMin));
+    this->settings.groveTreesMax = std::max(this->settings.groveTreesMin, number("grove_trees_max", this->settings.groveTreesMax));
+    this->settings.groveRadiusMin = std::max(1.0f, number("grove_radius_min", this->settings.groveRadiusMin));
+    this->settings.groveRadiusMax = std::max(this->settings.groveRadiusMin, number("grove_radius_max", this->settings.groveRadiusMax));
     this->settings.firstTreeShare = std::clamp(number("first_tree_share", this->settings.firstTreeShare), 0.0f, 1.0f);
     this->settings.trunkHeight = std::clamp(number("trunk_height", this->settings.trunkHeight), 0.0f, 1.0f);
     this->settings.trunkWidth = std::clamp(number("trunk_width", this->settings.trunkWidth), 0.0f, 1.0f);
     this->settings.houseDensity = std::max(0.0f, number("house_density", this->settings.houseDensity));
     this->settings.trenchHeight = std::max(0.0f, number("trench_height", this->settings.trenchHeight));
     this->settings.trenchSlope = std::max(0.1f, number("trench_slope", this->settings.trenchSlope));
-    std::printf("[R4WOGDecor] arbres x %.2f, %.0f par km2, %.0f %% verts, tronc %.2f x %.2f ; maisons x %.2f ; tranchees %.1f m, pente %.1f m\n", this->settings.treeScale, this->settings.treesPerKm2, this->settings.firstTreeShare * 100.0f, this->settings.trunkHeight, this->settings.trunkWidth, this->settings.houseDensity, this->settings.trenchHeight, this->settings.trenchSlope);
+    std::printf("[R4WOGDecor] arbres x %.2f, %.1f bosquets par km2 de %.0f a %.0f arbres sur %.0f a %.0f m, %.0f %% verts, tronc %.2f x %.2f ; maisons x %.2f ; tranchees %.1f m, pente %.1f m\n", this->settings.treeScale, this->settings.grovesPerKm2, this->settings.groveTreesMin, this->settings.groveTreesMax, this->settings.groveRadiusMin, this->settings.groveRadiusMax, this->settings.firstTreeShare * 100.0f, this->settings.trunkHeight, this->settings.trunkWidth, this->settings.houseDensity, this->settings.trenchHeight, this->settings.trenchSlope);
 }
 
 void R4WOGDecor::release() {
@@ -98,7 +102,11 @@ r4::scene::NodePtr R4WOGDecor::makeForests(R4Renderer &renderer, RSArea *area, c
     r4bridge::WOGForestSettings fs;
     fs.density = renderer.settings().forestDensity;
     fs.typeCount = typeCount;
-    fs.perKm2 = settings.treesPerKm2;
+    fs.grovesPerKm2 = settings.grovesPerKm2;
+    fs.groveTreesMin = (int)settings.groveTreesMin;
+    fs.groveTreesMax = (int)settings.groveTreesMax;
+    fs.groveRadiusMin = settings.groveRadiusMin;
+    fs.groveRadiusMax = settings.groveRadiusMax;
     fs.firstTypeShare = settings.firstTreeShare;
     for (const r4::Vec3 &k : keepOut) {
         fs.keepOut.push_back(r4::Vec3(k.x, k.y, std::max(k.z * 2, 150.0f)));
@@ -161,7 +169,7 @@ r4::scene::NodePtr R4WOGDecor::makeForests(R4Renderer &renderer, RSArea *area, c
         }
         block->addChild(lod);
     }
-    std::printf("[R4WOGDecor] %zu arbres essayes, %zu ecartes par le bruit, %zu par les exclusions (%zu exclusions, %zu pistes), %zu plantes\n", stats.tried, stats.noise, stats.keptOut, fs.keepOut.size(), area->objectOverlay.size(), stats.planted);
+    std::printf("[R4WOGDecor] %zu bosquets, %zu arbres essayes, %zu hors des cases vertes, %zu par les exclusions (%zu exclusions, %zu pistes), %zu plantes\n", stats.groves, stats.tried, stats.offGreen, stats.keptOut, fs.keepOut.size(), area->objectOverlay.size(), stats.planted);
     std::printf("[R4WOGDecor] %zu arbres de TREES.IFF, %zu blocs\n", trees, chunks.size());
     return forests;
 }

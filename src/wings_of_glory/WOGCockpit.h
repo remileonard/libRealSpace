@@ -32,6 +32,7 @@ protected:
     void drawNeedle(FrameBuffer *fb, int center_x, int center_y, int length_x, int length_y, float angle_deg);
     void drawInstrument(WOGCockpitInstrument *instrument, FrameBuffer *fb);
     void drawGunFlame(FrameBuffer *fb);
+    RSFont *plaqueFont();
 
 public:
     WOGCockpit() = default;
@@ -40,4 +41,6 @@ public:
     WOGCockpitDef *definition();
     // dessin de l'instrument dans son image propre (méthode 24, cockpit 3D) ; fb a la taille du rectangle INFO
     void RenderInstrument3D(WOGCockpitInstrument *instrument, FrameBuffer *fb);
+    // comme SCCockpit::RenderCommMessages, avec la police large de PLAQUES.IFF : Wings of Glory n'en a qu'une (WIDE)
+    bool RenderCommMessages(Point2D pmfd_text, FrameBuffer *fb) override;
 };

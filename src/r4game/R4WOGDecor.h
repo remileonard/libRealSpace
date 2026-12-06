@@ -21,11 +21,16 @@ public:
     void release() override;
 
 protected:
-    // [WOGR4] : taille des arbres (x la valeur de TREES.IFF), arbres par km² au cœur d'un bois, part du premier type (vert),
+    // [WOGR4] : taille des arbres (x la valeur de TREES.IFF), bosquets par km² (x forest_density), arbres et rayon d'un bosquet,
+    // part du premier type (vert),
     // tronc (part de la hauteur), densité des maisons, hauteur et pente des talus des tranchées (mètres)
     struct Settings {
         float treeScale = 0.7f;
-        float treesPerKm2 = 250.0f;
+        float grovesPerKm2 = 6.0f;
+        float groveTreesMin = 8.0f;
+        float groveTreesMax = 25.0f;
+        float groveRadiusMin = 30.0f;
+        float groveRadiusMax = 80.0f;
         float firstTreeShare = 0.9f;
         float trunkHeight = 0.3f;
         float trunkWidth = 0.12f;

@@ -18,8 +18,14 @@ namespace r4bridge {
 
 struct WOGForestSettings {
     float density = 1.0f;
-    // arbres par km² au cœur d'un bois (le bruit fait les bois et les clairières)
-    float perKm2 = 250.0f;
+    // bosquets par km² (x density) ; le bruit en met de 0,2 à 2 fois plus selon qu'on est hors des bois ou dedans
+    float grovesPerKm2 = 6.0f;
+    // arbres d'un bosquet et son rayon (mètres), tirés entre ces bornes ; écart minimal entre deux arbres (mètres)
+    int groveTreesMin = 8;
+    int groveTreesMax = 25;
+    float groveRadiusMin = 30.0f;
+    float groveRadiusMax = 80.0f;
+    float treeSpacing = 4.0f;
     // classe de sol et texture des cases vertes
     int greenClass = 2;
     int greenImage = 100;
@@ -68,8 +74,9 @@ std::shared_ptr<r4::assets::Model> trenchModel(RSImage *image, const VGAPalette 
 std::vector<ForestChunk> wogForestChunks(RSArea *area, const WOGForestSettings &settings);
 // bilan du placement des arbres (traces)
 struct WOGForestStats {
+    size_t groves = 0;
     size_t tried = 0;
-    size_t noise = 0;
+    size_t offGreen = 0;
     size_t keptOut = 0;
     size_t planted = 0;
 };

@@ -1041,6 +1041,10 @@ void SCMissionActorsSwpn::updateFire() {
     if (this->target == nullptr) {
         return;
     }
+    if (this->target->plane == nullptr) {
+        this->target = nullptr;
+        return;
+    }
     Vector3D to_target = this->target->plane->position - this->object->position;
     this->aiming_vector = to_target;
     float distance = to_target.Length();

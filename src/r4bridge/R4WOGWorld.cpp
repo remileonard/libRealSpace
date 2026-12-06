@@ -138,13 +138,15 @@ std::vector<ForestChunk> wogForestChunks(RSArea *area, const WOGForestSettings &
                 tallest / 2,
                 -half + (cz + 0.5f) * side
             };
-            chunk.radius = std::sqrt(side * side / 2 + tallest * tallest / 4);
+            chunk.radius = std::sqrt(side * side / 2 + tallest * tallest / 4) + st.groveRadiusMax;
             chunks.push_back(chunk);
         }
     }
     return chunks;
 }
 
+// des bosquets sur les cases vertes : leur nombre suit grovesPerKm2 x density et le bruit, leurs arbres sont tirés autour d'un
+// centre, plus serrés au milieu, sans sortir des cases vertes
 void plantWOGForest(RSArea *area, const WOGForestSettings &st, ForestChunk &chunk, WOGForestStats &stats) {
     for (auto &trees : chunk.trees) {
         trees.clear();
@@ -153,6 +155,8 @@ void plantWOGForest(RSArea *area, const WOGForestSettings &st, ForestChunk &chun
         return;
     }
     const int cells = wogCellsPerChunk(st);
+    const float half = BLOCK_WIDTH * BLOCK_PER_MAP_SIDE_DIV_2;
+    std::vector<r4::Vec2> grove;
     for (int row = chunk.cz * cells; row < (chunk.cz + 1) * cells; row++) {
         for (int column = chunk.cx * cells; column < (chunk.cx + 1) * cells; column++) {
             const MapVertex *cell = wogCell(area, row, column);
@@ -160,43 +164,63 @@ void plantWOGForest(RSArea *area, const WOGForestSettings &st, ForestChunk &chun
                 continue;
             }
             WOGRandom rnd{(uint32_t)(row * kWOGMapSide + column) * 2654435761u + st.seed * 97u + 1};
-            float areaKm2 = kWOGCell * kWOGCell / 1e6f;
-            float expected = st.perKm2 * st.density * areaKm2;
-            int count = (int)expected + (rnd.next() < expected - (int)expected ? 1 : 0);
-            for (int i = 0; i < count; i++) {
-                float x = cell->v.x + rnd.next() * kWOGCell;
-                float z = cell->v.z + rnd.next() * kWOGCell;
-                float keep = rnd.next();
-                float kind = rnd.next();
-                float turn = rnd.next();
-                float size = rnd.next();
-                float wood = wogNoise(x, z, 2500.0f, st.seed) * 0.7f + wogNoise(x, z, 600.0f, st.seed + 7) * 0.3f;
-                float share = std::clamp((wood - 0.6f) * 5.0f, 0.0f, 1.0f) + 0.004f;
-                stats.tried++;
-                if (keep > share) {
-                    stats.noise++;
-                    continue;
+            float cx = cell->v.x + kWOGCell / 2;
+            float cz = cell->v.z + kWOGCell / 2;
+            float wood = wogNoise(cx, cz, 2500.0f, st.seed) * 0.7f + wogNoise(cx, cz, 600.0f, st.seed + 7) * 0.3f;
+            float woods = std::clamp((wood - 0.45f) * 3.0f, 0.0f, 1.0f);
+            float expected = st.grovesPerKm2 * st.density * (kWOGCell * kWOGCell / 1e6f) * (0.2f + 1.8f * woods);
+            int groves = (int)expected + (rnd.next() < expected - (int)expected ? 1 : 0);
+            for (int g = 0; g < groves; g++) {
+                stats.groves++;
+                float gx = cell->v.x + rnd.next() * kWOGCell;
+                float gz = cell->v.z + rnd.next() * kWOGCell;
+                float radius = st.groveRadiusMin + rnd.next() * (st.groveRadiusMax - st.groveRadiusMin);
+                int span = std::max(0, st.groveTreesMax - st.groveTreesMin);
+                int count = st.groveTreesMin + std::min(span, (int)(rnd.next() * (span + 1)));
+                grove.clear();
+                for (int attempt = 0; attempt < count * 4 && (int)grove.size() < count; attempt++) {
+                    float angle = rnd.next() * 6.2831853f;
+                    float distance = radius * rnd.next();
+                    float x = gx + std::cos(angle) * distance;
+                    float z = gz + std::sin(angle) * distance;
+                    float kind = rnd.next();
+                    float turn = rnd.next();
+                    float size = rnd.next();
+                    stats.tried++;
+                    bool apart = true;
+                    for (const r4::Vec2 &other : grove) {
+                        if ((other.x - x) * (other.x - x) + (other.y - z) * (other.y - z) < st.treeSpacing * st.treeSpacing) {
+                            apart = false;
+                            break;
+                        }
+                    }
+                    if (!apart) {
+                        continue;
+                    }
+                    int treeRow = (int)std::floor((z + half) / kWOGCell);
+                    int treeColumn = (int)std::floor((x + half) / kWOGCell);
+                    if (!wogGreen(wogCell(area, treeRow, treeColumn), st)) {
+                        stats.offGreen++;
+                        continue;
+                    }
+                    if (!wogFree(area, st, x, z)) {
+                        stats.keptOut++;
+                        continue;
+                    }
+                    int type = 0;
+                    if (st.typeCount > 1 && kind >= st.firstTypeShare) {
+                        float rest = (kind - st.firstTypeShare) / (1.0f - st.firstTypeShare);
+                        type = 1 + std::min(st.typeCount - 2, (int)(rest * (st.typeCount - 1)));
+                    }
+                    r4::scene::Placement placement;
+                    placement.position = r4::Vec3(x, cell->v.y, z);
+                    placement.heading = turn * 6.2831853f;
+                    placement.scale = 0.8f + size * 0.4f;
+                    placement.scaleUp = placement.scale;
+                    chunk.trees[type].push_back(placement);
+                    grove.push_back(r4::Vec2(x, z));
+                    stats.planted++;
                 }
-                if (!wogFree(area, st, x, z)) {
-                    stats.keptOut++;
-                    continue;
-                }
-                stats.planted++;
-                int type = 0;
-                if (st.typeCount > 1 && kind >= st.firstTypeShare) {
-                    float rest = (kind - st.firstTypeShare) / (1.0f - st.firstTypeShare);
-                    type = 1 + std::min(st.typeCount - 2, (int)(rest * (st.typeCount - 1)));
-                }
-                r4::scene::Placement placement;
-                placement.position = {
-                    x,
-                    cell->v.y,
-                    z
-                };
-                placement.heading = turn * 6.2831853f;
-                placement.scale = 0.8f + size * 0.4f;
-                placement.scaleUp = placement.scale;
-                chunk.trees[type].push_back(placement);
             }
         }
     }
