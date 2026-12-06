@@ -216,9 +216,9 @@ void RLEShape::init(uint8_t *idata, size_t isize) {
     uint8_t *tmpdata = idata;
     if (idata[0] == 'L' && idata[1] == 'Z') {
         LZBuffer lzbuffer;
-        lzbuffer.init(idata+2, isize-2);
+        lzbuffer.init(idata+6, isize-6);
         size_t csize = 0;
-        tmpdata = lzbuffer.DecodeLZW(idata+2, isize-2, csize);
+        tmpdata = lzbuffer.DecodeLZW(idata+6, isize-6, csize);
         this->size = csize;
     }
     stream.Set(tmpdata, this->size);
