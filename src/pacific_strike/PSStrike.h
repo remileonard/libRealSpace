@@ -17,4 +17,5 @@ public:
     void selectFirstWeapon();
     void placePlayerOnGround();
     SCMission *createMission(char const *missionName) override;
+    SCFlightOptions *createFlightOptions() override;
 };
