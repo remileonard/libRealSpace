@@ -10,6 +10,7 @@
 
 #include "R4Mission.h"
 #include "R4Strike.h"
+#include "R4WOGDecor.h"
 
 #include "wings_of_glory/WOGStrike.h"
 
@@ -20,8 +21,11 @@ public:
 
 class R4WOGStrike : public WOGStrike, public R4Strike {
 public:
+    ~R4WOGStrike() override;
     void runFrame() override;
 
 protected:
+    // les arbres, les maisons et les tranchées des cartes de Wings of Glory, installés sur le renderer
+    R4WOGDecor decor;
     SCMission *createMission(char const *missionName) override;
 };

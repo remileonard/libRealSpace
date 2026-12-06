@@ -145,7 +145,7 @@ std::vector<ForestChunk> wogForestChunks(RSArea *area, const WOGForestSettings &
     return chunks;
 }
 
-void plantWOGForest(RSArea *area, const WOGForestSettings &st, ForestChunk &chunk) {
+void plantWOGForest(RSArea *area, const WOGForestSettings &st, ForestChunk &chunk, WOGForestStats &stats) {
     for (auto &trees : chunk.trees) {
         trees.clear();
     }
@@ -172,10 +172,21 @@ void plantWOGForest(RSArea *area, const WOGForestSettings &st, ForestChunk &chun
                 float size = rnd.next();
                 float wood = wogNoise(x, z, 2500.0f, st.seed) * 0.7f + wogNoise(x, z, 600.0f, st.seed + 7) * 0.3f;
                 float share = std::clamp((wood - 0.6f) * 5.0f, 0.0f, 1.0f) + 0.004f;
-                if (keep > share || !wogFree(area, st, x, z)) {
+                stats.tried++;
+                if (keep > share) {
+                    stats.noise++;
                     continue;
                 }
-                int type = std::min(st.typeCount - 1, (int)(kind * st.typeCount));
+                if (!wogFree(area, st, x, z)) {
+                    stats.keptOut++;
+                    continue;
+                }
+                stats.planted++;
+                int type = 0;
+                if (st.typeCount > 1 && kind >= st.firstTypeShare) {
+                    float rest = (kind - st.firstTypeShare) / (1.0f - st.firstTypeShare);
+                    type = 1 + std::min(st.typeCount - 2, (int)(rest * (st.typeCount - 1)));
+                }
                 r4::scene::Placement placement;
                 placement.position = {
                     x,
@@ -303,38 +314,171 @@ std::vector<WOGTrenchCell> wogTrenchCells(RSArea *area) {
 
 namespace {
 
-void wogAddQuad(r4::assets::Mesh &mesh, r4::Vec3 a, r4::Vec3 b, r4::Vec3 c, r4::Vec3 d, r4::Vec3 normal, uint32_t color) {
-    uint32_t base = (uint32_t)mesh.vertices.size();
-    r4::Vec3 corners[4];
+struct WOGPoint {
+    float x;
+    float y;
+};
+
+bool wogPixel(const std::vector<uint8_t> &mask, int w, int h, int x, int y) {
+    return x >= 0 && y >= 0 && x < w && y < h && mask[(size_t)y * w + x] != 0;
+}
+
+// amincissement de Zhang-Suen : le tracé réduit à une ligne d'un pixel
+void wogThin(std::vector<uint8_t> &mask, int w, int h) {
+    std::vector<int> remove;
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (int step = 0; step < 2; step++) {
+            remove.clear();
+            for (int y = 1; y < h - 1; y++) {
+                for (int x = 1; x < w - 1; x++) {
+                    if (!mask[(size_t)y * w + x]) {
+                        continue;
+                    }
+                    int p[8];
+                    p[0] = wogPixel(mask, w, h, x, y - 1);
+                    p[1] = wogPixel(mask, w, h, x + 1, y - 1);
+                    p[2] = wogPixel(mask, w, h, x + 1, y);
+                    p[3] = wogPixel(mask, w, h, x + 1, y + 1);
+                    p[4] = wogPixel(mask, w, h, x, y + 1);
+                    p[5] = wogPixel(mask, w, h, x - 1, y + 1);
+                    p[6] = wogPixel(mask, w, h, x - 1, y);
+                    p[7] = wogPixel(mask, w, h, x - 1, y - 1);
+                    int count = 0;
+                    int transitions = 0;
+                    for (int k = 0; k < 8; k++) {
+                        count += p[k];
+                        if (!p[k] && p[(k + 1) % 8]) {
+                            transitions++;
+                        }
+                    }
+                    if (count < 2 || count > 6 || transitions != 1) {
+                        continue;
+                    }
+                    if (step == 0 && (p[0] * p[2] * p[4] != 0 || p[2] * p[4] * p[6] != 0)) {
+                        continue;
+                    }
+                    if (step == 1 && (p[0] * p[2] * p[6] != 0 || p[0] * p[4] * p[6] != 0)) {
+                        continue;
+                    }
+                    remove.push_back(y * w + x);
+                }
+            }
+            for (int i : remove) {
+                mask[i] = 0;
+            }
+            if (!remove.empty()) {
+                changed = true;
+            }
+        }
+    }
+}
+
+int wogNeighbours(const std::vector<uint8_t> &skeleton, int w, int h, int i, int *out) {
+    int x = i % w;
+    int y = i / w;
+    int count = 0;
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            if ((dx != 0 || dy != 0) && wogPixel(skeleton, w, h, x + dx, y + dy)) {
+                out[count] = (y + dy) * w + x + dx;
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+// une polyligne depuis start vers next, jusqu'à une extrémité ou un embranchement (un nœud : 1, ou 3 voisins et plus)
+std::vector<int> wogWalk(const std::vector<uint8_t> &skeleton, std::vector<uint8_t> &visited, int w, int h, int start, int next) {
+    std::vector<int> path;
+    path.push_back(start);
+    int previous = start;
+    int current = next;
+    int around[8];
+    while (true) {
+        path.push_back(current);
+        int count = wogNeighbours(skeleton, w, h, current, around);
+        if (count != 2 || visited[current]) {
+            break;
+        }
+        visited[current] = 1;
+        int following = around[0] == previous ? around[1] : around[0];
+        previous = current;
+        current = following;
+        if (current == start) {
+            path.push_back(current);
+            break;
+        }
+    }
+    return path;
+}
+
+// moyenne glissante (extrémités fixes), puis un point sur deux
+std::vector<WOGPoint> wogSmooth(const std::vector<WOGPoint> &points) {
+    std::vector<WOGPoint> current = points;
+    for (int pass = 0; pass < 3; pass++) {
+        std::vector<WOGPoint> next = current;
+        for (size_t i = 1; i + 1 < current.size(); i++) {
+            next[i].x = (current[i - 1].x + 2 * current[i].x + current[i + 1].x) / 4;
+            next[i].y = (current[i - 1].y + 2 * current[i].y + current[i + 1].y) / 4;
+        }
+        current = next;
+    }
+    std::vector<WOGPoint> sparse;
+    for (size_t i = 0; i < current.size(); i += 2) {
+        sparse.push_back(current[i]);
+    }
+    if (current.size() > 1 && (current.size() - 1) % 2 != 0) {
+        sparse.push_back(current.back());
+    }
+    return sparse;
+}
+
+// demi-largeur du tracé en un point, le long de la normale (pixels)
+float wogHalfWidth(const std::vector<uint8_t> &trench, int w, int h, WOGPoint p, float nx, float ny) {
+    float total = 0;
+    for (int side = -1; side <= 1; side += 2) {
+        float d = 0.5f;
+        while (d < 5.0f && wogPixel(trench, w, h, (int)std::floor(p.x + side * nx * d + 0.5f), (int)std::floor(p.y + side * ny * d + 0.5f))) {
+            d += 0.5f;
+        }
+        total += d;
+    }
+    return total / 2;
+}
+
+void wogAddTriangle(r4::assets::Mesh &mesh, r4::Vec3 a, r4::Vec3 b, r4::Vec3 c, uint32_t color) {
+    r4::Vec3 normal = r4::cross(b - a, c - a);
+    if (normal.y < 0) {
+        normal = -normal;
+    }
+    normal = r4::normalize(normal);
+    r4::Vec3 corners[3];
     corners[0] = a;
     corners[1] = b;
     corners[2] = c;
-    corners[3] = d;
-    for (int k = 0; k < 4; k++) {
+    for (int k = 0; k < 3; k++) {
         r4::assets::Vertex v;
         v.position = corners[k];
         v.normal = normal;
         v.color = color;
         mesh.vertices.push_back(v);
+        mesh.indices.push_back((uint32_t)mesh.vertices.size() - 1);
     }
-    mesh.indices.push_back(base + 0);
-    mesh.indices.push_back(base + 1);
-    mesh.indices.push_back(base + 2);
-    mesh.indices.push_back(base + 0);
-    mesh.indices.push_back(base + 2);
-    mesh.indices.push_back(base + 3);
 }
 
-uint32_t wogColor(const Texel &t, float shade) {
-    uint32_t r = (uint32_t)std::min(255.0f, t.r * shade);
-    uint32_t g = (uint32_t)std::min(255.0f, t.g * shade);
-    uint32_t b = (uint32_t)std::min(255.0f, t.b * shade);
-    return r | (g << 8) | (b << 16) | 0xff000000u;
+uint32_t wogRGB(float r, float g, float b, float shade) {
+    uint32_t cr = (uint32_t)std::min(255.0f, r * shade);
+    uint32_t cg = (uint32_t)std::min(255.0f, g * shade);
+    uint32_t cb = (uint32_t)std::min(255.0f, b * shade);
+    return cr | (cg << 8) | (cb << 16) | 0xff000000u;
 }
 
 } // namespace
 
-std::shared_ptr<r4::assets::Model> trenchModel(RSImage *image, const VGAPalette &palette, float cellSize, float height, const std::string &name) {
+std::shared_ptr<r4::assets::Model> trenchModel(RSImage *image, const VGAPalette &palette, float cellSize, float height, float slope, const std::string &name) {
     using namespace r4::assets;
     auto model = std::make_shared<Model>();
     const int w = (int)image->width;
@@ -356,6 +500,7 @@ std::shared_ptr<r4::assets::Model> trenchModel(RSImage *image, const VGAPalette 
     std::vector<uint8_t> seen((size_t)w * h, 0);
     std::vector<int> stack;
     std::vector<int> piece;
+    int around[8];
     for (int start = 0; start < w * h; start++) {
         if (!dark[start] || seen[start]) {
             continue;
@@ -367,20 +512,11 @@ std::shared_ptr<r4::assets::Model> trenchModel(RSImage *image, const VGAPalette 
             int i = stack.back();
             stack.pop_back();
             piece.push_back(i);
-            int x = i % w;
-            int y = i / w;
-            for (int dy = -1; dy <= 1; dy++) {
-                for (int dx = -1; dx <= 1; dx++) {
-                    int nx = x + dx;
-                    int ny = y + dy;
-                    if (nx < 0 || ny < 0 || nx >= w || ny >= h) {
-                        continue;
-                    }
-                    int n = ny * w + nx;
-                    if (dark[n] && !seen[n]) {
-                        seen[n] = 1;
-                        stack.push_back(n);
-                    }
+            int count = wogNeighbours(dark, w, h, i, around);
+            for (int k = 0; k < count; k++) {
+                if (!seen[around[k]]) {
+                    seen[around[k]] = 1;
+                    stack.push_back(around[k]);
                 }
             }
         }
@@ -390,23 +526,47 @@ std::shared_ptr<r4::assets::Model> trenchModel(RSImage *image, const VGAPalette 
             }
         }
     }
-    // le parapet : les pixels hors du tracé qui le touchent (8 voisins)
-    std::vector<uint8_t> parapet((size_t)w * h, 0);
-    for (int y = 0; y < h; y++) {
-        for (int x = 0; x < w; x++) {
-            if (trench[y * w + x]) {
-                continue;
+    // couleur de la terre : moyenne des pixels hors du tracé
+    float earthR = 0;
+    float earthG = 0;
+    float earthB = 0;
+    size_t earth = 0;
+    for (int i = 0; i < w * h; i++) {
+        if (!trench[i]) {
+            const Texel &t = palette.colors[image->data[i]];
+            earthR += t.r;
+            earthG += t.g;
+            earthB += t.b;
+            earth++;
+        }
+    }
+    if (earth > 0) {
+        earthR /= earth;
+        earthG /= earth;
+        earthB /= earth;
+    }
+    const uint32_t crest = wogRGB(earthR, earthG, earthB, 1.05f);
+    const uint32_t inner = wogRGB(earthR, earthG, earthB, 0.55f);
+    // ligne médiane et polylignes
+    std::vector<uint8_t> skeleton = trench;
+    wogThin(skeleton, w, h);
+    std::vector<uint8_t> visited((size_t)w * h, 0);
+    std::vector<std::vector<int>> paths;
+    for (int i = 0; i < w * h; i++) {
+        if (!skeleton[i] || wogNeighbours(skeleton, w, h, i, around) == 2) {
+            continue;
+        }
+        int count = wogNeighbours(skeleton, w, h, i, around);
+        for (int k = 0; k < count; k++) {
+            if (!visited[around[k]]) {
+                paths.push_back(wogWalk(skeleton, visited, w, h, i, around[k]));
             }
-            for (int dy = -1; dy <= 1 && !parapet[y * w + x]; dy++) {
-                for (int dx = -1; dx <= 1; dx++) {
-                    int nx = x + dx;
-                    int ny = y + dy;
-                    if (nx >= 0 && ny >= 0 && nx < w && ny < h && trench[ny * w + nx]) {
-                        parapet[y * w + x] = 1;
-                        break;
-                    }
-                }
-            }
+        }
+    }
+    for (int i = 0; i < w * h; i++) {
+        if (skeleton[i] && !visited[i] && wogNeighbours(skeleton, w, h, i, around) == 2) {
+            visited[i] = 1;
+            paths.push_back(wogWalk(skeleton, visited, w, h, i, around[0]));
         }
     }
     Material m;
@@ -420,46 +580,89 @@ std::shared_ptr<r4::assets::Model> trenchModel(RSImage *image, const VGAPalette 
     Mesh mesh;
     mesh.name = name;
     mesh.material = 0;
-    // pixels 1 à l - 2 sur la case (WOGArea::textureUV)
+    // pixels 1 à l - 2 sur la case (WOGArea::textureUV) : le centre du pixel t est à (t - 0,5) x pas
     const float sx = cellSize / (float)(w - 3);
     const float sz = cellSize / (float)(h - 3);
-    for (int y = 1; y < h - 1; y++) {
-        for (int x = 1; x < w - 1; x++) {
-            if (!parapet[y * w + x]) {
-                continue;
+    const float innerFace = 0.6f;
+    for (const std::vector<int> &path : paths) {
+        if (path.size() < 3) {
+            continue;
+        }
+        std::vector<WOGPoint> raw;
+        for (int i : path) {
+            WOGPoint p;
+            p.x = (float)(i % w);
+            p.y = (float)(i / w);
+            raw.push_back(p);
+        }
+        std::vector<WOGPoint> points = wogSmooth(raw);
+        if (points.size() < 2) {
+            continue;
+        }
+        // une extrémité à moins de 3 pixels du bord de la case est prolongée jusqu'au bord
+        for (size_t e = 0; e < points.size(); e += points.size() - 1) {
+            WOGPoint &p = points[e];
+            if (p.x < 4.0f) {
+                p.x = 0.5f;
+            } else if (p.x > w - 5.0f) {
+                p.x = w - 1.5f;
             }
-            const Texel &t = palette.colors[image->data[y * w + x]];
-            uint32_t top = wogColor(t, 1.1f);
-            uint32_t side = wogColor(t, 0.7f);
-            float x0 = (x - 1) * sx;
-            float x1 = x0 + sx;
-            float z0 = (y - 1) * sz;
-            float z1 = z0 + sz;
-            wogAddQuad(mesh, r4::Vec3(x0, height, z0), r4::Vec3(x0, height, z1), r4::Vec3(x1, height, z1), r4::Vec3(x1, height, z0), r4::Vec3(0.0f, 1.0f, 0.0f), top);
-            if (!parapet[y * w + x - 1]) {
-                wogAddQuad(mesh, r4::Vec3(x0, 0.0f, z0), r4::Vec3(x0, 0.0f, z1), r4::Vec3(x0, height, z1), r4::Vec3(x0, height, z0), r4::Vec3(-1.0f, 0.0f, 0.0f), side);
+            if (p.y < 4.0f) {
+                p.y = 0.5f;
+            } else if (p.y > h - 5.0f) {
+                p.y = h - 1.5f;
             }
-            if (!parapet[y * w + x + 1]) {
-                wogAddQuad(mesh, r4::Vec3(x1, 0.0f, z1), r4::Vec3(x1, 0.0f, z0), r4::Vec3(x1, height, z0), r4::Vec3(x1, height, z1), r4::Vec3(1.0f, 0.0f, 0.0f), side);
+        }
+        size_t n = points.size();
+        std::vector<r4::Vec3> lipA(n);
+        std::vector<r4::Vec3> lipB(n);
+        std::vector<r4::Vec3> footInA(n);
+        std::vector<r4::Vec3> footInB(n);
+        std::vector<r4::Vec3> footOutA(n);
+        std::vector<r4::Vec3> footOutB(n);
+        for (size_t i = 0; i < n; i++) {
+            const WOGPoint &prev = points[i == 0 ? 0 : i - 1];
+            const WOGPoint &next = points[i + 1 < n ? i + 1 : n - 1];
+            float tx = next.x - prev.x;
+            float ty = next.y - prev.y;
+            float len = std::sqrt(tx * tx + ty * ty);
+            if (len < 1e-4f) {
+                len = 1;
             }
-            if (!parapet[(y - 1) * w + x]) {
-                wogAddQuad(mesh, r4::Vec3(x1, 0.0f, z0), r4::Vec3(x0, 0.0f, z0), r4::Vec3(x0, height, z0), r4::Vec3(x1, height, z0), r4::Vec3(0.0f, 0.0f, -1.0f), side);
-            }
-            if (!parapet[(y + 1) * w + x]) {
-                wogAddQuad(mesh, r4::Vec3(x0, 0.0f, z1), r4::Vec3(x1, 0.0f, z1), r4::Vec3(x1, height, z1), r4::Vec3(x0, height, z1), r4::Vec3(0.0f, 0.0f, 1.0f), side);
-            }
+            float nx = -ty / len;
+            float ny = tx / len;
+            float halfPixels = wogHalfWidth(trench, w, h, points[i], nx, ny);
+            float cx = (points[i].x - 0.5f) * sx;
+            float cz = (points[i].y - 0.5f) * sz;
+            float half = halfPixels * sx;
+            lipA[i] = r4::Vec3(cx + nx * half, height, cz + ny * half);
+            lipB[i] = r4::Vec3(cx - nx * half, height, cz - ny * half);
+            footInA[i] = r4::Vec3(cx + nx * (half - innerFace), 0.0f, cz + ny * (half - innerFace));
+            footInB[i] = r4::Vec3(cx - nx * (half - innerFace), 0.0f, cz - ny * (half - innerFace));
+            footOutA[i] = r4::Vec3(cx + nx * (half + slope), 0.0f, cz + ny * (half + slope));
+            footOutB[i] = r4::Vec3(cx - nx * (half + slope), 0.0f, cz - ny * (half + slope));
+        }
+        for (size_t i = 0; i + 1 < n; i++) {
+            wogAddTriangle(mesh, footInA[i], lipA[i], lipA[i + 1], inner);
+            wogAddTriangle(mesh, footInA[i], lipA[i + 1], footInA[i + 1], inner);
+            wogAddTriangle(mesh, lipA[i], footOutA[i], footOutA[i + 1], crest);
+            wogAddTriangle(mesh, lipA[i], footOutA[i + 1], lipA[i + 1], crest);
+            wogAddTriangle(mesh, footInB[i], lipB[i], lipB[i + 1], inner);
+            wogAddTriangle(mesh, footInB[i], lipB[i + 1], footInB[i + 1], inner);
+            wogAddTriangle(mesh, lipB[i], footOutB[i], footOutB[i + 1], crest);
+            wogAddTriangle(mesh, lipB[i], footOutB[i + 1], lipB[i + 1], crest);
         }
     }
     mesh.computeBounds();
     model->meshes.push_back(std::move(mesh));
     Node root;
     root.name = name;
-    root.meshes = {0};
+    root.meshes.push_back(0);
     model->nodes.push_back(root);
     return model;
 }
 
-std::shared_ptr<r4::assets::Model> imageTreeModel(RLEShape *shape, const VGAPalette &palette, float height, const std::string &name) {
+std::shared_ptr<r4::assets::Model> imageTreeModel(RLEShape *shape, const VGAPalette &palette, float height, float trunkHeightShare, float trunkWidthShare, const std::string &name) {
     using namespace r4::assets;
     auto model = std::make_shared<Model>();
     int width = shape->GetWidth();
@@ -467,29 +670,60 @@ std::shared_ptr<r4::assets::Model> imageTreeModel(RLEShape *shape, const VGAPale
     FrameBuffer frame(width, rows);
     frame.fillWithColor(kWOGClear);
     Point2D position;
-    position.x = shape->GetLeft();
-    position.y = shape->GetTop();
+    // RLEShape::Expand copie l'image décompactée avec position pour coin haut-gauche
+    position.x = 0;
+    position.y = 0;
     shape->SetPosition(&position);
     frame.drawShape(shape);
+    // l'image n'occupe qu'une partie du cadre de sa forme : recadrée sur ses pixels opaques, la base du feuillage au sol
+    int minX = width;
+    int minY = rows;
+    int maxX = -1;
+    int maxY = -1;
+    for (int y = 0; y < rows; y++) {
+        for (int x = 0; x < width; x++) {
+            if (frame.framebuffer[(size_t)y * width + x] != kWOGClear) {
+                minX = std::min(minX, x);
+                maxX = std::max(maxX, x);
+                minY = std::min(minY, y);
+                maxY = std::max(maxY, y);
+            }
+        }
+    }
+    if (maxX < minX || maxY < minY) {
+        minX = 0;
+        minY = 0;
+        maxX = 0;
+        maxY = 0;
+    }
+    const int cropW = maxX - minX + 1;
+    const int cropH = maxY - minY + 1;
     Image image;
     image.name = name;
-    image.width = width;
-    image.height = rows;
+    image.width = cropW;
+    image.height = cropH;
     image.channels = 4;
     image.clampS = true;
     image.clampT = true;
-    image.pixels.resize((size_t)width * rows * 4);
-    for (int y = 0; y < rows; y++) {
-        for (int x = 0; x < width; x++) {
-            uint8_t index = frame.framebuffer[(size_t)y * width + x];
+    image.pixels.resize((size_t)cropW * cropH * 4);
+    for (int y = 0; y < cropH; y++) {
+        for (int x = 0; x < cropW; x++) {
+            uint8_t index = frame.framebuffer[(size_t)(y + minY) * width + x + minX];
             const Texel &t = palette.colors[index];
-            uint8_t *p = &image.pixels[((size_t)(rows - 1 - y) * width + x) * 4];
+            uint8_t *p = &image.pixels[((size_t)(cropH - 1 - y) * cropW + x) * 4];
             p[0] = t.r;
             p[1] = t.g;
             p[2] = t.b;
             p[3] = index == kWOGClear ? 0 : 255;
         }
     }
+    size_t opaque = 0;
+    for (size_t i = 3; i < image.pixels.size(); i += 4) {
+        if (image.pixels[i] != 0) {
+            opaque++;
+        }
+    }
+    std::printf("imageTreeModel: %s, cadre %d x %d, image %d x %d, %zu pixels opaques, hauteur %.1f m\n", name.c_str(), width, rows, cropW, cropH, opaque, height);
     finishTexture(image);
     model->images.push_back(std::move(image));
     Material m;
@@ -509,7 +743,11 @@ std::shared_ptr<r4::assets::Model> imageTreeModel(RLEShape *shape, const VGAPale
     Mesh mesh;
     mesh.name = name;
     mesh.material = 0;
-    float half = height * (float)width / (float)std::max(1, rows) / 2.0f;
+    // un tronc (les images n'en ont pas), le feuillage remonté de 80 % du tronc pour le recouvrir
+    const float trunkHeight = height * trunkHeightShare;
+    const float trunkHalf = height * trunkWidthShare / 2.0f;
+    const float lift = trunkHeight * 0.8f;
+    float half = height * (float)cropW / (float)std::max(1, cropH) / 2.0f;
     // deux plans croisés : x de -half à half, puis z de -half à half
     for (int plane = 0; plane < 2; plane++) {
         float ax = plane == 0 ? 1.0f : 0.0f;
@@ -521,7 +759,7 @@ std::shared_ptr<r4::assets::Model> imageTreeModel(RLEShape *shape, const VGAPale
             Vertex v;
             v.position = {
                 ax * side * half,
-                up * height,
+                lift + up * height,
                 az * side * half
             };
             v.normal = {
@@ -544,9 +782,59 @@ std::shared_ptr<r4::assets::Model> imageTreeModel(RLEShape *shape, const VGAPale
     }
     mesh.computeBounds();
     model->meshes.push_back(std::move(mesh));
+    Material bark;
+    bark.name = name + " trunk";
+    bark.shading = Shading::UNLIT;
+    bark.vertexColors = true;
+    bark.doubleSided = true;
+    model->materials.push_back(bark);
+    Mesh trunk;
+    trunk.name = name + " trunk";
+    trunk.material = 1;
+    // une colonne à quatre faces, deux faces opposées plus sombres pour le volume
+    const uint32_t brown = 74u | (50u << 8) | (30u << 16) | 0xff000000u;
+    const uint32_t darkBrown = 50u | (34u << 8) | (20u << 16) | 0xff000000u;
+    for (int face = 0; face < 4; face++) {
+        float ax = 0.0f;
+        float az = 0.0f;
+        float ox = 0.0f;
+        float oz = 0.0f;
+        if (face == 0) {
+            ax = 1.0f;
+            oz = trunkHalf;
+        } else if (face == 1) {
+            ax = -1.0f;
+            oz = -trunkHalf;
+        } else if (face == 2) {
+            az = -1.0f;
+            ox = trunkHalf;
+        } else {
+            az = 1.0f;
+            ox = -trunkHalf;
+        }
+        uint32_t base = (uint32_t)trunk.vertices.size();
+        for (int corner = 0; corner < 4; corner++) {
+            float side = (corner == 0 || corner == 3) ? -1.0f : 1.0f;
+            float up = corner >= 2 ? 1.0f : 0.0f;
+            Vertex v;
+            v.position = r4::Vec3(ox + ax * side * trunkHalf, up * trunkHeight, oz + az * side * trunkHalf);
+            v.normal = r4::Vec3(oz / trunkHalf, 0.0f, ox / trunkHalf);
+            v.color = face < 2 ? brown : darkBrown;
+            trunk.vertices.push_back(v);
+        }
+        trunk.indices.push_back(base + 0);
+        trunk.indices.push_back(base + 1);
+        trunk.indices.push_back(base + 2);
+        trunk.indices.push_back(base + 0);
+        trunk.indices.push_back(base + 2);
+        trunk.indices.push_back(base + 3);
+    }
+    trunk.computeBounds();
+    model->meshes.push_back(std::move(trunk));
     Node root;
     root.name = name;
-    root.meshes = {0};
+    root.meshes.push_back(0);
+    root.meshes.push_back(1);
     model->nodes.push_back(root);
     return model;
 }

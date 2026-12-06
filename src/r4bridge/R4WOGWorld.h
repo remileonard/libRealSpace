@@ -24,6 +24,8 @@ struct WOGForestSettings {
     int greenClass = 2;
     int greenImage = 100;
     int typeCount = 2;
+    // part du premier type d'arbre (le vert de TREES.IFF) ; le reste va aux autres types
+    float firstTypeShare = 0.9f;
     float chunk = 2000.0f;
     // x, z, rayon (libRealSpace)
     std::vector<r4::Vec3> keepOut;
@@ -57,14 +59,24 @@ struct WOGTrenchCell {
 };
 
 std::vector<WOGTrenchCell> wogTrenchCells(RSArea *area);
-// Parapets de terre de la texture d'une case de tranchée : le tracé est l'ensemble des pixels plus sombres que 0,65 fois la
-// luminosité médiane (morceaux d'au moins 30 pixels) ; un bloc de hauteur height sur chaque pixel qui le borde. Repère de
-// la case : x vers l'est, z vers le sud, de 0 à cellSize (Y vers le haut).
-std::shared_ptr<r4::assets::Model> trenchModel(RSImage *image, const VGAPalette &palette, float cellSize, float height, const std::string &name);
+// Talus de la texture d'une case de tranchée : le tracé est l'ensemble des pixels plus sombres que 0,65 fois la luminosité
+// médiane (morceaux d'au moins 30 pixels), réduit à sa ligne médiane (Zhang-Suen), suivi en polylignes lissées ; de chaque
+// côté, un talus en pente : bord intérieur raide jusqu'à la crête de hauteur height, au bord du tracé, puis pente jusqu'au sol
+// sur slope mètres. Repère de la case : x vers l'est, z vers le sud, de 0 à cellSize (Y vers le haut).
+std::shared_ptr<r4::assets::Model> trenchModel(RSImage *image, const VGAPalette &palette, float cellSize, float height, float slope, const std::string &name);
 
 std::vector<ForestChunk> wogForestChunks(RSArea *area, const WOGForestSettings &settings);
-void plantWOGForest(RSArea *area, const WOGForestSettings &settings, ForestChunk &chunk);
+// bilan du placement des arbres (traces)
+struct WOGForestStats {
+    size_t tried = 0;
+    size_t noise = 0;
+    size_t keptOut = 0;
+    size_t planted = 0;
+};
+
+void plantWOGForest(RSArea *area, const WOGForestSettings &settings, ForestChunk &chunk, WOGForestStats &stats);
 // une image d'arbre sur deux plans verticaux croisés, sa base à l'origine, de hauteur height (Y vers le haut)
-std::shared_ptr<r4::assets::Model> imageTreeModel(RLEShape *shape, const VGAPalette &palette, float height, const std::string &name);
+// trunkHeight, trunkWidth : hauteur et largeur du tronc, en part de la hauteur de l'arbre
+std::shared_ptr<r4::assets::Model> imageTreeModel(RLEShape *shape, const VGAPalette &palette, float height, float trunkHeight, float trunkWidth, const std::string &name);
 
 } // namespace r4bridge

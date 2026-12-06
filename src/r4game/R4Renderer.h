@@ -97,6 +97,8 @@ struct R4Settings {
     static r4::Vec3 color(const char *key, r4::Vec3 fallback);
 };
 
+class R4MapDecor;
+
 class R4Renderer : public SCRenderer {
 public:
     // the mask of the forests, out of the shadow pass without treeShadows
@@ -166,6 +168,18 @@ public:
     R4Settings &settings() {
         return settings_;
     }
+    // le décor propre au jeu (forêts et bâtiments de la carte), appelé par useArea ; null pour aucun
+    void setMapDecor(R4MapDecor *decor) {
+        mapDecor_ = decor;
+    }
+    R4MapDecor *mapDecor() const {
+        return mapDecor_;
+    }
+    // la palette de la carte, et un modèle envoyé à la carte graphique (pour un R4MapDecor)
+    const VGAPalette &areaPalette() const {
+        return palette;
+    }
+    r4::scene::NodePtr uploadModel(const r4::assets::Model &model);
     // the sums of the passes of the renderer since the last call
     struct FrameStats {
         int passes = 0;
@@ -315,13 +329,6 @@ private:
     void clearFrame(bool color, bool depth, r4::Vec3 rgb);
     r4::Vec3 clearColor() const;
     r4::scene::NodePtr makeForests(RSArea *area, size_t &trees);
-    // Wings of Glory : les arbres de OBJECTS\TREES.IFF sur les cases vertes (R4WOGWorld)
-    r4::scene::NodePtr makeWOGForests(RSArea *area, size_t &trees);
-    // Wings of Glory : des maisons (HOUSE, SMHOUS, et leurs versions détruites) sur les cases de ville (R4WOGWorld)
-    r4::scene::NodePtr makeWOGHouses(RSArea *area, size_t &houses);
-    RSEntity *loadWOGObject(const std::string &name);
-    // Wings of Glory : parapets des tranchées sur les cases de tranchée (R4WOGWorld)
-    r4::scene::NodePtr makeWOGTrenches(RSArea *area, size_t &trenches);
     r4::scene::NodePtr makeClouds(RSArea *area);
     void addStats(const r4::render::RenderStats &s);
     std::shared_ptr<r4::assets::Model> convert(RSEntity *object);
@@ -359,8 +366,8 @@ private:
     uint32_t cameraMask_ = 0xffffffffu;
     AreaStats areaStats_;
     std::vector<r4::Vec3> keepOut_;
-    // les modèles des maisons de Wings of Glory, chargés pour la carte (makeWOGHouses)
-    std::vector<RSEntity *> wogHouseEntities_;
+    // le décor propre au jeu de la carte (forêts et bâtiments), installé par le jeu ; null sans lui
+    R4MapDecor *mapDecor_ = nullptr;
     R4Settings settings_;
     std::vector<r4::Mat4> stack_{r4::Mat4(1.0f)};
     View view_;

@@ -4,19 +4,17 @@
 //
 #include "R4Renderer.h"
 #include "R4Screen.h"
+#include "R4MapDecor.h"
 
 #include "R4Bridge.h"
 #include "R4Fit.h"
 #include "R4World.h"
-#include "R4WOGWorld.h"
 
 #include "realspace/RSArea.h"
 #include "realspace/RSEntity.h"
 #include "realspace/RSImage.h"
 #include "realspace/RSMission.h"
 #include "pacific_strike/PSArea.h"
-#include "wings_of_glory/WOGTreeSet.h"
-#include "wings_of_glory/WOGEntity.h"
 #include "engine/Config.hpp"
 
 #include "r4/assets/model.h"
@@ -824,10 +822,9 @@ void R4Renderer::useArea(RSArea *area, const std::vector<r4::Vec3> *keepOut) {
         craters_version_ = -1;
         clouds_.reset();
         keepOut_.clear();
-        for (RSEntity *entity : wogHouseEntities_) {
-            delete entity;
+        if (mapDecor_ != nullptr) {
+            mapDecor_->release();
         }
-        wogHouseEntities_.clear();
     }
     if (keepOut != nullptr) {
         keepOut_ = *keepOut;
@@ -890,20 +887,6 @@ void R4Renderer::useArea(RSArea *area, const std::vector<r4::Vec3> *keepOut) {
         buildings_ = renderer_->upload(*city);
         buildings_->setName("buildings");
     }
-    if (!city && settings_.buildings && tiles == r4bridge::TileSet::WINGS_OF_GLORY) {
-        auto decor = r4::scene::make<r4::scene::Group>();
-        decor->setName("wog decor");
-        r4::scene::NodePtr houses = makeWOGHouses(area, buildings);
-        if (houses) {
-            decor->addChild(houses);
-        }
-        size_t trenchCells = 0;
-        r4::scene::NodePtr trenches = makeWOGTrenches(area, trenchCells);
-        if (trenches) {
-            decor->addChild(trenches);
-        }
-        buildings_ = decor;
-    }
     if (newArea) {
         clouds_ = makeClouds(area);
     }
@@ -913,8 +896,9 @@ void R4Renderer::useArea(RSArea *area, const std::vector<r4::Vec3> *keepOut) {
     if (settings_.forests && scTypes && r4bridge::scPalette(tiles)) {
         forests_ = makeForests(area, trees);
     }
-    if (settings_.forests && tiles == r4bridge::TileSet::WINGS_OF_GLORY) {
-        forests_ = makeWOGForests(area, trees);
+    // le décor propre au jeu (R4MapDecor), s'il y en a un : ses forêts et ses bâtiments
+    if (mapDecor_ != nullptr) {
+        mapDecor_->build(*this, area, keepOut_, forests_, trees, buildings_, buildings);
     }
     areaVersion_++;
     areaStats_.trees = trees;
@@ -992,223 +976,8 @@ r4::scene::NodePtr R4Renderer::makeForests(RSArea *area, size_t &trees) {
     return forests;
 }
 
-// comme makeForests : des blocs d'arbres, chacun un LOD avec un instancier par type d'arbre de TREES.IFF
-r4::scene::NodePtr R4Renderer::makeWOGForests(RSArea *area, size_t &trees) {
-    TreEntry *entry = AssetManager::getInstance().GetEntryByName("..\\..\\DATA\\OBJECTS\\TREES.IFF");
-    if (entry == nullptr) {
-        std::printf("[R4Renderer] Wings of Glory : TREES.IFF absent, pas d'arbres\n");
-        return nullptr;
-    }
-    WOGTreeSet treeSet;
-    treeSet.InitFromRam(entry->data, entry->size);
-    int typeCount = std::min((int)treeSet.types.size(), (int)r4bridge::TREE_SPECIES_COUNT);
-    if (typeCount == 0) {
-        return nullptr;
-    }
-    const float treeNear = settings_.treeDetailKm * 1000.0f;
-    const float treeFar = settings_.treeKm * 1000.0f;
-    r4bridge::WOGForestSettings fs;
-    fs.density = settings_.forestDensity;
-    fs.typeCount = typeCount;
-    for (const r4::Vec3 &k : keepOut_) {
-        fs.keepOut.push_back(r4::Vec3(k.x, k.y, std::max(k.z * 2, 150.0f)));
-    }
-    for (const MapObject &object : area->objects) {
-        fs.keepOut.push_back(r4::Vec3(object.position.x, object.position.z, 150.0f));
-    }
-    std::vector<r4bridge::ForestChunk> chunks = r4bridge::wogForestChunks(area, fs);
-    if (chunks.empty() || fs.density <= 0) {
-        return nullptr;
-    }
-    R4Screen *screen = R4Screen::current();
-    std::vector<r4::scene::InstancePart> parts[r4bridge::TREE_SPECIES_COUNT];
-    screen->device().beginHostInterop();
-    R4Screen::countInterop();
-    for (int type = 0; type < typeCount; type++) {
-        WOGTreeSet::TreeType *treeType = treeSet.types[type];
-        if (treeType->SHAP.GetNumImages() == 0) {
-            continue;
-        }
-        auto model = r4bridge::imageTreeModel(treeType->SHAP.GetShape(0), palette, treeType->height, "WOG tree " + std::to_string(type));
-        parts[type] = r4::scene::collectParts(*renderer_->upload(*model));
-    }
-    screen->device().endHostInterop();
-    auto forests = r4::scene::make<r4::scene::Group>();
-    forests->setName("forests");
-    forests->setMask(kForestMask);
-    std::map<std::pair<int, int>, std::shared_ptr<r4::scene::Group>> blocks;
-    for (r4bridge::ForestChunk &chunk : chunks) {
-        r4bridge::plantWOGForest(area, fs, chunk);
-        auto lod = r4::scene::make<r4::scene::LOD>();
-        lod->setCenter(chunk.center);
-        std::vector<float> ranges;
-        ranges.push_back(0.0f);
-        ranges.push_back(treeFar + chunk.radius);
-        lod->setRanges(ranges);
-        auto group = r4::scene::make<r4::scene::Group>();
-        for (int type = 0; type < typeCount; type++) {
-            if (parts[type].empty() || chunk.trees[type].empty()) {
-                continue;
-            }
-            auto instancer = r4::scene::make<r4::scene::Instancer>();
-            instancer->setUp(r4::Vec3(0.0f, 1.0f, 0.0f));
-            instancer->addLevel(parts[type], treeFar);
-            trees += chunk.trees[type].size();
-            instancer->setPlacements(std::move(chunk.trees[type]));
-            instancer->setStatic(treeNear);
-            group->addChild(instancer);
-        }
-        lod->addChild(group);
-        int bx = (int)(chunk.cx * fs.chunk / BLOCK_WIDTH);
-        int bz = (int)(chunk.cz * fs.chunk / BLOCK_WIDTH);
-        auto &block = blocks[std::make_pair(bx, bz)];
-        if (!block) {
-            block = r4::scene::make<r4::scene::Group>();
-            forests->addChild(block);
-        }
-        block->addChild(lod);
-    }
-    std::printf("[R4Renderer] Wings of Glory : %zu arbres de TREES.IFF, %zu blocs\n", trees, chunks.size());
-    return forests;
-}
-
-RSEntity *R4Renderer::loadWOGObject(const std::string &name) {
-    std::string path = "..\\..\\DATA\\OBJECTS\\" + name + ".IFF";
-    TreEntry *entry = AssetManager::getInstance().GetEntryByName(path);
-    if (entry == nullptr) {
-        std::printf("[R4Renderer] Wings of Glory : %s absent\n", path.c_str());
-        return nullptr;
-    }
-    RSEntity *entity = new WOGEntity();
-    entity->InitFromRAM(entry->data, entry->size, path);
-    if (entity->vertices.empty()) {
-        std::printf("[R4Renderer] Wings of Glory : %s sans geometrie\n", path.c_str());
-        delete entity;
-        return nullptr;
-    }
-    wogHouseEntities_.push_back(entity);
-    return entity;
-}
-
-// les maisons sur les textures de ville, un instancier par modèle ; loin des objets de la carte et de la mission
-r4::scene::NodePtr R4Renderer::makeWOGHouses(RSArea *area, size_t &houses) {
-    static const char *INTACT[8] = {
-        "SMHOUS1",
-        "SMHOUS2",
-        "SMHOUS3",
-        "SMHOUS4",
-        "SMHOUS5",
-        "HOUSE1",
-        "HOUSE2",
-        "HOUSE3"
-    };
-    static const char *RUINED[5] = {
-        "SMHOUSD1",
-        "SMHOUSD2",
-        "DHOUSE1",
-        "DHOUSE2",
-        "DHOUSE3"
-    };
-    std::vector<RSEntity *> intact;
-    std::vector<RSEntity *> ruined;
-    r4bridge::WOGHouseSettings hs;
-    for (const char *name : INTACT) {
-        if (RSEntity *entity = loadWOGObject(name)) {
-            BoudingBox *box = entity->GetBoudingBpx();
-            intact.push_back(entity);
-            hs.intactRadius.push_back(std::max(std::max(std::fabs(box->min.x), std::fabs(box->max.x)), std::max(std::fabs(box->min.z), std::fabs(box->max.z))));
-        }
-    }
-    for (const char *name : RUINED) {
-        if (RSEntity *entity = loadWOGObject(name)) {
-            BoudingBox *box = entity->GetBoudingBpx();
-            ruined.push_back(entity);
-            hs.ruinedRadius.push_back(std::max(std::max(std::fabs(box->min.x), std::fabs(box->max.x)), std::max(std::fabs(box->min.z), std::fabs(box->max.z))));
-        }
-    }
-    for (const r4::Vec3 &k : keepOut_) {
-        hs.keepOut.push_back(r4::Vec3(k.x, k.y, std::max(k.z * 2, 100.0f)));
-    }
-    for (const MapObject &object : area->objects) {
-        hs.keepOut.push_back(r4::Vec3(object.position.x, object.position.z, 100.0f));
-    }
-    std::vector<r4bridge::WOGHouse> placed = r4bridge::wogHouses(area, hs);
-    if (placed.empty()) {
-        return nullptr;
-    }
-    std::vector<std::vector<r4::scene::Placement>> intactPlacements(intact.size());
-    std::vector<std::vector<r4::scene::Placement>> ruinedPlacements(ruined.size());
-    for (const r4bridge::WOGHouse &house : placed) {
-        if (house.ruined) {
-            ruinedPlacements[house.model].push_back(house.placement);
-        } else {
-            intactPlacements[house.model].push_back(house.placement);
-        }
-    }
-    const float houseFar = 20000.0f;
-    auto group = r4::scene::make<r4::scene::Group>();
-    group->setName("wog houses");
-    for (size_t k = 0; k < intact.size() + ruined.size(); k++) {
-        bool isRuined = k >= intact.size();
-        RSEntity *entity = isRuined ? ruined[k - intact.size()] : intact[k];
-        std::vector<r4::scene::Placement> &placements = isRuined ? ruinedPlacements[k - intact.size()] : intactPlacements[k];
-        if (placements.empty()) {
-            continue;
-        }
-        r4::scene::NodePtr node = modelOf(entity);
-        if (!node) {
-            continue;
-        }
-        auto instancer = r4::scene::make<r4::scene::Instancer>();
-        instancer->setUp(r4::Vec3(0.0f, 1.0f, 0.0f));
-        instancer->addLevel(r4::scene::collectParts(*node), houseFar);
-        houses += placements.size();
-        std::printf("[R4Renderer] Wings of Glory : %zu maisons %s\n", placements.size(), entity->name.c_str());
-        instancer->setPlacements(std::move(placements));
-        instancer->setStatic(houseFar);
-        group->addChild(instancer);
-    }
-    std::printf("[R4Renderer] Wings of Glory : %zu maisons sur les cases de ville\n", houses);
-    return group;
-}
-
-// les parapets des tranchées, un modèle par texture de tranchée, posé sur chaque case qui l'emploie
-r4::scene::NodePtr R4Renderer::makeWOGTrenches(RSArea *area, size_t &trenches) {
-    const float trenchFar = 20000.0f;
-    const float parapetHeight = 1.5f;
-    std::vector<r4bridge::WOGTrenchCell> cells = r4bridge::wogTrenchCells(area);
-    if (cells.empty()) {
-        return nullptr;
-    }
-    std::map<int, std::vector<r4::scene::Placement>> byImage;
-    for (const r4bridge::WOGTrenchCell &cell : cells) {
-        r4::scene::Placement placement;
-        placement.position = cell.corner;
-        byImage[cell.image].push_back(placement);
-    }
-    auto group = r4::scene::make<r4::scene::Group>();
-    group->setName("wog trenches");
-    for (auto &entry : byImage) {
-        RSImage *image = area->GetImageByID((size_t)entry.first);
-        if (image == nullptr || image->data == nullptr || image->width < 4 || image->height < 4) {
-            continue;
-        }
-        auto model = r4bridge::trenchModel(image, palette, BLOCK_WIDTH / 20.0f, parapetHeight, "WOG trench " + std::to_string(entry.first));
-        if (model->meshes.empty() || model->meshes[0].vertices.empty()) {
-            continue;
-        }
-        r4::scene::NodePtr node = renderer_->upload(*model);
-        auto instancer = r4::scene::make<r4::scene::Instancer>();
-        instancer->setUp(r4::Vec3(0.0f, 1.0f, 0.0f));
-        instancer->addLevel(r4::scene::collectParts(*node), trenchFar);
-        trenches += entry.second.size();
-        std::printf("[R4Renderer] Wings of Glory : tranchee %d, %zu sommets, %zu cases\n", entry.first, model->meshes[0].vertices.size(), entry.second.size());
-        instancer->setPlacements(std::move(entry.second));
-        instancer->setStatic(trenchFar);
-        group->addChild(instancer);
-    }
-    std::printf("[R4Renderer] Wings of Glory : %zu cases de tranchee\n", trenches);
-    return group;
+r4::scene::NodePtr R4Renderer::uploadModel(const r4::assets::Model &model) {
+    return renderer_->upload(model);
 }
 
 void R4Renderer::addScene(const r4::scene::NodePtr &root) {

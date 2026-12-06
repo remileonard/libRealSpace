@@ -58,11 +58,21 @@ void WOGTreeSet::parseTYPE_SHAP(uint8_t *data, size_t size) {
     lexer.InitFromRAM(data, size, handlers);
 }
 
+// le jeu d'images s'arrête à la taille annoncée par son premier mot (7 780 octets sur 8 568 pour le premier arbre) ; la suite
+// du chunk n'est pas lue (rôle non établi). Comme RSCockpit::parseARTP.
 void WOGTreeSet::parseTYPE_SHAP_SHAP(uint8_t *data, size_t size) {
-    uint8_t *copy = (uint8_t *)malloc(size);
-    memcpy(copy, data, size);
+    ByteStream bs(data, size);
+    size_t advertised = bs.ReadUInt32LE();
+    if (advertised > size) {
+        advertised = size;
+    }
+    if (advertised != size) {
+        printf("WOGTreeSet: image %zu, %zu octets annonces sur %zu\n", this->shape_count, advertised, size);
+    }
+    uint8_t *copy = (uint8_t *)malloc(advertised);
+    memcpy(copy, data, advertised);
     PakArchive *pak = new PakArchive();
-    pak->InitFromRAM("SHAP", copy, size);
+    pak->InitFromRAM("SHAP", copy, advertised);
     TreeType *type = this->typeAt(this->shape_count);
     type->SHAP.InitFromSubPakEntry(pak);
     this->shape_count++;
