@@ -8,6 +8,8 @@
 #include "../../r4bridge/R4Bridge.h"
 #include "../../r4bridge/R4Data.h"
 #include "../../r4game/R4Screen.h"
+#include "../../pacific_strike/PSGameFlowParser.h"
+#include "../../wings_of_glory/WOGGameFlowParser.h"
 #include "R4DebugGame.h"
 #include "TerrainDiag.h"
 
@@ -280,12 +282,24 @@ void R4DebugObjectViewer::init(void) {
     this->palette_.initFromFileRam(paletteEntry->data, paletteEntry->size);
     this->game_tres_ = assets.tres.size();
     this->listObjects();
-    // the missions and the worlds of the format of Strike Commander only: those of Pacific Strike and Wings of Glory are read
-    // by their own parsers (PSMissionParser, WOGMissionParser)
+    // the missions of the game flow of the game loaded, read by the parsers of the game (game flow, missions, terrains)
     R4DebugGame *engine = R4DebugGame::current();
     const R4DebugGame::Game game = engine != nullptr ? engine->game() : R4DebugGame::Game::STRIKE_COMMANDER;
-    if (game == R4DebugGame::Game::STRIKE_COMMANDER || game == R4DebugGame::Game::TACTICAL_OPERATIONS) {
-        this->worlds_ = listWorlds(assets, "./", this->game_tres_);
+    TreEntry *gameflow_entry = assets.GetEntryByName(assets.gameflow_filename);
+    if (gameflow_entry == nullptr) {
+        printf("R4DebugObjectViewer: no game flow %s, no mission\n", assets.gameflow_filename.c_str());
+    } else if (game == R4DebugGame::Game::PACIFIC_STRIKE) {
+        PSGameFlowParser gameflow;
+        gameflow.InitFromRam(gameflow_entry->data, gameflow_entry->size);
+        this->worlds_ = listWorlds(assets, "./", WorldFormat::PACIFIC_STRIKE, gameflow);
+    } else if (game == R4DebugGame::Game::WINGS_OF_GLORY) {
+        WOGGameFlowParser gameflow;
+        gameflow.InitFromRam(gameflow_entry->data, gameflow_entry->size);
+        this->worlds_ = listWorlds(assets, "./", WorldFormat::WINGS_OF_GLORY, gameflow);
+    } else {
+        RSGameFlow gameflow;
+        gameflow.InitFromRam(gameflow_entry->data, gameflow_entry->size);
+        this->worlds_ = listWorlds(assets, "./", WorldFormat::STRIKE_COMMANDER, gameflow);
     }
     printf("R4DebugObjectViewer: %zu objects, %zu missions or worlds with their terrain\n", this->objects_.size(), this->worlds_.size());
     this->device_->beginHostInterop();
@@ -723,7 +737,7 @@ void R4DebugObjectViewer::listPanel(r4::ui::Context &gui, r4::ui::Rect area) {
     }
     if (this->mode_ == 1) {
         if (this->worlds_.empty()) {
-            gui.message("No terrain (.PAK) for these missions.");
+            gui.message("No mission of the game flow with its terrain.");
         } else {
             gui.message(fmt("%d / %d   %s", this->current_world_ + 1, (int)this->worlds_.size(), this->current_world_ >= 0 ? this->worlds_[this->current_world_].label.c_str() : "-").c_str());
             gui.beginBox("worlds");

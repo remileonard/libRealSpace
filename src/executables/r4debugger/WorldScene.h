@@ -20,6 +20,19 @@ class RSEntity;
 class RSMission;
 class RSPalette;
 class RSWorld;
+class RSGameFlow;
+class PSMissionParser;
+class WOGMissionParser;
+
+// the format of the missions and of the terrains of a game, read as the game reads them
+enum class WorldFormat {
+    // RSMission, RSArea::InitFromPAKFileName (Strike Commander, Tactical Operations)
+    STRIKE_COMMANDER,
+    // PSMissionParser, PSArea::InitFromZipFileName (..\..\DATA\TERRAIN\<tera>.ZIP)
+    PACIFIC_STRIKE,
+    // WOGMissionParser, WOGArea::InitFromWOGFileName (..\..\DATA\TERRAIN\<tera>.PAK)
+    WINGS_OF_GLORY
+};
 
 // an entry of the list: a mission, or a world without a mission
 struct WorldEntry {
@@ -28,10 +41,12 @@ struct WorldEntry {
     std::string world;   // SYRIA22
     std::string terrain; // SYRIA.PAK
     bool mission = false;
+    WorldFormat format = WorldFormat::STRIKE_COMMANDER;
 };
 
-// in the first own TRE files: those of the game, the next ones only complete it
-std::vector<WorldEntry> listWorlds(AssetManager &assets, const std::string &dataDir, size_t own = 1000);
+// the missions of the list of the game flow (chunk MLST of AssetManager::gameflow_filename, read by gameflow), with their terrain;
+// for the format of Strike Commander, also the worlds without a mission of the TRE files
+std::vector<WorldEntry> listWorlds(AssetManager &assets, const std::string &dataDir, WorldFormat format, RSGameFlow &gameflow);
 
 class WorldScene {
 public:
@@ -141,7 +156,11 @@ private:
     AssetManager &assets_;
     RSPalette &palette_;
     r4::render::Renderer &renderer_;
-    std::unique_ptr<RSMission> mission_;
+    // the mission read by the parser of its game; mission_ is the one of the three that is read
+    std::unique_ptr<RSMission> sc_mission_;
+    std::unique_ptr<PSMissionParser> ps_mission_;
+    std::unique_ptr<WOGMissionParser> wog_mission_;
+    RSMission *mission_ = nullptr;
     std::unique_ptr<RSWorld> world_;
     std::unique_ptr<RSArea> area_;
     struct Placed {

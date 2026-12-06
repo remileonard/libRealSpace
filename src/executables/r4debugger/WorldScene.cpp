@@ -10,6 +10,12 @@
 #include "realspace/RSPalette.h"
 #include "realspace/RSWorld.h"
 #include "realspace/TreArchive.h"
+#include "realspace/RSGameflow.h"
+
+#include "../../pacific_strike/PSArea.h"
+#include "../../pacific_strike/PSMissionParser.h"
+#include "../../wings_of_glory/WOGArea.h"
+#include "../../wings_of_glory/WOGMissionParser.h"
 
 #include "../../r4bridge/R4World.h"
 
@@ -54,54 +60,112 @@ std::unique_ptr<RSWorld> loadWorld(AssetManager &assets, const std::string &worl
     return w;
 }
 
+// the terrain of a world, as the game of the format reads it; empty when it is not in the data
+std::string terrainOf(AssetManager &assets, const std::string &dataDir, WorldFormat format, const std::string &tera) {
+    if (format == WorldFormat::PACIFIC_STRIKE) {
+        std::string name = upper("..\\..\\DATA\\TERRAIN\\" + tera + ".ZIP");
+        return assets.GetEntryByName(name) != nullptr ? name : "";
+    }
+    if (format == WorldFormat::WINGS_OF_GLORY) {
+        std::string name = upper("..\\..\\DATA\\TERRAIN\\" + tera + ".PAK");
+        return assets.GetEntryByName(name) != nullptr ? name : "";
+    }
+    return findTerrain(dataDir, tera);
+}
+
+// the name of the world of a mission, read by the parser of its game
+std::string worldOfMission(WorldFormat format, uint8_t *data, size_t size) {
+    if (format == WorldFormat::PACIFIC_STRIKE) {
+        PSMissionParser mission;
+        mission.InitFromRAM(data, size);
+        return mission.mission_data.world_filename;
+    }
+    if (format == WorldFormat::WINGS_OF_GLORY) {
+        WOGMissionParser mission;
+        mission.InitFromRAM(data, size);
+        return mission.mission_data.world_filename;
+    }
+    RSMission mission;
+    mission.InitFromRAM(data, size);
+    return mission.mission_data.world_filename;
+}
+
+bool byLabel(const WorldEntry &a, const WorldEntry &b) {
+    return a.label < b.label;
+}
+
 } // namespace
 
-std::vector<WorldEntry> listWorlds(AssetManager &assets, const std::string &dataDir, size_t own) {
+std::vector<WorldEntry> listWorlds(AssetManager &assets, const std::string &dataDir, WorldFormat format, RSGameFlow &gameflow) {
     std::vector<WorldEntry> missions;
     std::vector<WorldEntry> worlds;
-    for (size_t t = 0; t < assets.tres.size() && t < own; t++) {
-        for (TreEntry *e : assets.tres[t]->entries) {
-            std::string file = e->name;
-            std::string name = upper(file);
-            size_t at = name.find("\\MISSIONS\\");
-            if (at == std::string::npos || name.size() < 4 || name.compare(name.size() - 4, 4, ".IFF") != 0) {
+    std::map<std::string, bool> seen;
+    if (gameflow.game.mlst != nullptr) {
+        for (std::string *name : gameflow.game.mlst->data) {
+            if (name == nullptr || name->empty() || seen[upper(*name)]) {
                 continue;
             }
-            std::string label = name.substr(at + 10, name.size() - at - 14);
-            RSMission mission;
-            mission.InitFromRAM(e->data, e->size);
+            seen[upper(*name)] = true;
             WorldEntry entry;
-            entry.file = file;
-            if (!mission.mission_data.world_filename.empty()) {
-                entry.mission = true;
-                entry.world = mission.mission_data.world_filename;
-                entry.label = label;
-            } else {
+            entry.format = format;
+            entry.mission = true;
+            entry.label = upper(*name);
+            entry.file = upper(assets.mission_root_path + *name + ".IFF");
+            TreEntry *e = assets.GetEntryByName(entry.file);
+            if (e == nullptr) {
+                printf("WorldScene: mission %s of the game flow not in the data\n", entry.file.c_str());
+                continue;
+            }
+            entry.world = worldOfMission(format, e->data, e->size);
+            std::unique_ptr<RSWorld> world = loadWorld(assets, entry.world);
+            if (!world || world->tera.empty()) {
+                printf("WorldScene: mission %s, no world %s\n", entry.label.c_str(), entry.world.c_str());
+                continue;
+            }
+            entry.terrain = terrainOf(assets, dataDir, format, world->tera);
+            if (entry.terrain.empty()) {
+                printf("WorldScene: mission %s, no terrain %s\n", entry.label.c_str(), world->tera.c_str());
+                continue;
+            }
+            missions.push_back(entry);
+        }
+    }
+    // the worlds without a mission: the files of the missions folder that are worlds (Strike Commander, Tactical Operations)
+    if (format == WorldFormat::STRIKE_COMMANDER) {
+        for (size_t t = 0; t < assets.tres.size(); t++) {
+            for (TreEntry *e : assets.tres[t]->entries) {
+                std::string file = e->name;
+                std::string name = upper(file);
+                size_t at = name.find("\\MISSIONS\\");
+                if (at == std::string::npos || name.size() < 4 || name.compare(name.size() - 4, 4, ".IFF") != 0) {
+                    continue;
+                }
+                std::string label = name.substr(at + 10, name.size() - at - 14);
+                if (!worldOfMission(format, e->data, e->size).empty()) {
+                    continue;
+                }
                 RSWorld world;
                 world.InitFromRAM(e->data, e->size);
                 if (world.tera.empty()) {
                     continue;
                 }
+                WorldEntry entry;
+                entry.format = format;
+                entry.file = file;
                 entry.world = label;
                 entry.label = label + " (world)";
+                entry.terrain = terrainOf(assets, dataDir, format, world.tera);
+                if (entry.terrain.empty()) {
+                    continue;
+                }
+                worlds.push_back(entry);
             }
-            std::unique_ptr<RSWorld> world = loadWorld(assets, entry.world);
-            if (!world || world->tera.empty()) {
-                continue;
-            }
-            entry.terrain = findTerrain(dataDir, world->tera);
-            if (entry.terrain.empty()) {
-                continue;
-            }
-            (entry.mission ? missions : worlds).push_back(entry);
         }
     }
-    auto byLabel = [](const WorldEntry &a, const WorldEntry &b) {
-        return a.label < b.label;
-    };
     std::sort(missions.begin(), missions.end(), byLabel);
     std::sort(worlds.begin(), worlds.end(), byLabel);
     missions.insert(missions.end(), worlds.begin(), worlds.end());
+    printf("WorldScene: %zu missions of the game flow, %zu worlds\n", missions.size() - worlds.size(), worlds.size());
     return missions;
 }
 
@@ -153,7 +217,10 @@ void WorldScene::clear() {
     parts_.clear();
     mapObjects_.clear();
     placed_.clear();
-    mission_.reset();
+    sc_mission_.reset();
+    ps_mission_.reset();
+    wog_mission_.reset();
+    mission_ = nullptr;
     area_.reset();
     world_.reset();
     entities_.clear();
@@ -191,7 +258,16 @@ bool WorldScene::load(const WorldEntry &entry, std::string &error) {
         return false;
     }
     if (entry.mission) {
-        mission_ = std::make_unique<RSMission>();
+        if (entry.format == WorldFormat::PACIFIC_STRIKE) {
+            ps_mission_ = std::make_unique<PSMissionParser>();
+            mission_ = ps_mission_.get();
+        } else if (entry.format == WorldFormat::WINGS_OF_GLORY) {
+            wog_mission_ = std::make_unique<WOGMissionParser>();
+            mission_ = wog_mission_.get();
+        } else {
+            sc_mission_ = std::make_unique<RSMission>();
+            mission_ = sc_mission_.get();
+        }
         mission_->InitFromRAM(e->data, e->size);
     }
     world_ = loadWorld(assets_, entry.world);
@@ -219,8 +295,18 @@ bool WorldScene::load(const WorldEntry &entry, std::string &error) {
         error = "no " + assets_.txm_filename + " or " + assets_.acc_filename + " in the TRE (TEXTURES.TRE)";
         return false;
     }
-    area_ = std::make_unique<RSArea>();
-    area_->InitFromPAKFileName(entry.terrain.c_str());
+    if (entry.format == WorldFormat::PACIFIC_STRIKE) {
+        auto ps = std::make_unique<PSArea>();
+        ps->InitFromZipFileName(entry.terrain);
+        area_ = std::move(ps);
+    } else if (entry.format == WorldFormat::WINGS_OF_GLORY) {
+        auto wog = std::make_unique<WOGArea>();
+        wog->InitFromWOGFileName(entry.terrain);
+        area_ = std::move(wog);
+    } else {
+        area_ = std::make_unique<RSArea>();
+        area_->InitFromPAKFileName(entry.terrain.c_str());
+    }
     buildTerrain();
     if (auto overlays = r4bridge::overlayModel(area_.get(), *palette_.GetColorPalette(), area_->objectOverlay, r4bridge::OVERLAY_IMAGE_BASE, 128.0f, false)) {
         for (const r4::assets::Mesh &m : overlays->meshes) {
@@ -420,7 +506,14 @@ void WorldScene::buildTerrain() {
     light.ranges = &palette_.ranges;
     light.lighting = lighting;
     light.relief = terrainRelief_;
-    auto model = r4bridge::terrainModel(area_.get(), *palette_.GetColorPalette(), kTerrainRanges, light);
+    // the sea of Pacific Strike out of the atlas, as R4Renderer::useArea
+    r4bridge::TerrainSea sea;
+    if (PSArea *ps = dynamic_cast<PSArea *>(area_.get())) {
+        sea.image = ps->seaImage() == 0xFF ? -1 : ps->seaImage();
+        sea.tile = ps->seaTile();
+        sea.tileMeters = PSArea::SEA_TILE_METERS;
+    }
+    auto model = r4bridge::terrainModel(area_.get(), *palette_.GetColorPalette(), kTerrainRanges, light, sea);
     if (!model) {
         return;
     }
