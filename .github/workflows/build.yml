@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [master, r4nkine]
+    tags: ['*']
   pull_request:
   workflow_dispatch:
 
@@ -32,9 +32,12 @@ jobs:
       - name: Test
         run: ctest --test-dir out/build/windows -C Release --output-on-failure
 
-      - name: Upload executables
+      - name: Package
+        run: cmake --build out/build/windows --config Release --target package
+
+      - name: Upload package
         uses: actions/upload-artifact@v4
         with:
           name: neosc-win64
-          path: out/build/windows/src/executables/*/Release/*.exe
-          if-no-files-found: warn
+          path: out/build/windows/NeoSC-*.zip
+          if-no-files-found: error
