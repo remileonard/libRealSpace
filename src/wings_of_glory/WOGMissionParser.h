@@ -1,0 +1,19 @@
+//
+//  WOGMissionParser.h
+//  libRealSpace
+
+#pragma once
+#include "../realspace/RSMission.h"
+struct WOGPolygonArea : public AREA {
+    std::vector<Vector3D> points;
+    bool contains(const Vector3D &point) const override;
+};
+class WOGMissionParser : public RSMission {
+public:
+    static uint8_t readLoadoutType(uint8_t *data, size_t size);
+
+protected:
+    void parseMISN_AREA(uint8_t *data, size_t size) override;
+    // PROG de GLORY.EXE (analysis/wings/README.md § 8.1, 8.2) : mots de 16 bits, argument supplémentaire après la marque 9
+    void paseMissionScript(uint8_t *data, size_t size) override;
+};

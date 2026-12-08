@@ -1,37 +1,37 @@
 #include "../strike_commander/precomp.h"
 #include "EnhancedStrike.h"
-#include "EnhancedMission.h"
-#include "EnhancedVirtualCockpit.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
+#include <cstring>
 #include "../engine/EventManager.h"
 #include <fstream>
-#ifndef GL_MULTISAMPLE
-#define GL_MULTISAMPLE 0x809D
-#endif
-#include "EnhancedEntity.h"
 #include "../engine/SCRenderer.h"
-#include "EnhancedRenderer.h"
+#include "../r4game/R4Renderer.h"
+#include "../r4game/R4Screen.h"
 #include "../realspace/RSEntity.h"
 #include "../realspace/RSMission.h"
 #include "../strike_commander/SCPlane.h"
 
 using namespace enhanced;
 
-SCCockpit *EnhancedStrike::createCockpit() {
-    return new EnhancedCockpit();
+namespace {
+
+// the camera of the view that R4Renderer draws: world to eye, and the projection
+bool cameraMatrices(float *view, float *proj) {
+    R4Renderer *renderer = R4Renderer::current();
+    if (renderer == nullptr) {
+        return false;
+    }
+    std::memcpy(view, &renderer->viewMatrix()[0][0], 16 * sizeof(float));
+    if (proj != nullptr) {
+        std::memcpy(proj, &renderer->projectionMatrix()[0][0], 16 * sizeof(float));
+    }
+    return true;
 }
 
-SCVirtualCockpit *EnhancedStrike::createVirtualCockpit(SCCockpit *cockpit) {
-    return new EnhancedVirtualCockpit(
-        cockpit, cockpit->is_f16_cockpit ? SCJetVirtualCockpit::f16Layout() : SCJetVirtualCockpit::f22Layout());
-}
-
-SCMission *EnhancedStrike::createMission(char const *missionName) {
-    return new EnhancedMission(missionName, &object_cache);
-}
+} // namespace
 
 const size_t EnhancedStrike::SMOKE_POINTS = 17;
 const float EnhancedStrike::SMOKE_MIN_DAMAGE = 0.2f;
@@ -59,15 +59,10 @@ float EnhancedStrike::damageLevel(SCPlane *plane) const {
 
 // Same composition as SCRenderer::drawModelWithChilds: translate * yaw * pitch * roll
 Mat4 EnhancedStrike::modelMatrix(SCPlane *plane, Vector3D position) const {
+    const r4::Mat4 m = r4::translate({position.x, position.y, position.z}) * r4::rotate(r4::radians((plane->yaw + 900.0f) / 10.0f), {0.0f, 1.0f, 0.0f}) *
+                       r4::rotate(r4::radians(plane->pitch / 10.0f), {0.0f, 0.0f, 1.0f}) * r4::rotate(r4::radians(-plane->roll / 10.0f), {1.0f, 0.0f, 0.0f});
     Mat4 model;
-    glPushMatrix();
-    glLoadIdentity();
-    glTranslatef(position.x, position.y, position.z);
-    glRotatef((plane->yaw + 900.0f) / 10.0f, 0.0f, 1.0f, 0.0f);
-    glRotatef(plane->pitch / 10.0f, 0.0f, 0.0f, 1.0f);
-    glRotatef(-plane->roll / 10.0f, 1.0f, 0.0f, 0.0f);
-    glGetFloatv(GL_MODELVIEW_MATRIX, model.m);
-    glPopMatrix();
+    std::memcpy(model.m, &m[0][0], sizeof model.m);
     return model;
 }
 
@@ -124,7 +119,9 @@ void EnhancedStrike::afterPlaneRendered(SCPlane *plane, Vector3D position, int t
     RSEntity *entity = plane->object->entity;
     const float now = effectTime();
     float view[16];
-    glGetFloatv(GL_MODELVIEW_MATRIX, view);
+    if (!cameraMatrices(view, nullptr)) {
+        return;
+    }
     const Mat4 model = this->modelMatrix(plane, position);
 
     this->forgetOldTrails(now);
@@ -143,11 +140,6 @@ void EnhancedStrike::afterPlaneRendered(SCPlane *plane, Vector3D position, int t
 void EnhancedStrike::init() {
     SCStrike::init();
     Config &cfg = Config::getInstance();
-    this->engineVolume = (std::min)(128, cfg.getInt("Sound", "engine_volume", 100));
-    if (this->engineVolume >= 0) {
-        this->engine_channel_volume = this->engineVolume;
-        printf("[enhanced] engine sound volume: %d of 128\n", this->engineVolume);
-    }
     this->exhaust.strength = (std::min)(300, (std::max)(50, cfg.getInt("Video", "exhaust_strength", 100))) / 100.0f;
     this->cockpit3d = cfg.getString("Video", "cockpit", "2d") == "3d";
     this->cockpitFov = (std::min)(100.0f, (std::max)(30.0f, (float)atof(cfg.getString("Video", "cockpit_fov", "45").c_str())));
@@ -160,43 +152,43 @@ void EnhancedStrike::init() {
                            (float)atof(cfg.getString("Video", "g_effects_strength", "0.6").c_str()));
     printf("[enhanced] G-force vision effects: %s\n", this->gEffectsEnabled ? "on" : "off");
     this->options.clear();
-    // Enhanced Water = splash on hits + animated waves, Enhanced Terrain Textures = detail texture (strengths 1..100)
-    SCRenderer &renderer = SCRenderer::getInstance();
-    this->waveStrength = renderer.water_waves > 0 ? renderer.water_waves : 25;
-    this->detailStrength = renderer.terrain_detail > 0 ? renderer.terrain_detail : 25;
-    this->enhancedWater = this->waterSplashEnabled || renderer.water_waves > 0;
-    this->enhancedTerrain = renderer.terrain_detail > 0;
+    // Enhanced Water = splash on hits + animated waves, Enhanced Terrain Textures = detail texture (strengths 1..100), Enhanced Clouds =
+    // clouds lit by the sun (the contrast), Enhanced Runway = high resolution runways (the size of a tile): drawn by R4Renderer
+    if (R4Renderer *renderer = R4Renderer::current()) {
+        const R4Settings &st = renderer->settings();
+        this->waveStrength = st.waterWaves > 0 ? st.waterWaves : 25;
+        this->detailStrength = st.terrainDetail > 0 ? st.terrainDetail : 25;
+        this->cloudStrength = st.cloudShading > 0 ? st.cloudShading : 70;
+        this->runwaySize = st.runwayTexture >= 128 ? st.runwayTexture : 2048;
+        this->enhancedWater = this->waterSplashEnabled || st.waterWaves > 0;
+        this->enhancedTerrain = st.terrainDetail > 0;
+        this->enhancedClouds = st.cloudShading > 0;
+        this->enhancedRunway = st.runwayTexture >= 128;
+    }
     this->applyWater();
-    this->applyTerrain();
     this->options.push_back({"ENHANCED WATER", &this->enhancedWater});
     this->options.push_back({"ENHANCED TERRAIN TEXTURES", &this->enhancedTerrain});
-    // Enhanced Clouds = clouds lit by the sun (cloud_shading), only with the enhanced renderer
-    EnhancedRenderer *enhancedRenderer = dynamic_cast<EnhancedRenderer *>(&renderer);
-    if (enhancedRenderer != nullptr) {
-        this->cloudStrength = enhancedRenderer->cloud_shading > 0 ? enhancedRenderer->cloud_shading : 70;
-        this->enhancedClouds = enhancedRenderer->cloud_shading > 0;
-        this->options.push_back({"ENHANCED CLOUDS", &this->enhancedClouds});
-        // Enhanced Runway = high resolution runway and taxiway textures (runway_texture, the value is the tile size)
-        this->runwaySize = enhancedRenderer->runway_texture >= 128 ? enhancedRenderer->runway_texture : 2048;
-        this->enhancedRunway = enhancedRenderer->runway_texture >= 128;
-        this->options.push_back({"ENHANCED RUNWAY", &this->enhancedRunway});
-    }
+    this->options.push_back({"ENHANCED CLOUDS", &this->enhancedClouds});
+    this->options.push_back({"ENHANCED RUNWAY", &this->enhancedRunway});
+    this->cockpitMetal = cfg.getString("Video", "cockpit_metal", "0") == "1";
     this->options.push_back({"ENHANCED COCKPIT", &this->cockpit3d});
     this->options.push_back({"ENHANCED OUTSIDE CAMERA", &this->orbitEnabled});
+    // the models of ./assets/DATA/OBJECTS in place of those of the game, and the thrust dependent exhaust flame
     this->enhancedModel = cfg.getString("Video", "enhanced_f16_model", "1") != "0";
-    this->options.push_back({"ENHANCED F-16 MODEL", &this->enhancedModel});
-    // MSAA: the sample count is fixed when the window is made ([Video] msaa); here it can only be switched on and off
-    int samples = 0;
-    SDL_GL_GetAttribute(SDL_GL_MULTISAMPLESAMPLES, &samples);
-    this->msaaAvailable = samples > 1;
+    if (R4Renderer *renderer = R4Renderer::current()) {
+        renderer->showReplacements(this->enhancedModel);
+    }
+    this->options.push_back({"ENHANCED MODELS", &this->enhancedModel});
+    // MSAA of the post process of R4nkine: [Video] msaa samples when on, 1 when off
+    this->msaaSamples = (std::max)(1, cfg.getInt("Video", "msaa", 1));
     this->msaaOn = cfg.getString("Video", "msaa_on", "1") != "0";
     this->applyMsaa();
-    if (this->msaaAvailable) {
+    if (this->msaaSamples > 1) {
         this->options.push_back({"MSAA ANTI-ALIASING", &this->msaaOn});
     }
     this->showFps = cfg.getString("Video", "show_fps", "0") == "1";
     this->options.push_back({"FPS COUNTER", &this->showFps});
-    printf("[enhanced] msaa: %s (%d samples), fps counter: %s\n", this->msaaAvailable ? (this->msaaOn ? "on" : "off") : "not available", samples,
+    printf("[enhanced] msaa: %s (%d samples), fps counter: %s\n", this->msaaSamples > 1 ? (this->msaaOn ? "on" : "off") : "not available", this->msaaSamples,
            this->showFps ? "on" : "off");
     this->debugKeys = getenv("NEOSC_DEBUG_KEYS") != nullptr;
     printf("[enhanced] debug keys (F12 damage stages): %s\n", this->debugKeys ? "on" : "off (set NEOSC_DEBUG_KEYS=1)");
@@ -286,6 +278,7 @@ void EnhancedStrike::afterInput() {
         this->debugDamage();
     }
     this->updateCockpit3D();
+    this->updateCockpitMetal();
     this->orbitAfterInput(this->optionsOpen || this->endPrompt);
 }
 
@@ -300,6 +293,8 @@ void EnhancedStrike::afterCameraPlaced() {
         Renderer.camera.update();
     }
     this->orbitAfterCameraPlaced();
+    // the APP step of the graph of the mission, with the camera of this frame
+    R4Strike::afterCameraPlaced();
 }
 
 void EnhancedStrike::afterCockpitSceneRendered() {
@@ -308,8 +303,9 @@ void EnhancedStrike::afterCockpitSceneRendered() {
     }
     float view[16];
     float proj[16];
-    glGetFloatv(GL_MODELVIEW_MATRIX, view);
-    glGetFloatv(GL_PROJECTION_MATRIX, proj);
+    if (!cameraMatrices(view, proj)) {
+        return;
+    }
     const Vector3D &light = SCRenderer::getInstance().object_light_direction;
     if (!this->glassEnabled) {
         return;
@@ -461,7 +457,9 @@ void EnhancedStrike::applyOption(int index) {
         this->applyRunway();
     }
     if (value == &this->enhancedModel) {
-        EnhancedEntity::setReplacementsActive(this->enhancedModel);
+        if (R4Renderer *renderer = R4Renderer::current()) {
+            renderer->showReplacements(this->enhancedModel);
+        }
     }
     printf("[enhanced] option %s: %s\n", this->options[index].label, *value ? "on" : "off");
     this->saveConfig();
@@ -491,36 +489,52 @@ void EnhancedStrike::saveConfig() const {
 }
 
 void EnhancedStrike::applyMsaa() {
-    if (!this->msaaAvailable) {
+    R4Screen *screen = R4Screen::current();
+    r4::render::PostSettings *post = screen != nullptr ? screen->postSettings() : nullptr;
+    if (post == nullptr || this->msaaSamples <= 1) {
         return;
     }
-    if (this->msaaOn) {
-        glEnable(GL_MULTISAMPLE);
-    } else {
-        glDisable(GL_MULTISAMPLE);
-    }
+    post->msaa = this->msaaOn ? this->msaaSamples : 1;
 }
 
-// the renderer creates its wave and detail textures on first use, so the strength can be switched at run time
+// the area is made again by R4Renderer at the next frame, with the new settings
 void EnhancedStrike::applyWater() {
     this->waterSplashEnabled = this->enhancedWater;
-    SCRenderer::getInstance().water_waves = this->enhancedWater ? this->waveStrength : 0;
-}
-
-void EnhancedStrike::applyRunway() {
-    EnhancedRenderer *enhancedRenderer = dynamic_cast<EnhancedRenderer *>(&SCRenderer::getInstance());
-    if (enhancedRenderer != nullptr) {
-        enhancedRenderer->runway_texture = this->enhancedRunway ? this->runwaySize : 0;
-    }
-}
-
-void EnhancedStrike::applyClouds() {
-    EnhancedRenderer *enhancedRenderer = dynamic_cast<EnhancedRenderer *>(&SCRenderer::getInstance());
-    if (enhancedRenderer != nullptr) {
-        enhancedRenderer->cloud_shading = this->enhancedClouds ? this->cloudStrength : 0;
+    if (R4Renderer *renderer = R4Renderer::current()) {
+        const int waves = this->enhancedWater ? this->waveStrength : 0;
+        if (renderer->settings().waterWaves != waves) {
+            renderer->settings().waterWaves = waves;
+            renderer->remakeArea();
+        }
     }
 }
 
 void EnhancedStrike::applyTerrain() {
-    SCRenderer::getInstance().terrain_detail = this->enhancedTerrain ? this->detailStrength : 0;
+    if (R4Renderer *renderer = R4Renderer::current()) {
+        renderer->settings().terrainDetail = this->enhancedTerrain ? this->detailStrength : 0;
+        renderer->remakeArea();
+    }
+}
+
+void EnhancedStrike::applyClouds() {
+    if (R4Renderer *renderer = R4Renderer::current()) {
+        renderer->settings().cloudShading = this->enhancedClouds ? this->cloudStrength : 0;
+        renderer->remakeArea();
+    }
+}
+
+void EnhancedStrike::applyRunway() {
+    if (R4Renderer *renderer = R4Renderer::current()) {
+        renderer->settings().runwayTexture = this->enhancedRunway ? this->runwaySize : 0;
+        renderer->remakeArea();
+    }
+}
+
+// the brushed metal on the model of the 3D cockpit, with the 3D cockpit
+void EnhancedStrike::updateCockpitMetal() {
+    R4Renderer *renderer = R4Renderer::current();
+    if (renderer == nullptr || this->cockpit == nullptr || this->cockpit->cockpit == nullptr) {
+        return;
+    }
+    renderer->metalDetail(this->cockpit->cockpit->REAL.OBJS, this->cockpitMetal && this->cockpit3d);
 }

@@ -47,7 +47,7 @@ void PSArea::ParseTriFile(PakEntry *entry) {
     }
     overlay.vertices = vertices;
     if (numvertice > 0) {
-        printf("PSArea: premier sommet (%.1f, %.1f, %.1f), emprise X %.1f a %.1f, Z %.1f a %.1f\n", vertices[0].x, vertices[0].y, vertices[0].z, overlay.lx, overlay.hx, overlay.ly, overlay.hy);
+        printf("PSArea: premier sommet (%.1f, %.1f, %.1f), emprise X %d a %d, Z %d a %d\n", vertices[0].x, vertices[0].y, vertices[0].z, overlay.lx, overlay.hx, overlay.ly, overlay.hy);
     }
 
     // Faces : 28 octets, toujours un triangle.
@@ -193,10 +193,20 @@ bool PSArea::seaTriangle(MapVertex *tri0, MapVertex *tri1, MapVertex *tri2) {
 }
 
 // Render_WaterOrSkyPlane_2CDA0 : u, v = position / 16 en points de l'image, fixes sur le monde (asm c0 = x, c1 = −z) ;
-// water1 (128 points) revient tous les 2048 m
-static const float SEA_TILE_METERS = 2048.0f;
+// water1 (128 points) revient tous les SEA_TILE_METERS
 // image de la mer : water1 répétée 4 x 4 (8192 m), pour qu'un triangle de 4000 m ne sorte jamais de l'image
 static const int SEA_TILES = 4;
+
+uint16_t PSArea::seaImage() {
+    return this->waterImage();
+}
+
+RSImage *PSArea::seaTile() {
+    if (this->textures.size() < 2) {
+        return nullptr;
+    }
+    return this->textures[1]->GetImageById(7);
+}
 
 // Render_SkyAndSeaBackground_2D6FC : water1 = place 7 de TXM\ACC_LIST.IFF, entrée 7 d'ACCPACK.PAK (128 x 128)
 uint16_t PSArea::waterImage() {

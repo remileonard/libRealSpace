@@ -8,6 +8,7 @@
 #include "PSGameFlowParser.h"
 #include "PSConvplayer.h"
 #include "PSStrike.h"
+#include "PSAnimationPlayer.h"
 
 PSGameFlow::PSGameFlow() {
     this->initInstructions();
@@ -116,12 +117,25 @@ void PSGameFlow::opPlayScene(EFCT *instruction) {
     this->script_stopped = true;
 }
 
-// PLAY_ENDING (2) : Gameflow_PlayEndingOrFuneral_C798D (texte de fin ENDTEXTn.IFF ou FUNERAL.PAK) ; écran pas encore porté.
+// PLAY_ENDING (2) : Gameflow_PlayEndingOrFuneral_C798D. n de 1 à 5 : fin n (Gameflow_PlayEndText_E3517), fichier
+// PS_ENDING_n.IFF (strike_commander_re/analysis/pacific/PACIFIC_CINEMATIQUES.md § 12 et § 13) ; autre n : funérailles
+// (FUNERAL.PAK), pas encore portées.
 void PSGameFlow::opPlayEnding(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
     }
-    printf("PS GAMEFLOW: PLAY_ENDING %d, ecran pas encore porte\n", instruction->value);
+    if (instruction->value < 1 || instruction->value > 5) {
+        printf("PS GAMEFLOW: PLAY_ENDING %d, funerailles pas encore portees\n", instruction->value);
+        return;
+    }
+    PSAnimationPlayer *ending = PSAnimationPlayer::create();
+    ending->init();
+    std::string filename = "./assets/PS_ENDING_" + std::to_string(instruction->value) + ".IFF";
+    if (ending->loadFile(filename)) {
+        this->pending_activities.push(ending);
+    } else {
+        delete ending;
+    }
 }
 
 // CAMPAIGN_RESULT (5) : calcul du résultat de la campagne, pas encore lu en détail ; pas porté.

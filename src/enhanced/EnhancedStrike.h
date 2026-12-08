@@ -2,10 +2,9 @@
 #include "../strike_commander/precomp.h"
 #include <unordered_map>
 #include <vector>
-#include "../strike_commander/SCStrike.h"
+#include "../r4game/R4Strike.h"
 #include "EnhancedOrbit.h"
 #include "CockpitGlassEffect.h"
-#include "EnhancedCockpit.h"
 #include "DamageSmokeEffect.h"
 #include "ExhaustEffect.h"
 #include "GForceEffect.h"
@@ -14,17 +13,14 @@
 #include "WaterSplashEffect.h"
 #include "WingVortexEffect.h"
 
-// Flight activity with visual effects (engine exhaust, wing tip vortices, damage smoke/fire, cockpit glass), mouse orbit for
-// the external cameras and the 3D cockpit as forward and side view.
-class EnhancedStrike : public EnhancedOrbit<SCStrike> {
+// Flight activity on R4nkine with visual effects (engine exhaust, wing tip vortices, damage smoke/fire, cockpit glass), mouse
+// orbit for the external cameras and the 3D cockpit as forward and side view.
+class EnhancedStrike : public EnhancedOrbit<R4Strike> {
 public:
     EnhancedStrike() = default;
     void init() override;
 
 protected:
-    SCMission *createMission(char const *missionName) override;
-    SCCockpit *createCockpit() override;
-    SCVirtualCockpit *createVirtualCockpit(SCCockpit *cockpit) override;
     void afterPlaneRendered(SCPlane *plane, Vector3D position, int thrust) override;
     void afterInput() override;
     void afterCameraPlaced() override;
@@ -40,6 +36,7 @@ protected:
     void applyTerrain();
     void applyClouds();
     void applyRunway();
+    void updateCockpitMetal();
     void saveConfig() const;
 
 private:
@@ -63,7 +60,6 @@ private:
 
     bool cockpit3d{false};
     float cockpitFov{45.0f};
-    int engineVolume{100}; // [Sound] engine_volume: volume of the engine sound channel of the player aircraft, -1 = as the core (5 of 128)
     bool cockpitLookFixed{false};
     bool cockpitKeyPressed{false}; // posé par keyViewCockpit, lu par updateCockpit3D dans la même frame
     float cockpitLookYaw{0.0f};
@@ -91,7 +87,10 @@ private:
     int cloudStrength{70};
     bool enhancedRunway{false};
     int runwaySize{2048};
-    bool msaaAvailable{false};
+    // [Video] cockpit_metal: the brushed metal on the flat surfaces of the 3D cockpit
+    bool cockpitMetal{false};
+    // [Video] msaa: the samples of the post process when the option is on
+    int msaaSamples{1};
     bool msaaOn{true};
     bool showFps{false};
     enhanced::GameUI fpsUi;

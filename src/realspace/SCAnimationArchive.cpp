@@ -8,6 +8,7 @@
 #include "precomp.h"
 #include "SCAnimationArchive.h"
 #include "../commons/ByteStream.h"
+#include <cstdlib>
 #include "AssetManager.h"
 
 SCAnimationArchive::SCAnimationArchive() {
@@ -919,22 +920,49 @@ void SCAnimationArchive::HandleSOND(uint8_t* data, size_t size) {
     }
 }
 
+// Archive d'un calque, d'une palette ou d'un son. « <archive>#<k> » désigne l'entrée k de l'archive, lue elle-même
+// comme une archive : INTRO.PAK, ENDGAME.PAK et les banques de STRTSPCH.PAK de Pacific Strike
+// (strike_commander_re/analysis/pacific/PACIFIC_CINEMATIQUES.md § 13.3). Une archive déjà chargée est réutilisée.
 PakArchive* SCAnimationArchive::FindOrLoadPakArchive(const std::string& name) {
+    for (const PakArchiveRef &ref : pakArchives) {
+        if (ref.name == name) {
+            return ref.archive;
+        }
+    }
+    size_t hash = name.rfind('#');
+    if (hash != std::string::npos) {
+        PakArchive *parent = FindOrLoadPakArchive(name.substr(0, hash));
+        if (parent == nullptr) {
+            return nullptr;
+        }
+        int index = std::atoi(name.substr(hash + 1).c_str());
+        PakEntry *inner = parent->GetEntry(index);
+        if (inner == nullptr || inner->size == 0) {
+            return nullptr;
+        }
+        PakArchive *archive = new PakArchive();
+        archive->InitFromRAM(name.c_str(), inner->data, inner->size);
+        PakArchiveRef ref;
+        ref.name = name;
+        ref.archive = archive;
+        pakArchives.push_back(ref);
+        return archive;
+    }
     AssetManager& Assets = AssetManager::getInstance();
     // Sinon, tenter de charger l'archive depuis les assets
     TreEntry* entry = Assets.GetEntryByName(name.c_str());
     if (entry != nullptr) {
         PakArchive* archive = new PakArchive();
         archive->InitFromRAM(name.c_str(), entry->data, entry->size);
-        
+
         // Ajouter à la liste des archives chargées
         PakArchiveRef ref;
         ref.name = name;
         ref.archive = archive;
         pakArchives.push_back(ref);
-        
+
         return archive;
     }
-    
+
     return nullptr;
 }

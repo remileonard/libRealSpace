@@ -6,6 +6,7 @@
 //  Copyright (c) 2014 Fabien Sanglard. All rights reserved.
 //
 #include "precomp.h"
+#include "../engine/gametimer.h"
 #include "SCWeaponPredictor.h"
 #include <map>
 #include "SCPlane.h"
@@ -380,13 +381,28 @@ bool SCPlane::seekerLocks(RSEntity *weapon, SCMissionActors *target) {
 }
 
 void SCPlane::updateWeaponTimers(float dt) {
+    // le reste d'un intervalle est gardé (jusqu'à une image de l'original) : la cadence ne dépend pas des images du rendu
     for (float &timer : this->weapon_timers) {
-        timer = (std::max)(timer - dt, 0.0f);
+        timer = (std::max)(timer - dt, -ORIGINAL_FRAME_SECONDS);
     }
     if (!this->gun_firing && this->pilot != nullptr && this->pilot->mission != nullptr) {
         this->pilot->mission->stopEffect(SoundEffectIds::GUN_FIRE, this);
     }
     this->gun_firing = false;
+}
+
+// Départ d'un missile (version CD-ROM, lancement d'une arme vers 39CBF) : AIM-9 = rang 7, autre missile = rang 9 pour le joueur
+// en vue cockpit, joué sans distance ; rangs 6 et 8 sinon, à la distance de la caméra.
+void SCPlane::playMissileLaunch(int weapon_id) {
+    SCMission *mission = this->pilot->mission;
+    bool aim9 = weapon_id == ID_AIM9M || weapon_id == ID_AIM9J;
+    if (this->pilot == mission->player && mission->cockpit_view) {
+        printf("SOUND: depart missile %d, joueur en vue cockpit, son %d\n", weapon_id, aim9 ? SoundEffectIds::AIM120_SHOOT : SoundEffectIds::MAVERICK_SHOOT);
+        mission->playEffect(aim9 ? SoundEffectIds::AIM120_SHOOT : SoundEffectIds::MAVERICK_SHOOT);
+        return;
+    }
+    printf("SOUND: depart missile %d, vu de l'exterieur, son %d\n", weapon_id, aim9 ? SoundEffectIds::AIM9_SHOOT : SoundEffectIds::POD_SHOOT);
+    mission->playEffect(aim9 ? SoundEffectIds::AIM9_SHOOT : SoundEffectIds::POD_SHOOT, this->position);
 }
 
 void SCPlane::ShootWithPrediction(int weapon_hard_point_id, SCMissionActors *target, SCMission *mission) {
@@ -410,7 +426,7 @@ void SCPlane::ShootWithPrediction(int weapon_hard_point_id, SCMissionActors *tar
     switch (this->weaps_load[weapon_hard_point_id]->objct->wdat->weapon_id) {
         case weapon_ids::ID_20MM:
             weap = new GunSimulatedObject();
-            this->pilot->mission->playOrUpdateEffect(SoundEffectIds::GUN_FIRE, this, (this->position - Renderer.getCamera()->getPosition()).Length());
+            this->pilot->mission->playOrUpdateEffect(SoundEffectIds::GUN_FIRE, this, this->position);
             break;
         case weapon_ids::ID_MK20:
         case weapon_ids::ID_MK82:
@@ -419,7 +435,7 @@ void SCPlane::ShootWithPrediction(int weapon_hard_point_id, SCMissionActors *tar
             this->pilot->mission->playEffect(SoundEffectIds::MK82_DROP, this->position);
             break;
         default:
-            this->pilot->mission->playEffect(SoundEffectIds::AIM9_SHOOT, this->position);
+            this->playMissileLaunch(this->weaps_load[weapon_hard_point_id]->objct->wdat->weapon_id);
             weap = new SCSimulatedObject();
             break;
     }
@@ -743,6 +759,7 @@ void SCPlane::Simulate() {
     this->object->entity->position.y = this->y;
     this->object->entity->position.z = this->z;
     this->updateSmoke();
+    this->updateEngineSound();
     this->tick_counter++;
     this->azimuthf = this->yaw;
     this->elevationf = this->pitch;
@@ -827,7 +844,7 @@ void SCPlane::updatePosition() {
     this->y = this->ptw.v[3][1];
     this->z = this->ptw.v[3][2];
 
-    this->groundlevel = this->area->getY(this->x, this->z);
+    this->groundlevel = this->area->getY(this->x, this->z) + this->ground_clearance;
     
     this->incremental.Identity();
     if (this->roll_speed)
@@ -1013,6 +1030,9 @@ void SCPlane::checkStatus() {
                 this->min_throttle = -this->max_throttle;
                 rating = report_card(-this->climbspeed, this->roll, (int)(this->vx * this->tps),
                                         (int)(-this->vz * this->fps_knots), this->wheels);
+                if (rating != -1) {
+                    this->playTouchDown();
+                }
                 /* oops - you crashed	*/
                 if (this->nocrash) {
                     if (rating == -1) {
@@ -1370,13 +1390,64 @@ void SCPlane::Render() {
         }
     }
 }
-// Avion abattu : traînée du modèle de chute (JINF) depuis le point du chunk SMOK (Aircraft_OnDestroyed_9D770). Au sol,
-// l'épave fume sur place et les particules montent de 1 m par tick.
+// DamageSys_DamagePercent_9CB2C : dégâts de l'avion en %, 100 si le pilote (composant PLAYER) est touché à mort, sinon
+// somme des dégâts × 100 / somme des résistances des composants SYSM.
+int SCPlane::damagePercent() {
+    int damage = 0;
+    int resistance = 0;
+    for (auto &system : this->object->entity->sysm) {
+        auto health_system = this->system_health.find(system.first);
+        for (auto &sub_system : system.second) {
+            int left = sub_system.second;
+            if (health_system != this->system_health.end()) {
+                auto health = health_system->second.find(sub_system.first);
+                if (health != health_system->second.end()) {
+                    left = health->second;
+                }
+            }
+            int lost = (int)sub_system.second - left;
+            if (sub_system.first == "PLAYER" && sub_system.second > 0 && lost >= (int)sub_system.second) {
+                return 100;
+            }
+            damage += lost;
+            resistance += (int)sub_system.second;
+        }
+    }
+    if (resistance <= 0) {
+        return 0;
+    }
+    return damage * 100 / resistance;
+}
+
+// Traînée depuis le point du chunk SMOK, entre la position de l'image et celle de l'image précédente.
+void SCPlane::emitSmokeTrail(float dt) {
+    RSEntity *entity = this->object->entity;
+    Vector3D position = {
+        this->x,
+        this->y,
+        this->z
+    };
+    Vector3D orientation = {
+        tenthOfDegreeToRad(this->yaw + 900),
+        tenthOfDegreeToRad(this->pitch),
+        -tenthOfDegreeToRad(this->roll)
+    };
+    Vector3D local = {
+        entity->smoke.x,
+        entity->smoke.y,
+        entity->smoke.z
+    };
+    this->smoke_set->emitTrail(smokeEmissionPoint(position, orientation, local), this->worldVelocity(), dt);
+}
+
+// Avion endommagé : traînée du chunk SMOK dès que les dégâts atteignent 80 % du seuil de perte du JINF (Aircraft_OnCollision_9D910,
+// SmokeTrail_EnableIfModelHasSmok_3D566). Avion abattu : traînée du modèle de chute (JINF) depuis le même point
+// (Aircraft_OnDestroyed_9D770). Au sol, l'épave fume sur place : une particule et 1 m de montée toutes les 1/60 s.
 void SCPlane::updateSmoke() {
     int rate = this->tps > 0 ? this->tps : 25;
     float dt = 1.0f / (float)rate;
+    RSEntity *entity = this->object->entity;
     if (this->object->alive == false) {
-        RSEntity *entity = this->object->entity;
         if (!this->smoke_falling) {
             this->smoke_falling = true;
             this->smoke_set->setModel(entity->fall_smoke);
@@ -1384,34 +1455,221 @@ void SCPlane::updateSmoke() {
                    this->smoke_set->getModel(), entity->fall_smoke, entity->smoke.present ? "présent" : "absent",
                    entity->smoke.x, entity->smoke.y, entity->smoke.z);
         }
-        Vector3D position = {
-            this->x,
-            this->y,
-            this->z
-        };
         if (this->crached) {
+            Vector3D position = {
+                this->x,
+                this->y,
+                this->z
+            };
             Vector3D rise = {
                 0.0f,
-                (float)rate,
+                1.0f / TUNED_FRAME_SECONDS,
                 0.0f
             };
-            this->smoke_set->spawn(position, rise);
+            this->crash_smoke_time += dt;
+            while (this->crash_smoke_time >= TUNED_FRAME_SECONDS) {
+                this->crash_smoke_time -= TUNED_FRAME_SECONDS;
+                this->smoke_set->spawn(position, rise);
+            }
         } else {
-            Vector3D orientation = {
-                tenthOfDegreeToRad(this->yaw + 900),
-                tenthOfDegreeToRad(this->pitch),
-                -tenthOfDegreeToRad(this->roll)
-            };
-            Vector3D local = {
-                entity->smoke.x,
-                entity->smoke.y,
-                entity->smoke.z
-            };
-            this->smoke_set->emitTrail(smokeEmissionPoint(position, orientation, local), this->worldVelocity(), dt);
+            this->emitSmokeTrail(dt);
+        }
+    } else {
+        if (!this->smoke_damaged && entity->smoke.present) {
+            int damage = this->damagePercent();
+            int threshold = (int)entity->damage_loss_percent * 8 / 10;
+            if (damage >= threshold && damage > 0) {
+                this->smoke_damaged = true;
+                this->smoke_set->setModel(entity->smoke.type);
+                printf("[SMOKE] avion endommagé : dégâts %d %% (seuil %d %%, perte %u %%), modèle %d\n", damage, threshold, entity->damage_loss_percent, this->smoke_set->getModel());
+            }
+        }
+        if (this->smoke_damaged) {
+            this->emitSmokeTrail(dt);
         }
     }
     this->smoke_set->update(dt);
 }
+// Son du moteur de l'avion, tenu par l'avion à sa position : le mixer le place dans l'espace (version CD-ROM,
+// DigitalSFX_EngineTick_58BB4, SOUND_EFFECTS.md § 2.4). Cran 0 = coupé, 1 à 5 = MIL, 6 et plus = postcombustion ; transitions
+// arrêtées après 2,5 s, puis son en boucle. Quand un seul moteur est suivi (SCMission::engine_plane), les autres se taisent.
+void SCPlane::updateEngineSound() {
+    if (this->pilot == nullptr || this->pilot->mission == nullptr) {
+        return;
+    }
+    SCMission *mission = this->pilot->mission;
+    if (!this->pilot->is_active && this->pilot != mission->player) {
+        return;
+    }
+    int throttle = this->GetThrottle();
+    int notch = 0;
+    if (throttle > 0) {
+        notch = (std::max)(1, throttle / 10);
+    }
+    bool afb = notch >= 6;
+    bool heard = this->object != nullptr && this->object->alive && (!mission->engine_nearest_only || mission->engine_plane == this);
+    if (!heard) {
+        if (this->engine_sound != -1) {
+            printf("ENGINE %s: muet (%s)\n", this->pilot->actor_name.c_str(), this->object != nullptr && this->object->alive ? "pas le plus proche" : "detruit");
+            if (this->engine_sound != SoundEffectIds::ENGINE_OFF) {
+                mission->stopEffect((SoundEffectIds)this->engine_sound, this);
+            }
+            this->engine_sound = -1;
+        }
+        this->engine_previous_notch = notch;
+        return;
+    }
+    if (this->engine_sound != -1 && this->engine_sound != SoundEffectIds::ENGINE_OFF && !mission->isEffectPlaying((SoundEffectIds)this->engine_sound, this)) {
+        printf("ENGINE %s: son %d termine\n", this->pilot->actor_name.c_str(), this->engine_sound);
+        this->engine_sound = -1;
+    }
+    bool transition = this->engine_sound == SoundEffectIds::ENGINE_START_MIL || this->engine_sound == SoundEffectIds::ENGINE_START_AFB || this->engine_sound == SoundEffectIds::ENGINE_MIL_SHUT_DOWN || this->engine_sound == SoundEffectIds::ENGINE_AFB_TO_MIL;
+    if (transition) {
+        this->engine_sound_time += GameTimer::getInstance().getDeltaTime();
+        if (this->engine_sound_time > 2.5f) {
+            printf("ENGINE %s: transition %d arretee apres 2,5 s\n", this->pilot->actor_name.c_str(), this->engine_sound);
+            mission->stopEffect((SoundEffectIds)this->engine_sound, this);
+            this->engine_sound = -1;
+        }
+    }
+    int next = this->engine_sound;
+    const char *reason = "continue";
+    switch (this->engine_sound) {
+    case -1:
+    case SoundEffectIds::ENGINE_OFF:
+        if (notch == 0) {
+            next = SoundEffectIds::ENGINE_OFF;
+            reason = "cran 0";
+        } else if (this->engine_previous_notch == 0) {
+            next = afb ? SoundEffectIds::ENGINE_START_AFB : SoundEffectIds::ENGINE_START_MIL;
+            reason = "demarrage";
+        } else {
+            next = afb ? SoundEffectIds::ENGINE_AFB : SoundEffectIds::ENGINE_MIL;
+            reason = "boucle";
+        }
+        break;
+    case SoundEffectIds::ENGINE_MIL:
+        if (notch == 0) {
+            next = SoundEffectIds::ENGINE_SHUT_DOWN;
+            reason = "arret depuis MIL";
+        } else if (afb) {
+            next = SoundEffectIds::ENGINE_MIL_SHUT_DOWN;
+            reason = "MIL vers postcombustion";
+        }
+        break;
+    case SoundEffectIds::ENGINE_AFB:
+        if (notch == 0) {
+            next = SoundEffectIds::ENGINE_AFB_SHUT_DOWN;
+            reason = "arret depuis la postcombustion";
+        } else if (!afb) {
+            next = SoundEffectIds::ENGINE_AFB_TO_MIL;
+            reason = "postcombustion vers MIL";
+        }
+        break;
+    case SoundEffectIds::ENGINE_START_MIL:
+    case SoundEffectIds::ENGINE_AFB_TO_MIL:
+        if (notch == 0) {
+            next = SoundEffectIds::ENGINE_SHUT_DOWN;
+            reason = "arret depuis MIL";
+        } else if (afb) {
+            next = SoundEffectIds::ENGINE_MIL_SHUT_DOWN;
+            reason = "MIL vers postcombustion";
+        }
+        break;
+    case SoundEffectIds::ENGINE_START_AFB:
+    case SoundEffectIds::ENGINE_MIL_SHUT_DOWN:
+        if (notch == 0) {
+            next = SoundEffectIds::ENGINE_AFB_SHUT_DOWN;
+            reason = "arret depuis la postcombustion";
+        } else if (!afb) {
+            next = SoundEffectIds::ENGINE_AFB_TO_MIL;
+            reason = "postcombustion vers MIL";
+        }
+        break;
+    default:
+        break;
+    }
+    this->engine_previous_notch = notch;
+    if (next != this->engine_sound) {
+        printf("ENGINE %s: manette %d, cran %d, son %d -> %d (%s)\n", this->pilot->actor_name.c_str(), throttle, notch, this->engine_sound, next, reason);
+        if (this->engine_sound != -1 && this->engine_sound != SoundEffectIds::ENGINE_OFF) {
+            mission->stopEffect((SoundEffectIds)this->engine_sound, this);
+        }
+        this->engine_sound = next;
+        this->engine_sound_time = 0.0f;
+    }
+    if (this->engine_sound == -1 || this->engine_sound == SoundEffectIds::ENGINE_OFF) {
+        return;
+    }
+    bool loop = this->engine_sound == SoundEffectIds::ENGINE_MIL || this->engine_sound == SoundEffectIds::ENGINE_AFB;
+    mission->playOrUpdateEffect((SoundEffectIds)this->engine_sound, this, this->position, loop, mission->engine_gain);
+}
+
+// Toucher des roues sur la piste, contact accepté (Aircraft_OnCollision_9D910, effet 12), à la position de l'avion : joueur et IA.
+void SCPlane::playTouchDown() {
+    if (this->pilot == nullptr || this->pilot->mission == nullptr) {
+        return;
+    }
+    printf("SOUND: toucher des roues de %s\n", this->pilot->actor_name.c_str());
+    this->pilot->mission->playEffect(SoundEffectIds::TOUCH_DOWN, this->position);
+}
+
+// Aircraft_OnCollision_9D910 : un avion qui s'écrase laisse le cratère d'une MK-82 (masque 20h), du rayon de son chunk EXPL, 20 m
+// sans EXPL ; une seule fois.
+void SCPlane::makeCrashCrater() {
+    if (this->crached || this->pilot == nullptr || this->pilot->mission == nullptr || this->pilot->mission->area == nullptr) {
+        return;
+    }
+    RSEntity *entity = this->object->entity;
+    float radius = 20.0f;
+    if (entity->explos != nullptr && entity->explos->x > 0) {
+        radius = (float)entity->explos->x;
+    }
+    printf("CRATER: %s s'ecrase\n", this->pilot->actor_name.c_str());
+    this->pilot->mission->area->addCrater({this->x, this->y, this->z}, radius, ID_MK82);
+}
+
+// Débris d'un avion touché (chunk DEBR, Debris_SpawnFromDebrList_3844F) : debris_count débris tirés au hasard dans la liste ;
+// position = avion + aléa de ±dispersion sur chaque axe ; vitesse = 0,6 × vitesse de l'avion + vitesse de l'enregistrement + aléa.
+// Ils tombent avec les effets de la mission (SCExplosion, falling).
+void SCPlane::spawnDebris() {
+    if (this->pilot == nullptr || this->pilot->mission == nullptr || this->object == nullptr) {
+        return;
+    }
+    RSEntity *entity = this->object->entity;
+    if (entity == nullptr || entity->debris.empty() || entity->debris_count == 0) {
+        printf("DEBRIS: %s touche, pas de chunk DEBR\n", this->pilot->actor_name.c_str());
+        return;
+    }
+    SCMission *mission = this->pilot->mission;
+    Vector3D source_velocity = this->worldVelocity();
+    int spawned = 0;
+    for (int i = 0; i < entity->debris_count; i++) {
+        RSEntity::DEBR *debr = entity->debris[(size_t)(std::rand() % (int)entity->debris.size())];
+        if (debr->objct == nullptr || debr->objct->animations.empty()) {
+            continue;
+        }
+        // repère du jeu (c0 est, c1 nord, c2 haut) vers libRealSpace : x = c0, y = c2, z = -c1
+        float spread[3];
+        float speed[3];
+        for (int k = 0; k < 3; k++) {
+            int d = debr->position_spread[k];
+            int j = debr->velocity_spread[k];
+            spread[k] = d > 0 ? (float)(std::rand() % (2 * d + 1) - d) : 0.0f;
+            speed[k] = (float)debr->velocity[k] + (j > 0 ? (float)(std::rand() % (2 * j + 1) - j) : 0.0f);
+        }
+        Vector3D position = {this->position.x + spread[0], this->position.y + spread[2], this->position.z - spread[1]};
+        SCExplosion *piece = new SCExplosion(debr->objct, position);
+        piece->falling = true;
+        piece->area = mission->area;
+        piece->life_left = (float)debr->objct->debris_life_frames * 2 * ORIGINAL_FRAME_SECONDS;
+        piece->velocity = {source_velocity.x * 0.6f + speed[0], source_velocity.y * 0.6f + speed[2], source_velocity.z * 0.6f - speed[1]};
+        mission->explosions.push_back(piece);
+        spawned++;
+    }
+    printf("DEBRIS: %s touche, %d debris (%zu modeles, %d demandes)\n", this->pilot->actor_name.c_str(), spawned, entity->debris.size(), entity->debris_count);
+}
+
 void SCPlane::RenderSmoke() {
     this->smoke_set->render(Renderer.camera.getPosition());
 }
@@ -1593,7 +1851,8 @@ void SCPlane::fireStation(int weapon_hard_point_id, SCMissionActors *target, SCM
             }
         }
     }
-    this->weapon_timers[slot] = launcher->wdat->fire_interval;
+    // fire_interval 0 (canon) : un coup par image de l'original, 25 par seconde
+    this->weapon_timers[slot] += (std::max)(launcher->wdat->fire_interval, ORIGINAL_FRAME_SECONDS);
 }
 void SCPlane::launchDirect(int weapon_hard_point_id, SCMissionActors *target, SCMission *mission) {
     SCWeaponLoadoutHardPoint *weap_loadout{nullptr};
@@ -1609,7 +1868,7 @@ void SCPlane::launchDirect(int weapon_hard_point_id, SCMissionActors *target, SC
     switch (wobj->wdat->weapon_id) {
         case ID_20MM:
             weap = new GunSimulatedObject();
-            this->pilot->mission->playOrUpdateEffect(SoundEffectIds::GUN_FIRE, this, (this->position - Renderer.getCamera()->getPosition()).Length());
+            this->pilot->mission->playOrUpdateEffect(SoundEffectIds::GUN_FIRE, this, this->position);
             initial_trust = this->getWeaponIntialVector(1000.0f); // coefficient ajustable
             initial_trust = this->applyGunSpread(initial_trust, 0.4f); // ~0.4° de dispersion
 
@@ -1642,7 +1901,7 @@ void SCPlane::launchDirect(int weapon_hard_point_id, SCMissionActors *target, SC
         case ID_AGM65D:
             initial_trust = this->getWeaponIntialVector(1.0f);
             initial_trust.Scale(1.0f/(float)tps);
-            this->pilot->mission->playEffect(SoundEffectIds::AIM9_SHOOT, this->position);
+            this->playMissileLaunch(wobj->wdat->weapon_id);
             weap = new AgmSimulatedObject();
             weap->target = target;
             weap->guidance = true;
@@ -1651,7 +1910,7 @@ void SCPlane::launchDirect(int weapon_hard_point_id, SCMissionActors *target, SC
         default:
             initial_trust = this->getWeaponIntialVector(1.0f);
             initial_trust.Scale(1.0f/(float)tps);
-            this->pilot->mission->playEffect(SoundEffectIds::AIM9_SHOOT, this->position);
+            this->playMissileLaunch(wobj->wdat->weapon_id);
             weap = new SCSimulatedObject();
             weap->target = target;
         break;
@@ -2057,7 +2316,13 @@ void SCPlane::simulateKinematic(float dt) {
     this->ptw.rotateM(tenthOfDegreeToRad(this->pitch), 1, 0, 0);
     this->ptw.rotateM(tenthOfDegreeToRad(this->roll), 0, 0, 1);
     this->forward = Vector3D(-this->ptw.v[2][0], -this->ptw.v[2][1], -this->ptw.v[2][2]);
-    this->groundlevel = this->area->getY(this->x, this->z);
+    this->groundlevel = this->area->getY(this->x, this->z) + this->ground_clearance;
+    // toucher des roues en mode cinématique : l'avion passe au niveau du sol sur une piste (la première image ne fait que relever l'état)
+    int touching = this->y <= this->groundlevel + 0.5f ? 1 : 0;
+    if (this->kinematic_ground == 0 && touching == 1 && this->isOnRunWay()) {
+        this->playTouchDown();
+    }
+    this->kinematic_ground = touching;
     this->syncKinematicVelocity(dt);
 }
 

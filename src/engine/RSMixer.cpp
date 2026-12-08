@@ -64,6 +64,14 @@ void RSMixer::init() {
     if (this->audioFormat != AUDIO_S16SYS && this->audioFormat != AUDIO_F32SYS) {
         printf("RSMixer: format audio 0x%04X non gere, musique muette\n", this->audioFormat);
     }
+    this->outputOpened = true;
+    this->initEngine(this->sampleRate);
+    Mix_HookMusic(RSMixer::musicHook, this);
+    Mix_ChannelFinished(ChannelFinishedCallback);
+}
+
+void RSMixer::initEngine(int rate) {
+    this->sampleRate = rate;
     {
         Config &cfg = Config::getInstance();
         int profile = cfg.getInt("Sound", "midi_music", 0);
@@ -120,13 +128,22 @@ void RSMixer::init() {
         xmi.init(this->device.get());
         sequencer.init(&xmi, &this->music->timbres);
     }
-    Mix_HookMusic(RSMixer::musicHook, this);
-    Mix_ChannelFinished(ChannelFinishedCallback);
 }
 
 RSMixer::~RSMixer() {
     // Signaler arrêt avec un atomic bool serait préférable
     shuttingDown = true;
+
+    if (!this->outputOpened) {
+        if (this->music) {
+            delete this->music;
+            this->music = nullptr;
+        }
+        if (g_rsmixer_instance == this) {
+            g_rsmixer_instance = nullptr;
+        }
+        return;
+    }
 
     // Plus de rendu musical : le crochet est retire avant tout le reste
     Mix_HookMusic(nullptr, nullptr);
@@ -646,33 +663,124 @@ void RSMixer::playOrUpdateSoundFx(int effect, const void *emitter, float distanc
     printf("SFX effect=%d channel=%d volume=%d\n", effect, c, volume);
 }
 
+void RSMixer::playEffectAt(int effect, uint8_t *voc, size_t vocSize, const Vector3D &position, float distance) {
+    (void)position;
+    if (voc != nullptr) {
+        this->playSoundVocAtDistance(voc, vocSize, distance);
+        return;
+    }
+    this->playSoundFxAtDistance(effect, distance);
+}
+
+void RSMixer::playOrUpdateEffectAt(int effect, uint8_t *voc, size_t vocSize, const void *emitter, const Vector3D &position, float distance, bool loop, float gain) {
+    (void)position;
+    if (voc == nullptr) {
+        this->playOrUpdateSoundFx(effect, emitter, distance);
+        return;
+    }
+    if (shuttingDown) {
+        return;
+    }
+    int volume = distanceVolume(distance);
+    int mix_volume = (int)((float)(volume * MIX_MAX_VOLUME / 100) * gain);
+    for (auto &kv : vocEmitters) {
+        int c = kv.first;
+        if (kv.second == emitter && vocData[c] == voc && Mix_Playing(c) != 0) {
+            if (volume == 0) {
+                Mix_HaltChannel(c);
+            } else {
+                Mix_Volume(c, mix_volume);
+            }
+            return;
+        }
+    }
+    if (volume == 0) {
+        return;
+    }
+    int c = this->playSoundVocOnFreeChannel(voc, vocSize, loop ? -1 : 0);
+    if (c < 0) {
+        return;
+    }
+    Mix_Volume(c, mix_volume);
+    vocEmitters[c] = emitter;
+    vocData[c] = voc;
+}
+
+bool RSMixer::isEffectPlaying(int effect, uint8_t *voc, const void *emitter) {
+    if (shuttingDown) {
+        return false;
+    }
+    if (voc != nullptr) {
+        for (auto &kv : vocEmitters) {
+            if (kv.second == emitter && vocData[kv.first] == voc && Mix_Playing(kv.first) != 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (!this->music) {
+        return false;
+    }
+    auto set = this->music->soundfx_musics.find(0);
+    if (set == this->music->soundfx_musics.end() || effect < 0 || effect >= (int)set->second.size()) {
+        return false;
+    }
+    MemMusic *fx = set->second[effect];
+    std::lock_guard<std::recursive_mutex> lock(engineMutex);
+    for (int c = 0; c < SFX_CHANNELS; c++) {
+        if (sfxHandle[c] >= 0 && sfxEffect[c] == fx && sfxEmitter[c] == emitter) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void RSMixer::stopSoundVoc(uint8_t *voc, const void *emitter) {
+    if (shuttingDown) {
+        return;
+    }
+    for (auto &kv : vocEmitters) {
+        if (kv.second == emitter && vocData[kv.first] == voc && Mix_Playing(kv.first) != 0) {
+            Mix_HaltChannel(kv.first);
+        }
+    }
+}
+
+bool RSMixer::isSpatial() {
+    return false;
+}
+
 // ---------------------------------------------------------------------------------------
 // VOC (inchange : canaux SDL_mixer)
 // ---------------------------------------------------------------------------------------
 
 void RSMixer::playSoundVoc(uint8_t *data, size_t vocSize) {
+    this->playSoundVocOnFreeChannel(data, vocSize, 0);
+}
+
+int RSMixer::playSoundVocOnFreeChannel(uint8_t *data, size_t vocSize, int loops) {
     if (shuttingDown || !data) {
-        return;
+        return -1;
     }
 
     // Ne pas stocker le pointeur data, faire une copie si nécessaire
     SDL_RWops *rw = SDL_RWFromConstMem(data, static_cast<int>(vocSize));
     if (!rw) {
         printf("Erreur création RWops: %s\n", SDL_GetError());
-        return;
+        return -1;
     }
 
     Mix_Chunk *chunk = Mix_LoadWAV_RW(rw, 1); // 1 = SDL_RWops sera automatiquement libéré
     if (!chunk) {
         printf("Erreur chargement VOC: %s\n", Mix_GetError());
-        return;
+        return -1;
     }
 
-    int ch = Mix_PlayChannel(-1, chunk, 0);
+    int ch = Mix_PlayChannel(-1, chunk, loops);
     if (ch == -1) {
         printf("Erreur lecture son: %s\n", Mix_GetError());
         Mix_FreeChunk(chunk);
-        return;
+        return -1;
     }
     Mix_Volume(ch, MIX_MAX_VOLUME);
     vocEmitters.erase(ch);
@@ -685,6 +793,7 @@ void RSMixer::playSoundVoc(uint8_t *data, size_t vocSize) {
     }
 
     channel = ch;
+    return ch;
 }
 
 void RSMixer::playSoundVoc(uint8_t *data, size_t vocSize, int channel, int loop) {
@@ -811,5 +920,9 @@ void RSMixer::setVolume(int volume, int channel) {
     }
 }
 void RSMixer::switchBank(uint8_t bank) {
+    // correction : sans périphérique audio, music n'est pas créé (playMusic le vérifie déjà)
+    if (!this->music) {
+        return;
+    }
     this->music->SwitchBank(bank);
 }

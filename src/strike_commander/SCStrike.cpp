@@ -104,12 +104,7 @@ void SCStrike::renderVirtualCockpit() {
     }
     this->afterCockpitSceneRendered();
 }
-/**
- * @brief Constructor
- *
- * Initializes the SCStrike object with a default camera position and
- * other variables.
- */
+
 SCStrike::SCStrike() {
     this->camera_mode = 0;
     this->camera_pos = {-169.0f, 79.0f, -189.0f};
@@ -144,6 +139,11 @@ void SCStrike::registerSimulatorInputs() {
     
 }
 void SCStrike::autopilotCompute() {
+    // correction : sans point de navigation (mission sans plan de vol du joueur), pas de pilote automatique au lieu
+    // d'une lecture hors du tableau
+    if (this->nav_point_id >= this->current_mission->waypoints.size()) {
+        return;
+    }
     Vector2D destination = {this->current_mission->waypoints[this->nav_point_id]->spot->position.x,
                             this->current_mission->waypoints[this->nav_point_id]->spot->position.z};
     this->autopilot_target_azimuth = atan2(this->player_plane->x-destination.x, this->player_plane->z-destination.y);
@@ -166,8 +166,6 @@ void SCStrike::autopilotCompute() {
                 continue;
             }
             printf("check collision with Areas: %s\n", area->AreaName);
-            // Trajet a l'altitude d'arrivee (dest_y) : la zone n'est traversee que si cette altitude est dans sa plage,
-            // comme AREA::contains ; une sphere y est coupee en un disque.
             float flight_y = dest_y;
             float circle_radius = area->radius;
             if (area->AreaType == 'S') {
@@ -204,18 +202,16 @@ void SCStrike::autopilotCompute() {
                 }
                 continue;
             }
-            // Boite : de X - ouest a X + est, de Z - nord a Z + sud (le nord est vers -Z).
+        
             float left   = area->position.x - area->west;
             float right  = area->position.x + area->east;
             float top    = area->position.z - area->north;
             float bottom = area->position.z + area->south;
 
-            // Lambda to test if a point is inside the rectangle.
             auto pointInRect = [&](const Vector2D &pt) -> bool {
                 return (pt.x >= left && pt.x <= right && pt.y >= top && pt.y <= bottom);
             };
             if (pointInRect(origine)) {
-                // we know we are in this area already
                 printf("We are in area: %s\n", area->AreaName);
                 continue;
             }
@@ -240,7 +236,6 @@ void SCStrike::autopilotCompute() {
                 return std::nullopt;
             };
 
-            // Define rectangle edges (using two points per edge).
             Vector2D r1 = {left, top};
             Vector2D r2 = {right, top};
             Vector2D r3 = {right, bottom};
@@ -251,7 +246,6 @@ void SCStrike::autopilotCompute() {
             std::optional<Vector2D> i3 = doLinesIntersect(origine, destination, r3, r4);
             std::optional<Vector2D> i4 = doLinesIntersect(origine, destination, r4, r1);
 
-            // Check if the segment (origin,destination) intersects any rectangle edge.
             if (i1 != std::nullopt ||
                 i2 != std::nullopt ||
                 i3 != std::nullopt ||
@@ -285,7 +279,6 @@ void SCStrike::autopilotCompute() {
                 selectedPoint = pt;
             }
         }
-        // Un metre au-dela du bord, vers la destination : le point est dans la zone malgre l'arrondi (AREA::contains).
         float to_x = destination.x - selectedPoint.x;
         float to_z = destination.y - selectedPoint.y;
         float to_length = sqrtf(to_x * to_x + to_z * to_z);
@@ -326,7 +319,6 @@ void SCStrike::autopilotCompute() {
     for (auto team: this->current_mission->friendlies) {
         if (team->is_active) {
             if (team->plane != nullptr && team->plane != this->player_plane) {
-                // ailier en mode cinematique (formation, pilote automatique) : simulateKinematic ecraserait l'attitude
                 if (team->pilot != nullptr) {
                     team->pilot->disengageAutopilot();
                     team->pilot->CmdKinematic(false, team->plane->worldVelocity(), team->plane->forward, team->pilot->NosePitch());
@@ -352,22 +344,11 @@ void SCStrike::autopilotCompute() {
         }
     }
     this->camera_mode = View::AUTO_PILOT;
-    this->autopilot_timeout = 400;
+    this->autopilot_timeout = 400.0f;
 }
 
-/**
- * @brief Handle keyboard events
- *
- * This function peeks at the SDL event queue to check for keyboard events.
- * If a key is pressed, it updates the game state based on the key pressed.
- * The supported keys are escape, space, and return.
- *
- * @return None
- */
-// Appui sur la détente : tir de l'arme choisie.
 void SCStrike::firePrimary() {
     if (target != nullptr) {
-        // WeaponSystem_FrameUpdate_3F8C0 : le missile ne recoit la cible que si le point d'emport est accroche (+0x0B)
         SCMissionActors *weapon_target = target;
         SCWeaponLoadoutHardPoint *station = this->player_plane->weaps_load[this->player_plane->selected_weapon];
         if (station != nullptr && station->objct->wdat->weapon_aspec != 0 && !this->player_plane->seekerLocks(station->objct, target)) {
@@ -377,8 +358,6 @@ void SCStrike::firePrimary() {
         this->cockpit->is_shooting = true;
     }
 }
-
-// Touche des armes : arme suivante et mode du viseur.
 void SCStrike::selectNextWeapon() {
     if (this->cockpit->show_weapons) {
         int nb_hardpoint = this->player_plane->object->entity->hpts.size() / 2 + 1;
@@ -442,8 +421,6 @@ void SCStrike::selectNextWeapon() {
         this->mfd_timeout = 400;
     }
 }
-
-// Table des touches du simulateur de Strike Commander : action → fonction membre.
 std::map<int, SCStrike::KeyCommand> SCStrike::buildKeyCommandTable() {
     std::map<int, KeyCommand> table;
     table[SimActionOfst::THROTTLE_UP] = { &SCStrike::keyThrottleUp, true };
@@ -499,8 +476,6 @@ std::map<int, SCStrike::KeyCommand> SCStrike::buildKeyCommandTable() {
     table[SimActionOfst::COMM_RADIO_M7] = { &SCStrike::keyCommRadioM7 };
     table[SimActionOfst::COMM_RADIO_M8] = { &SCStrike::keyCommRadioM8 };
     table[SimActionOfst::RADAR_MODE_TOGGLE] = { &SCStrike::keyRadarModeToggle };
-    table[SimActionOfst::SPEC_KEY_1] = { &SCStrike::keySpecKey1 };
-    table[SimActionOfst::SPEC_KEY_2] = { &SCStrike::keySpecKey2 };
     table[SimActionOfst::WEAPON_MODE_TOGGLE] = { &SCStrike::keyWeaponModeToggle };
     table[SimActionOfst::INFINIT_AMMO_TOGGLE] = { &SCStrike::keyInfiniteAmmoToggle };
     table[SimActionOfst::SINGLE_TARGET_MODE] = { &SCStrike::keySingleTargetMode };
@@ -510,7 +485,6 @@ std::map<int, SCStrike::KeyCommand> SCStrike::buildKeyCommandTable() {
     return table;
 }
 
-// Construite au premier appel, puis partagée par tous les SCStrike.
 const std::map<int, SCStrike::KeyCommand> &SCStrike::keyCommandTable() {
     static const std::map<int, KeyCommand> table = SCStrike::buildKeyCommandTable();
     return table;
@@ -525,12 +499,11 @@ void SCStrike::checkKeyboard(void) {
 
     msy = dy - (Screen->logical_height / 2);
     msx = dx - (Screen->logical_width / 2);
-    //Mouse.setPosition({(int)dx, (int)dy});
-    // Panneau CONFIGURATION ouvert : les commandes de vol sont ignorées.
+
     if (this->flight_options != nullptr && this->flight_options->is_open) {
         return;
     }
-    // ALT+O (Input_AltKeyCommands_26F7E), liaison avec KEY_MOD_ALT.
+
     if (m_keyboard->isActionJustPressed(CreateAction(InputAction::SIM_START, SimActionOfst::FLIGHT_OPTIONS))) {
         this->openFlightOptions();
         return;
@@ -551,7 +524,7 @@ void SCStrike::checkKeyboard(void) {
         this->pilote_lookat.x = ((Screen->width / 360) * msx) / 6;
         this->pilote_lookat.y = ((Screen->height / 360) * msy) / 6;
     }
-    // Après un écrasement ou une éjection, seules les touches when_disabled agissent.
+
     bool disabled = this->player_plane->crached || this->player_plane->ejected;
     if (!disabled) {
         this->cockpit->is_shooting = false;
@@ -576,19 +549,33 @@ void SCStrike::checkKeyboard(void) {
     } else {
         this->player_plane->rudder = (std::clamp)(this->player_plane->rudder, -10.0f, 10.0f);
     }
-    float lx = m_keyboard->getActionValue(CreateAction(InputAction::SIM_START, SimActionOfst::CONTROLLER_STICK_LEFT_X)); 
-    float ly = m_keyboard->getActionValue(CreateAction(InputAction::SIM_START, SimActionOfst::CONTROLLER_STICK_LEFT_Y)); 
 
-    float rx = m_keyboard->getActionValue(CreateAction(InputAction::SIM_START, SimActionOfst::CONTROLLER_STICK_RIGHT_X));
-    float ry = m_keyboard->getActionValue(CreateAction(InputAction::SIM_START, SimActionOfst::CONTROLLER_STICK_RIGHT_Y));
+    float roll = m_keyboard->getActionValue(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_ROLL));
+    float pitch = m_keyboard->getActionValue(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_PITCH));
+    float yaw = m_keyboard->getActionValue(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_RUDDER));
+    float gas = m_keyboard->getActionValue(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_THROTTLE));
+    float rx = m_keyboard->getActionValue(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_LOOK_X));
+    float ry = m_keyboard->getActionValue(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_LOOK_Y));
 
-    if (fabs(lx) > 0.1f) {
-        this->player_plane->control_stick_x = static_cast<int>(lx * (Screen->width/2.5f));
+    if (fabs(roll) > 0.02f || fabs(pitch) > 0.02f) {
+        this->player_plane->SetNormalizedStick(true, roll, pitch);
+        this->axis_stick = true;
         this->mouse_control = false;
+    } else if (this->axis_stick) {
+        this->player_plane->SetNormalizedStick(false, 0.0f, 0.0f);
+        this->player_plane->control_stick_x = 0;
+        this->player_plane->control_stick_y = 0;
+        this->axis_stick = false;
     }
-    if (fabs(ly) > 0.1f) {
-        this->player_plane->control_stick_y = static_cast<int>(-ly * (Screen->height/2.5f));
-        this->mouse_control = false;
+    if (fabs(yaw) > 0.02f) {
+        this->player_plane->rudder = yaw * 10.0f;
+        this->rudder_pressed = true;
+    }
+    if (fabs(gas - this->throttle_axis) > 0.02f) {
+        if (this->throttle_axis > -1.5f) {
+            this->player_plane->SetThrottle(static_cast<int>(std::lround((1.0f - gas) * 50.0f)));
+        }
+        this->throttle_axis = gas;
     }
     if (fabs(rx) > 0.1f) {
         this->pilote_lookat.x = static_cast<int>((rx * Screen->width) / 6);
@@ -607,16 +594,43 @@ void SCStrike::checkKeyboard(void) {
 }
 
 void SCStrike::keyEndMission() {
-    if (!this->confirmEndMission()) {
+    this->openFlightOptions();
+    this->flight_options->openExitGame(SCFlightOptions::EXIT_MODE_ESCAPE);
+}
+
+void SCStrike::updateEndPanel(SCFlightOptions::ExitMode mode) {
+    if (this->end_panel_time < 0.0f) {
         return;
     }
-    // Code du jeu pour cette touche non etabli ; regle conservee : ecrasement = 2.
+    this->end_panel_time += GameTimer::getInstance().getDeltaTime();
+    if (this->end_panel_time < 4.0f) {
+        return;
+    }
+    this->end_panel_time = -1.0f;
+    printf("MISSION: fin de la sequence, ecran EXIT GAME (mode %d)\n", (int)mode);
+    this->openFlightOptions();
+    this->flight_options->openExitGame(mode);
+}
+
+void SCStrike::endMission() {
     if (this->current_mission->exit_code == 0) {
         this->current_mission->setExitCode(this->player_plane->crached ? 2 : 1, "touche fin de mission");
     }
-    Mixer.stopSound();
-    Mixer.stopSound(5);
-    Mixer.stopAllSoundFx();
+    this->stopAllSounds("fin de mission demandee");
+}
+
+void SCStrike::restartMission() {
+    std::string mission_name = this->miss_file_name;
+    printf("MISSION: redemarrage de %s\n", mission_name.c_str());
+    this->stopAllSounds("redemarrage de la mission");
+    for (auto object : this->simulated_objects) {
+        delete object;
+    }
+    this->simulated_objects.clear();
+    this->ejected_object = nullptr;
+    this->autopilot_timeout = 0.0f;
+    this->end_panel_time = -1.0f;
+    this->setMission(mission_name.c_str());
 }
 
 void SCStrike::keyRudderLeft() {
@@ -632,52 +646,15 @@ void SCStrike::keyRudderRight() {
 void SCStrike::keyThrottleUp() {
     if (this->player_plane->GetThrottle() == 0) {
         this->player_plane->SetThrottle(21);
-        if (this->current_mission->sound.sounds.size() > 0) {
-            MemSound *engine = this->current_mission->sound.effect(SoundEffectIds::ENGINE_START_MIL);
-            if (engine != nullptr) {
-                Mixer.playSoundVoc(engine->data, engine->size, 5, 0);
-            }
-        }
     }
     if (this->player_plane->GetThrottle() < 100) {
         this->player_plane->SetThrottle(this->player_plane->GetThrottle() + 1);
-    }
-    if (this->current_mission->sound.sounds.size() > 0) {
-        if (!Mixer.isSoundPlaying(5)) {
-            if (this->player_plane->GetThrottle() > 0 && this->player_plane->GetThrottle() < 60) {
-                MemSound *engine = this->current_mission->sound.effect(SoundEffectIds::ENGINE_MIL);
-                if (engine != nullptr) {
-                    Mixer.playSoundVoc(engine->data, engine->size, 5, -1);
-                }
-            } else if (this->player_plane->GetThrottle() >= 60) {
-                MemSound *engine = this->current_mission->sound.effect(SoundEffectIds::ENGINE_AFB);
-                if (engine != nullptr) {
-                    Mixer.playSoundVoc(engine->data, engine->size, 5, -1);
-                }
-            }
-        }
     }
 }
 
 void SCStrike::keyThrottleDown() {
     if (this->player_plane->GetThrottle() > -30) {
         this->player_plane->SetThrottle(this->player_plane->GetThrottle() - 1);
-    }
-    if (this->player_plane->GetThrottle() == 0) {
-        if (!Mixer.isSoundPlaying(5)) {
-            MemSound *engine = nullptr;
-            int can_repeat = 0;
-            if (this->player_plane->GetThrottle() > 0 && this->player_plane->GetThrottle() < 60) {
-                engine = this->current_mission->sound.effect(SoundEffectIds::ENGINE_MIL);
-                can_repeat = -1;
-            } else if (this->current_mission->sound.sounds.size() > 0) {
-                engine = this->current_mission->sound.effect(SoundEffectIds::ENGINE_MIL_SHUT_DOWN);
-                can_repeat = 0;
-            }
-            if (engine != nullptr) {
-                Mixer.playSoundVoc(engine->data, engine->size, 5, can_repeat);
-            }
-        }
     }
 }
 
@@ -695,19 +672,7 @@ void SCStrike::keyAutopilot() {
 
 void SCStrike::keyLandingGear() {
     this->player_plane->SetWheel();
-    if (this->current_mission->sound.sounds.size() > 0) {
-        if (this->player_plane->GetWheel()) {
-            MemSound *gears = this->current_mission->sound.effect(SoundEffectIds::GEARS_UP);
-            if (gears != nullptr) {
-                Mixer.playSoundVoc(gears->data, gears->size, 4, 0);
-            }
-        } else {
-            MemSound *gears = this->current_mission->sound.effect(SoundEffectIds::GEARS_DOWN);
-            if (gears != nullptr) {
-                Mixer.playSoundVoc(gears->data, gears->size, 4, 0);
-            }
-        }
-    }
+    this->current_mission->playEffect(this->player_plane->GetWheel() ? SoundEffectIds::GEARS_UP : SoundEffectIds::GEARS_DOWN, this->player_plane->position);
 }
 
 void SCStrike::keyToggleBrakes() {
@@ -735,7 +700,7 @@ void SCStrike::keyMfdWeapons() {
 }
 
 void SCStrike::keyShowNavMap() {
-    SCNavMap *nav_screen = new SCNavMap();
+    SCNavMap *nav_screen = SCNavMap::create();
     nav_screen->init();
     nav_screen->SetName((char *)this->current_mission->world->tera.c_str());
     nav_screen->mission = this->current_mission;
@@ -774,6 +739,8 @@ void SCStrike::keyCommRadio() {
 void SCStrike::keyEject() {
     this->cockpit->frame = 0;
     this->camera_mode = View::EJECT_VIEW_P1;
+    this->eject_cam_y_offset = 15.0f;
+    this->eject_cam_z_offset = -20.0f;
     this->player_plane->ejected = true;
 }
 
@@ -870,18 +837,10 @@ void SCStrike::keySingleTargetMode() {
     }
 }
 
-// Cran de manette des gaz : son moteur militaire sous 60 %, postcombustion au-delà.
 void SCStrike::setThrottlePreset(int throttle) {
     this->player_plane->SetThrottle(throttle);
-    if (this->current_mission->sound.sounds.size() > 0) {
-        MemSound *engine = this->current_mission->sound.effect(throttle < 60 ? SoundEffectIds::ENGINE_MIL : SoundEffectIds::ENGINE_AFB);
-        if (engine != nullptr) {
-            Mixer.playSoundVoc(engine->data, engine->size, 5, -1);
-        }
-    }
 }
 
-// Les crans 10 à 50 partagent leurs touches avec les messages radio : inactifs quand le menu radio est ouvert.
 void SCStrike::keyThrottle10() {
     if (!this->cockpit->show_comm) {
         this->setThrottlePreset(10);
@@ -932,7 +891,6 @@ void SCStrike::keyThrottle100() {
     this->setThrottlePreset(100);
 }
 
-// Menu radio ouvert : premier appui, choix du destinataire ; second appui, envoi du message.
 void SCStrike::sendCommRadioMessage(int message) {
     if (!this->cockpit->show_comm) {
         return;
@@ -1029,7 +987,6 @@ void SCStrike::findTarget() {
     const float target_range = 30000.0f;
     const float target_range_sq = target_range * target_range;
 
-    // 1. Collecter tous les ennemis valides dans la portée
     std::vector<int> candidates;
     for (int i = 0; i < (int)this->current_mission->enemies.size(); i++) {
         auto enemy = this->current_mission->enemies[i];
@@ -1049,7 +1006,6 @@ void SCStrike::findTarget() {
     }
 
     if (candidates.empty()) {
-        // Aucune cible disponible
         this->current_target = -1;
         this->target = nullptr;
         this->current_mission->player->target = nullptr;
@@ -1057,7 +1013,6 @@ void SCStrike::findTarget() {
         return;
     }
 
-    // 2. Trier les candidats par distance croissante
     std::sort(candidates.begin(), candidates.end(), [&](int a, int b) {
         auto ea = this->current_mission->enemies[a];
         auto eb = this->current_mission->enemies[b];
@@ -1070,8 +1025,7 @@ void SCStrike::findTarget() {
         return (dxa*dxa + dya*dya + dza*dza) < (dxb*dxb + dyb*dyb + dzb*dzb);
     });
 
-    // 3. Trouver la position de la cible actuelle dans la liste
-    int nextIndex = 0; // Par défaut: premier candidat (le plus proche)
+    int nextIndex = 0;
     for (int i = 0; i < (int)candidates.size(); i++) {
         if (candidates[i] == this->current_target) {
             // Cycler vers le suivant
@@ -1080,22 +1034,13 @@ void SCStrike::findTarget() {
         }
     }
 
-    // 4. Appliquer la nouvelle cible
     int selectedEnemyIndex = candidates[nextIndex];
     this->current_target = selectedEnemyIndex;
     this->target = this->current_mission->enemies[selectedEnemyIndex];
     this->current_mission->player->target = this->target;
     this->cockpit->target = this->target->object;
 }
-/**
- * SCStrike::Init
- *
- * Initialize the game state with default values and a starting mission.
- *
- * This function initializes the game state by setting the mouse control
- * flag to false, setting the mission to "TEMPLATE.IFF", initializing the
- * cockpit object, and setting the pilot's lookat position to the origin.
- */
+
 void SCStrike::start(void) {
     IActivity::start();
     if (this->current_mission != nullptr) {
@@ -1124,19 +1069,9 @@ RSEntity * SCStrike::loadWeapon(std::string name) {
     return nullptr;
 }
 
-/**
- * SetMission
- *
- * Sets the current mission to the one specified in the missionName argument.
- *
- * This function initializes the game state by setting the mission to the one
- * specified in the missionName argument, clearing the list of AI planes,
- * initializing the cockpit object, and setting the pilot's lookat position to
- * the origin. It also loads the necessary data from the mission file, such as
- * the player's coordinates and the objects in the mission.
- *
- * @param[in] missionName The name of the mission file to load.
- */
+SCFlightOptions *SCStrike::createFlightOptions() {
+    return new SCFlightOptions();
+}
 SCCockpit *SCStrike::createCockpit() {
     return new SCCockpit();
 }
@@ -1151,7 +1086,6 @@ void SCStrike::initCockpit() {
     this->cockpit->current_mission = this->current_mission;
     this->cockpit->nav_point_id = &this->nav_point_id;
     delete this->virtual_cockpit;
-    // The virtual cockpit depends on the cockpit type, only known after init().
     this->virtual_cockpit = this->createVirtualCockpit(this->cockpit);
 }
 SCMission *SCStrike::createMission(char const *missionName) {
@@ -1165,8 +1099,6 @@ void SCStrike::setMission(char const *missionName) {
     } 
     this->miss_file_name = missionName;
     this->current_mission = this->createMission(missionName);
-    ai_planes.clear();
-    ai_planes.shrink_to_fit();
     
     MISN_PART *playerCoord = this->current_mission->player->object;
     this->area = this->current_mission->area;
@@ -1184,12 +1116,20 @@ void SCStrike::setMission(char const *missionName) {
     this->player_plane->object = playerCoord;
     float ground = this->area->getY(new_position.x, new_position.z);
     if (fabs(ground - new_position.y) > 10.0f) {
+        this->player_plane->on_ground = 0;
         this->player_plane->SetThrottle(100);
         this->player_plane->SetWheel();
         this->player_plane->vz = -20;
+        // départ en vol : au moins la vitesse minimale de la mission le long du nez, sinon l'avion décroche
+        float min_air_speed = this->current_mission->minAirSpeed(this->player_plane);
+        float start_speed = this->player_plane->velocity.Length();
+        if (start_speed < min_air_speed) {
+            float start_yaw = tenthOfDegreeToRad(this->player_plane->yaw);
+            this->player_plane->velocity = Vector3D(-sinf(start_yaw) * min_air_speed, 0.0f, -cosf(start_yaw) * min_air_speed);
+            printf("STRIKE: depart en vol a %.0f m d'altitude, vitesse %.1f m/s portee a %.1f m/s\n", new_position.y - ground, start_speed, min_air_speed);
+        }
         this->player_plane->Simulate();
     }
-    // MissionScenario_LoadFromIFF_A8C44 : sans PLYR, l'avion garde les armes de son fichier.
     if (this->player_loadout && GameState.weapon_load_out.size() > 1) {
         this->player_plane->object->entity->weaps.clear();
         std::unordered_map<weapon_type_shp_id, std::string> weapon_names = {
@@ -1220,16 +1160,13 @@ void SCStrike::setMission(char const *missionName) {
             this->player_plane->object->entity->weaps.push_back(weap);
             loaded[weapon_type_shp_id(GameState.weapon_load_out[i])] = true;
         }
-        // Chargement PLYR : remplace l'emport posé au chargement de la mission (WeaponSys_LoadFormWEAP_9EF74).
         this->player_plane->InitLoadout();
     }
     this->current_mission->takeTeamWeaponsFromStock(this->player_loadout);
     this->player_prof = this->current_mission->player->profile;
     this->initCockpit();
 
-    // Déclencheur : plan d'ouverture STARTCAM. camera_mode suit le directeur : on
-    // le pose direct sur CAM_DIRECTOR et on synchronise last_director_view.
-    SCCameraSequence::s_debug = false;   // trace stdout pour le debug caméra
+    SCCameraSequence::s_debug = false;
     this->camera_mode = View::CAM_DIRECTOR;
     this->last_director_view = View::CAM_DIRECTOR;
     CameraViewRequest startcam;
@@ -1264,8 +1201,6 @@ void SCStrike::setCameraFollow(SCPlane *plane) {
     float cosE = cos(r_elev), sinE = sin(r_elev);
     float cosA = cos(r_azim), sinA = sin(r_azim);
 
-    // Compute the up vector as the second column of the composite rotation matrix
-    // R = Ry(azim) * Rx(elev) * Rz(twist)
     Vector3D up;
     up.x = -cosA * sinT + sinA * sinE * cosT;
     up.y = cosE * cosT;
@@ -1323,7 +1258,6 @@ void SCStrike::setCameraLookat(Vector3D obj_pos, Vector3D offset) {
     } else {
         dir.Normalize();
 
-        // Calcul de la taille réelle de la cible via sa BoundingBox
         float targetSize = 30.0f; // valeur par défaut
         if (this->target != nullptr && this->target->object != nullptr && this->target->object->entity != nullptr) {
             BoudingBox *bb = this->target->object->entity->GetBoudingBpx();
@@ -1331,18 +1265,15 @@ void SCStrike::setCameraLookat(Vector3D obj_pos, Vector3D offset) {
                 float sizeX = bb->max.x - bb->min.x;
                 float sizeY = bb->max.y - bb->min.y;
                 float sizeZ = bb->max.z - bb->min.z;
-                // On prend la diagonale de la bounding box comme taille de référence
                 targetSize = sqrt(sizeX*sizeX + sizeY*sizeY + sizeZ*sizeZ);
             }
         }
 
-        // On veut que la cible occupe toujours TARGET_ANGULAR_SIZE degrés à l'écran
-        // d = targetSize / (2 * tan(angle/2))
-        const float TARGET_ANGULAR_SIZE = 15.0f; // degrés
+        const float TARGET_ANGULAR_SIZE = 15.0f;
         float camDist = targetSize / (2.0f * tan(TARGET_ANGULAR_SIZE * ((float)M_PI / 180.0f) / 2.0f));
 
-        camDist = (std::max)(camDist, 10.0f); // pas trop près
-        camDist = (std::min)(camDist, len);   // pas au-delà de la cible
+        camDist = (std::max)(camDist, 10.0f);
+        camDist = (std::min)(camDist, len);
 
         camPos = {
             obj_pos.x - dir.x * camDist,
@@ -1373,22 +1304,7 @@ void SCStrike::setCameraLookat(Vector3D obj_pos) {
     Vector3D offset = {0, 0, 0};
     this->setCameraLookat(obj_pos, offset);
 }
-/**
- * @brief Executes a single frame of the game simulation.
- *
- * This function performs the main loop operations for each frame of the game
- * simulation. It handles keyboard input check, updates the states of the player
- * plane and AI planes, adjusts the camera view based on the current mode, and
- * renders the game world and cockpit.
- *
- * Key operations include:
- * - Checking and processing keyboard inputs.
- * - Simulating the player and AI planes' movements and autopilot systems.
- * - Updating positions and orientations of planes and mission objects.
- * - Configuring the camera based on the selected view mode.
- * - Rendering the world, mission objects, and cockpit interface.
- * - Managing the display of cockpit elements like communication and weapons.
- */
+
 void SCStrike::runFrame(void) {
     Mixer.setVolume(this->engine_channel_volume, 5);
     this->checkKeyboard();
@@ -1402,9 +1318,9 @@ void SCStrike::runFrame(void) {
     if (!this->pause_simu && this->camera_mode!=View::AUTO_PILOT) {
         this->mfd_timeout--;
         this->player_plane->Simulate();
+        this->current_mission->cockpit_view = this->camera_mode == View::FRONT || this->camera_mode == View::RIGHT || this->camera_mode == View::LEFT || this->camera_mode == View::REAR;
         this->current_mission->update();
         if (this->current_mission->mission_ended) {
-            // Compte rendu de vol pour SCGameFlow (misn2op.iff du jeu).
             GameState.mission_report = this->current_mission->buildReport(this->miss_file_name);
             Renderer.clear();
             Screen->refresh();
@@ -1412,13 +1328,12 @@ void SCStrike::runFrame(void) {
             if (this->virtual_cockpit != nullptr) {
                 this->virtual_cockpit->releaseTextures();
             }
+            this->stopAllSounds("fin de la simulation");
             Game->stopTopActivity();
             return;
         }
     }
     if (this->camera_mode == View::CAM_DIRECTOR) {
-        // Vue pilotée par le directeur de caméra (CHASE/TARGET/ROTA/COMP) :
-        // le FOV vient du fichier (RSCameraDef::fov), pas du zoom cockpit.
         Renderer.camera.fovy = this->current_mission->camera_director->fov();
         Renderer.camera.update();
     } else if (this->zoom_cockpit) {
@@ -1474,6 +1389,8 @@ void SCStrike::runFrame(void) {
     if (this->player_plane->crached && !this->player_plane->ejected && this->camera_mode != View::CRASH_VIEW_P2 && this->camera_mode != View::CRASH_VIEW_P3 && this->camera_mode != View::CRASH_VIEW_P1) {
         this->camera_mode = View::CRASH_VIEW_P1;
         this->cockpit->frame = 0;
+        this->crash_cam_distance = 20.0f;
+        this->crash_cam_travel = 0.1f;
     }
     switch (this->camera_mode) {
     case View::CAM_DIRECTOR: {
@@ -1485,7 +1402,7 @@ void SCStrike::runFrame(void) {
     } break;
     case View::AUTO_PILOT: {
         if (this->autopilot_timeout > -AUTOPILOTE_TIMEOUT) {
-            this->autopilot_timeout -= AUTOPILOTE_SPEED;
+            this->autopilot_timeout -= (float)AUTOPILOTE_SPEED / TUNED_FRAME_SECONDS * GameTimer::getInstance().getDeltaTime();
             Vector3D pos = {this->new_position.x +5, this->new_position.y + 5, 
                 this->new_position.z - (autopilot_timeout)};
             camera->SetPosition(&pos);
@@ -1516,7 +1433,6 @@ void SCStrike::runFrame(void) {
     break;
     case View::FRONT: {
         this->setCameraFront();
-         // Apply a vertical offset to the projection matrix
     } break;
     case View::FOLLOW: {
         this->setCameraFollow(this->player_plane);
@@ -1536,18 +1452,18 @@ void SCStrike::runFrame(void) {
     break;
     case View::CRASH_VIEW_P3:
         {   
-            static float crash_cam_distance = 20.0f;
-            static float crash_cam_distance_max = 100.0f;
-            static float crash_cam_travel = 0.1f;
-            if (crash_cam_distance > crash_cam_distance_max) {
-                crash_cam_distance = crash_cam_distance_max;
+            const float crash_cam_distance_max = 100.0f;
+            if (this->crash_cam_distance > crash_cam_distance_max) {
+                this->crash_cam_distance = crash_cam_distance_max;
             }
-            if (crash_cam_travel > crash_cam_distance_max) {
-                crash_cam_travel = crash_cam_distance_max;
+            if (this->crash_cam_travel > crash_cam_distance_max) {
+                this->crash_cam_travel = crash_cam_distance_max;
             }
-            crash_cam_distance += 0.1f;
-            crash_cam_travel += 0.1f;
-            this->setCameraLookat(this->player_plane->position, {crash_cam_travel, 20, crash_cam_distance});
+            float crash_cam_step = 0.1f / TUNED_FRAME_SECONDS * GameTimer::getInstance().getDeltaTime();
+            this->crash_cam_distance += crash_cam_step;
+            this->crash_cam_travel += crash_cam_step;
+            this->setCameraLookat(this->player_plane->position, {this->crash_cam_travel, 20, this->crash_cam_distance});
+            this->updateEndPanel(SCFlightOptions::EXIT_MODE_DIED);
         }
         
     break;
@@ -1575,6 +1491,7 @@ void SCStrike::runFrame(void) {
                 this->ejected_object->mission = this->current_mission;
                 this->simulated_objects.push_back(this->ejected_object);
                 this->camera_mode = View::EJECT_VIEW_P3;
+                this->end_panel_time = 0.0f;
             }
             Vector3D cam_eject_pos = {
                 this->ejected_object->x,
@@ -1587,8 +1504,6 @@ void SCStrike::runFrame(void) {
     break;
     case EJECT_VIEW_P3:
         {
-            static float eject_cam_y_offset = 15.0f;
-            static float eject_cam_z_offset = -20.0f;
             Vector3D pos = {
                 this->ejected_object->x,
                 this->ejected_object->y,
@@ -1596,17 +1511,19 @@ void SCStrike::runFrame(void) {
             };
             Vector3D cam_eject_pos = {
                 this->ejected_object->x,
-                this->ejected_object->y + eject_cam_y_offset,
-                this->ejected_object->z - eject_cam_z_offset
+                this->ejected_object->y + this->eject_cam_y_offset,
+                this->ejected_object->z - this->eject_cam_z_offset
             };
-            eject_cam_y_offset -= 0.1f;
-            eject_cam_z_offset -= 0.1f;
-            if (eject_cam_y_offset < -25.0f) {
-                eject_cam_y_offset = -25.0f;
+            float eject_cam_step = 0.1f / TUNED_FRAME_SECONDS * GameTimer::getInstance().getDeltaTime();
+            this->eject_cam_y_offset -= eject_cam_step;
+            this->eject_cam_z_offset -= eject_cam_step;
+            if (this->eject_cam_y_offset < -25.0f) {
+                this->eject_cam_y_offset = -25.0f;
             }
-            if (eject_cam_z_offset < -160.0f) {
-                eject_cam_z_offset = -160.0f;
+            if (this->eject_cam_z_offset < -160.0f) {
+                this->eject_cam_z_offset = -160.0f;
             }
+            this->updateEndPanel(SCFlightOptions::EXIT_MODE_EJECTED);
             this->camera->SetPosition(&cam_eject_pos);
             this->camera->lookAt(&pos);
         }
@@ -1647,7 +1564,6 @@ void SCStrike::runFrame(void) {
         const float distanceBehind = -60.0f;
         float r_azim = degreeToRad(missile->azimuthf);
         float r_elev = degreeToRad(missile->elevationf);
-        float r_twist = 0.0f;
         Vector3D camPos;
         camPos.x = missil_pos.x - distanceBehind * cos(r_elev) * sin(r_azim);
         camPos.y = missil_pos.y + distanceBehind * sin(r_elev);
@@ -1668,9 +1584,7 @@ void SCStrike::runFrame(void) {
         camPos.x = this->new_position.x;
         camPos.y = this->new_position.y;
         camPos.z = this->new_position.z;
-        
-        // Compute the up vector as the second column of the composite rotation matrix
-        // R = Ry(azim) * Rx(elev) * Rz(twist)
+
         Vector3D up;
 
         float r_twist = tenthOfDegreeToRad(this->player_plane->twist);
@@ -1706,206 +1620,10 @@ void SCStrike::runFrame(void) {
     }
     this->afterCameraPlaced();
     if (this->virtual_cockpit != nullptr) {
-        // The instruments are updated once per frame, even when the cockpit is rendered for each VR eye.
         this->virtual_cockpit->beginFrame();
     }
 
-    auto renderScene = [&](int32_t viewportW, int32_t viewportH, float projVerticalOffset, bool forceVirtualCockpit) {
-        Renderer.bindCameraProjectionAndViewViewport(viewportW, viewportH, projVerticalOffset);
-        Renderer.renderWorldSolid(area, this->world_lod, 400);
 
-        if (this->show_bbox) {
-            for (auto rrarea: this->current_mission->mission->mission_data.areas) {
-                Renderer.renderLineCube(rrarea->position, rrarea->AreaWidth);
-            }
-        }
-
-        for (auto actor: this->current_mission->actors) {
-            if (actor->is_hidden) {
-                continue;
-            }
-            if (actor->plane != nullptr) {
-                if (actor->plane != this->player_plane) {
-                    Vector3D distance = {
-                        actor->plane->x - this->player_plane->x,
-                        actor->plane->y - this->player_plane->y,
-                        actor->plane->z - this->player_plane->z
-                    };
-                    if (distance.Length() > RENDER_DISTANCE) {
-                        continue; // Skip rendering if the plane is too far away
-                    }
-                    if (this->show_bbox) {
-                        actor->plane->renderPlaneLined();
-                        BoudingBox *bb = actor->plane->object->entity->GetBoudingBpx();
-                        Vector3D position = {actor->plane->x, actor->plane->y, actor->plane->z};
-                        Vector3D orientation = {
-                            actor->plane->azimuthf/10.0f + 90,
-                            actor->plane->elevationf/10.0f,
-                            -actor->plane->twist/10.0f
-                        };
-                        for (auto vertex: actor->plane->object->entity->vertices) {
-                            if (vertex.x == bb->min.x) {
-                                Renderer.drawPoint(vertex, {1.0f,0.0f,0.0f}, position, orientation);
-                            }
-                            if (vertex.x == bb->max.x) {
-                                Renderer.drawPoint(vertex, {0.0f,1.0f,0.0f}, position, orientation);
-                            }
-                            if (vertex.z == bb->min.z) {
-                                Renderer.drawPoint(vertex, {1.0f,0.0f,0.0f}, position, orientation);
-                            }
-                            if (vertex.z == bb->max.z) {
-                                Renderer.drawPoint(vertex, {0.0f,1.0f,0.0f}, position, orientation);
-                            }
-                        }
-                        Renderer.renderBBox(position, bb->min, bb->max);
-                    } else {
-                        actor->plane->Render();
-                        this->afterPlaneRendered(actor->plane, Vector3D(actor->plane->x, actor->plane->y, actor->plane->z), actor->plane->getThrust());
-                    }
-                }
-            } else if (actor->object->entity != nullptr) {
-                Vector3D actor_position = {actor->object->position.x, actor->object->position.y, actor->object->position.z};
-                Vector3D actor_orientation = {(360.0f - static_cast<float>(actor->object->azymuth) + 90.0f), static_cast<float>(actor->object->pitch), -static_cast<float>(actor->object->roll)};
-                Vector3D distance = {
-                    actor_position.x - this->player_plane->x,
-                    actor_position.y - this->player_plane->y,
-                    actor_position.z - this->player_plane->z
-                };
-                if (distance.Length() > RENDER_DISTANCE) {
-                    continue; // Skip rendering if the object is too far away
-                }
-                Renderer.drawModel(actor->object->entity, Renderer.lodLevel, actor_position, actor_orientation);
-                if (actor->smoke != nullptr) {
-                    actor->smoke->render(Renderer.camera.getPosition());
-                }
-                if (this->show_bbox) {
-                    if (actor->aiming_vector.x != 0.0f || actor->aiming_vector.y != 0.0f || actor->aiming_vector.z != 0.0f) {
-                        Vector3D aim_pos = {actor->aiming_vector.x, actor->aiming_vector.y, actor->aiming_vector.z};
-                        Renderer.drawLine(actor_position, aim_pos, {1.0f, 0.0f, 0.0f});
-                    }
-                }
-                for (auto weapons : actor->weapons_shooted) {
-                    if (weapons->alive) {
-                        weapons->Render();
-                    }
-                }
-                if (this->show_bbox) {
-                    BoudingBox *bb = actor->object->entity->GetBoudingBpx();
-                    Vector3D position = {actor->object->position.x, actor->object->position.y, actor->object->position.z};
-                    Renderer.renderBBox(position, bb->min, bb->max);
-                }
-            }
-        }
-
-        for (auto expl: this->current_mission->explosions) {
-            if (expl->is_finished) {
-                // Remove explosion when finished
-                this->current_mission->explosions.erase(
-                    std::remove_if(
-                        this->current_mission->explosions.begin(),
-                        this->current_mission->explosions.end(),
-                        [](const auto& expl) { return expl->is_finished; }
-                    ),
-                    this->current_mission->explosions.end());
-                continue;
-            }
-            expl->render();
-        }
-
-        this->cockpit->cam = camera;
-
-        Vector3D centerPoint = {0,0,-10};
-        
-        centerPoint = camera->getPosition()+camera->getForward()*10.0f;
-        Renderer.drawPoint(centerPoint, {0.0f, 1.0f, 0.0f}, {0,0,0}, {0.0f, 0.0f, 0.0f});
-        Renderer.drawPoint(this->cockpit->targetImpactPointWorld, {0.0f, 1.0f, 1.0f}, {0,0,0}, {0.0f, 0.0f, 0.0f});
-        this->player_plane->RenderSimulatedObject();
-        for (auto objs: this->simulated_objects) {
-            if (objs->alive) {
-                objs->Simulate(this->player_plane->tps);
-                objs->Render();
-            }
-        }
-        switch (this->camera_mode) {
-        case View::CAM_DIRECTOR:
-        case View::MISSILE_CAM:
-        case View::TARGET:
-        case View::OBJECT:
-        case View::AUTO_PILOT:
-        case View::CRASH_VIEW_P3:
-        case View::FOLLOW:
-            if (!this->show_bbox) {
-                this->player_plane->Render();
-                this->afterPlaneRendered(this->player_plane, Vector3D(this->player_plane->x, this->player_plane->y, this->player_plane->z), this->player_plane->getThrust());
-            } else {
-                this->player_plane->renderPlaneLined();
-            }
-            break;
-        case View::FRONT:
-            if (!forceVirtualCockpit) {
-                this->afterCockpitSceneRendered();
-                if (this->zoom_cockpit) {
-                    this->cockpit->Render(CockpitFace::CP_BIG);
-                } else {
-                    this->cockpit->Render(CockpitFace::CP_FRONT);
-                }
-                break;
-            }
-        case View::RIGHT:
-            if (!forceVirtualCockpit) {
-                this->afterCockpitSceneRendered();
-                this->cockpit->Render(CockpitFace::CP_RIGHT);
-                break;    
-            }
-        case View::LEFT:
-            if (!forceVirtualCockpit) {
-                this->afterCockpitSceneRendered();
-                this->cockpit->Render(CockpitFace::CP_LEFT);
-                break;
-            }
-        case View::REAR:
-            if (!forceVirtualCockpit) {
-                this->afterCockpitSceneRendered();
-                this->cockpit->Render(CockpitFace::CP_REAR);
-                break;
-            }
-        case View::CRASH_VIEW_P1:
-            if (!forceVirtualCockpit) {
-                if (this->cockpit->RenderCrashAnimationP1()) {
-                    this->camera_mode = View::CRASH_VIEW_P2;
-                    this->cockpit->frame = 0;
-                }
-                break;
-            }
-        case View::CRASH_VIEW_P2:
-            if (!forceVirtualCockpit) {
-                if (this->cockpit->RenderCrashAnimationP2()) {
-                    this->camera_mode = View::CRASH_VIEW_P3;
-                }
-                break;
-            }
-        case View::EJECT_VIEW_P1:
-            if (!forceVirtualCockpit) {
-                if (this->cockpit->RenderEjectionAnimation()) {
-                    this->camera_mode = View::EJECT_VIEW_P2;
-                }
-                break;
-            }
-        case View::EYE_ON_TARGET:
-        case View::REAL:
-        case View::CONTROLLER_LOOK:
-            this->renderVirtualCockpit();
-            break;
-        case View::EJECT_VIEW_P2:
-        case View::EJECT_VIEW_P3:
-            this->player_plane->Render();
-            this->afterPlaneRendered(this->player_plane, Vector3D(this->player_plane->x, this->player_plane->y, this->player_plane->z), this->player_plane->getThrust());
-            break;
-        
-        }
-    };
-
-    // VR stéréo: rendu par oeil + cockpit VR uniquement.
     bool vrShouldRender = false;
     const uint32_t eyeCount = Screen ? Screen->vrStereoEyeCount() : 0;
     if (eyeCount >= 2 && Screen->vrPrepareStereoFrame(vrShouldRender)) {
@@ -1920,9 +1638,6 @@ void SCStrike::runFrame(void) {
 
         const Point3D camPos = camera->getPosition();
         Quaternion camOri = camera->getOrientation();
-        // Camera::orientation encode la rotation de vue (world->camera).
-        // Pour OpenXR, on a besoin d'un repère "local" (cockpit) vers le monde.
-        // Donc on prend l'inverse de la rotation (transpose pour une rotation pure).
         Matrix worldFromLocal = camOri.ToMatrix();
         worldFromLocal.Transpose();
         worldFromLocal.v[3][0] = camPos.x;
@@ -1961,10 +1676,217 @@ void SCStrike::runFrame(void) {
     }
 }
 
-// ALT+O (Input_AltKeyCommands_26F7E) : effets sonores coupés (SoundFX_StopAll_5AA95), vol figé, curseur des menus.
+void SCStrike::renderScene(int32_t viewportW, int32_t viewportH, float projVerticalOffset, bool forceVirtualCockpit) {
+    Renderer.bindCameraProjectionAndViewViewport(viewportW, viewportH, projVerticalOffset);
+    this->renderWorld();
+    this->cockpit->cam = camera;
+    switch (this->camera_mode) {
+    case View::CAM_DIRECTOR:
+    case View::MISSILE_CAM:
+    case View::TARGET:
+    case View::OBJECT:
+    case View::AUTO_PILOT:
+    case View::CRASH_VIEW_P3:
+    case View::FOLLOW:
+        if (!this->show_bbox) {
+            this->renderPlayerPlane();
+        } else {
+            this->player_plane->renderPlaneLined();
+        }
+        break;
+    case View::FRONT:
+        if (!forceVirtualCockpit) {
+            this->afterCockpitSceneRendered();
+            if (this->zoom_cockpit) {
+                this->cockpit->Render(CockpitFace::CP_BIG);
+            } else {
+                this->cockpit->Render(CockpitFace::CP_FRONT);
+            }
+            break;
+        }
+    case View::RIGHT:
+        if (!forceVirtualCockpit) {
+            this->afterCockpitSceneRendered();
+            this->cockpit->Render(CockpitFace::CP_RIGHT);
+            break;    
+        }
+    case View::LEFT:
+        if (!forceVirtualCockpit) {
+            this->afterCockpitSceneRendered();
+            this->cockpit->Render(CockpitFace::CP_LEFT);
+            break;
+        }
+    case View::REAR:
+        if (!forceVirtualCockpit) {
+            this->afterCockpitSceneRendered();
+            this->cockpit->Render(CockpitFace::CP_REAR);
+            break;
+        }
+    case View::CRASH_VIEW_P1:
+        if (!forceVirtualCockpit) {
+            if (this->cockpit->RenderCrashAnimationP1()) {
+                this->camera_mode = View::CRASH_VIEW_P2;
+                this->cockpit->frame = 0;
+            }
+            break;
+        }
+    case View::CRASH_VIEW_P2:
+        if (!forceVirtualCockpit) {
+            if (this->cockpit->RenderCrashAnimationP2()) {
+                this->camera_mode = View::CRASH_VIEW_P3;
+                this->end_panel_time = 0.0f;
+            }
+            break;
+        }
+    case View::EJECT_VIEW_P1:
+        if (!forceVirtualCockpit) {
+            if (this->cockpit->RenderEjectionAnimation()) {
+                this->camera_mode = View::EJECT_VIEW_P2;
+            }
+            break;
+        }
+    case View::EYE_ON_TARGET:
+    case View::REAL:
+    case View::CONTROLLER_LOOK:
+        this->renderVirtualCockpit();
+        break;
+    case View::EJECT_VIEW_P2:
+    case View::EJECT_VIEW_P3:
+        this->renderPlayerPlane();
+        break;
+    
+    }
+}
+
+void SCStrike::renderWorld() {
+    Renderer.renderWorldSolid(area, this->world_lod, 400);
+
+    if (this->show_bbox) {
+        for (auto rrarea: this->current_mission->mission->mission_data.areas) {
+            Renderer.renderLineCube(rrarea->position, rrarea->AreaWidth);
+        }
+    }
+
+    for (auto actor: this->current_mission->actors) {
+        if (actor->is_hidden) {
+            continue;
+        }
+        if (actor->plane != nullptr) {
+            if (actor->plane != this->player_plane) {
+                Vector3D distance = {
+                    actor->plane->x - this->player_plane->x,
+                    actor->plane->y - this->player_plane->y,
+                    actor->plane->z - this->player_plane->z
+                };
+                if (distance.Length() > RENDER_DISTANCE) {
+                    continue;
+                }
+                if (this->show_bbox) {
+                    actor->plane->renderPlaneLined();
+                    BoudingBox *bb = actor->plane->object->entity->GetBoudingBpx();
+                    Vector3D position = {actor->plane->x, actor->plane->y, actor->plane->z};
+                    Vector3D orientation = {
+                        actor->plane->azimuthf/10.0f + 90,
+                        actor->plane->elevationf/10.0f,
+                        -actor->plane->twist/10.0f
+                    };
+                    for (auto vertex: actor->plane->object->entity->vertices) {
+                        if (vertex.x == bb->min.x) {
+                            Renderer.drawPoint(vertex, {1.0f,0.0f,0.0f}, position, orientation);
+                        }
+                        if (vertex.x == bb->max.x) {
+                            Renderer.drawPoint(vertex, {0.0f,1.0f,0.0f}, position, orientation);
+                        }
+                        if (vertex.z == bb->min.z) {
+                            Renderer.drawPoint(vertex, {1.0f,0.0f,0.0f}, position, orientation);
+                        }
+                        if (vertex.z == bb->max.z) {
+                            Renderer.drawPoint(vertex, {0.0f,1.0f,0.0f}, position, orientation);
+                        }
+                    }
+                    Renderer.renderBBox(position, bb->min, bb->max);
+                } else {
+                    actor->plane->Render();
+                    this->afterPlaneRendered(actor->plane, Vector3D(actor->plane->x, actor->plane->y, actor->plane->z), actor->plane->getThrust());
+                }
+            }
+        } else if (actor->object->entity != nullptr) {
+            Vector3D actor_position = {actor->object->position.x, actor->object->position.y, actor->object->position.z};
+            Vector3D actor_orientation = {(360.0f - static_cast<float>(actor->object->azymuth) + 90.0f), static_cast<float>(actor->object->pitch), -static_cast<float>(actor->object->roll)};
+            Vector3D distance = {
+                actor_position.x - this->player_plane->x,
+                actor_position.y - this->player_plane->y,
+                actor_position.z - this->player_plane->z
+            };
+            if (distance.Length() > RENDER_DISTANCE) {
+                continue;
+            }
+            Renderer.drawModel(actor->object->entity, Renderer.lodLevel, actor_position, actor_orientation);
+            if (actor->smoke != nullptr) {
+                actor->smoke->render(Renderer.camera.getPosition());
+            }
+            if (this->show_bbox) {
+                if (actor->aiming_vector.x != 0.0f || actor->aiming_vector.y != 0.0f || actor->aiming_vector.z != 0.0f) {
+                    Vector3D aim_pos = {actor->aiming_vector.x, actor->aiming_vector.y, actor->aiming_vector.z};
+                    Renderer.drawLine(actor_position, aim_pos, {1.0f, 0.0f, 0.0f});
+                }
+            }
+            for (auto weapons : actor->weapons_shooted) {
+                if (weapons->alive) {
+                    weapons->Render();
+                }
+            }
+            if (this->show_bbox) {
+                BoudingBox *bb = actor->object->entity->GetBoudingBpx();
+                Vector3D position = {actor->object->position.x, actor->object->position.y, actor->object->position.z};
+                Renderer.renderBBox(position, bb->min, bb->max);
+            }
+        }
+    }
+
+    for (auto expl: this->current_mission->explosions) {
+        if (expl->is_finished) {
+            this->current_mission->explosions.erase(
+                std::remove_if(
+                    this->current_mission->explosions.begin(),
+                    this->current_mission->explosions.end(),
+                    [](const auto& expl) { return expl->is_finished; }
+                ),
+                this->current_mission->explosions.end());
+            continue;
+        }
+        expl->render();
+    }
+
+    Vector3D centerPoint = {0,0,-10};
+    
+    centerPoint = camera->getPosition()+camera->getForward()*10.0f;
+    Renderer.drawPoint(centerPoint, {0.0f, 1.0f, 0.0f}, {0,0,0}, {0.0f, 0.0f, 0.0f});
+    Renderer.drawPoint(this->cockpit->targetImpactPointWorld, {0.0f, 1.0f, 1.0f}, {0,0,0}, {0.0f, 0.0f, 0.0f});
+    this->player_plane->RenderSimulatedObject();
+    for (auto objs: this->simulated_objects) {
+        if (objs->alive) {
+            objs->Simulate(this->player_plane->tps);
+            objs->Render();
+        }
+    }
+}
+
+void SCStrike::renderPlayerPlane() {
+    this->player_plane->Render();
+    this->afterPlaneRendered(this->player_plane, Vector3D(this->player_plane->x, this->player_plane->y, this->player_plane->z), this->player_plane->getThrust());
+}
+
+void SCStrike::stopAllSounds(const char *reason) {
+    printf("SOUND: arret de tous les sons (%s)\n", reason);
+    Mixer.stopSound();
+    Mixer.stopSound(5);
+    Mixer.stopAllSoundFx();
+}
+
 void SCStrike::openFlightOptions() {
     if (this->flight_options == nullptr) {
-        this->flight_options = new SCFlightOptions();
+        this->flight_options = this->createFlightOptions();
         this->flight_options->init();
     }
     this->flight_options->area = this->area;
@@ -1972,9 +1894,7 @@ void SCStrike::openFlightOptions() {
     this->options_mouse_before = Game->direct_mouse_control;
     this->pause_simu = true;
     Game->direct_mouse_control = false;
-    Mixer.stopSound();
-    Mixer.stopSound(5);
-    Mixer.stopAllSoundFx();
+    this->stopAllSounds("options de vol");
     this->flight_options->open();
 }
 
@@ -1983,7 +1903,6 @@ void SCStrike::closeFlightOptions() {
     Game->direct_mouse_control = this->options_mouse_before;
 }
 
-// Options_DrawPanel_8FA4C : le panneau par-dessus l'image du vol, comme le cockpit 2D (zones à 255 transparentes).
 void SCStrike::renderFlightOptions() {
     bool upscale = VGA.upscale;
     bool wide_screen = VGA.wide_screen;
@@ -1998,6 +1917,13 @@ void SCStrike::renderFlightOptions() {
     this->flight_options->applyPending();
     if (!this->flight_options->is_open) {
         this->closeFlightOptions();
+        SCFlightOptions::ExitChoice choice = this->flight_options->exit_choice;
+        this->flight_options->exit_choice = SCFlightOptions::EXIT_CHOICE_NONE;
+        if (choice == SCFlightOptions::EXIT_CHOICE_ABORT) {
+            this->endMission();
+        } else if (choice == SCFlightOptions::EXIT_CHOICE_RESTART) {
+            this->restartMission();
+        }
     }
     Mouse.draw();
     VGA.vSync();

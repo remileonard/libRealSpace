@@ -1,0 +1,51 @@
+//
+//  WOGBrain.cpp
+//  libRealSpace
+
+#include "../strike_commander/precomp.h"
+#include "WOGBrain.h"
+#include "WOGIntel.h"
+#include "WOGMission.h"
+#include "WOGProf.h"
+
+namespace {
+const uint8_t MASK_FLYING_LIMIT = 6;
+const uint8_t MASK_LOW_SKILL = 7;
+const uint8_t MASK_HIGH_SKILL = 3;
+} // namespace
+
+WOGBrain::WOGBrain(SCMissionActors *owner)
+    : SCAIBrain(owner) {
+    if (owner->profile == nullptr) {
+        return;
+    }
+    if (owner->profile->ai.atrb.FL < MASK_FLYING_LIMIT) {
+        this->retarget.mask = MASK_LOW_SKILL;
+    } else {
+        this->retarget.mask = MASK_HIGH_SKILL;
+    }
+}
+
+WOGIntel *WOGBrain::intel() {
+    return WOGMission::intelOf(this->owner->mission);
+}
+
+int WOGBrain::skillClass() {
+    return WOGProf::skillClassOf(this->owner->profile);
+}
+
+float WOGBrain::floorAltitude() {
+    WOGIntel *wogIntel = this->intel();
+    if (wogIntel == nullptr) {
+        return SCAIBrain::floorAltitude();
+    }
+    return this->owner->plane->groundlevel + (float)wogIntel->floor_altitude[this->skillClass()];
+}
+
+bool WOGBrain::tooLow() {
+    WOGIntel *wogIntel = this->intel();
+    if (wogIntel == nullptr) {
+        return SCAIBrain::tooLow();
+    }
+    return this->owner->plane->y < this->floorAltitude();
+}

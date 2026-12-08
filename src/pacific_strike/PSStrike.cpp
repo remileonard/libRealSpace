@@ -1,5 +1,6 @@
 #include "PSStrike.h"
 #include "PSVirtualCockpit.h"
+#include "PSFlightOptions.h"
 
 void PSStrike::start(void) {
     IActivity::start();
@@ -29,6 +30,11 @@ PSStrike::PSStrike() {
 }
 
 PSStrike::~PSStrike() {
+}
+
+// panneau ALT+O de Pacific Strike ; écran de sortie de SCFlightOptions (RESTART.SHP)
+SCFlightOptions *PSStrike::createFlightOptions() {
+    return new PSFlightOptions();
 }
 
 SCCockpit *PSStrike::createCockpit() {

@@ -177,7 +177,9 @@ void SCCockpit::init() {
     if (player_plane != nullptr) {
         if (player_plane->object->entity != nullptr) {
             RSEntity *e = player_plane->object->entity;
-            cockpit_def = Assets.GetEntryByName("..\\..\\DATA\\OBJECTS\\" + e->cockpit_name + ".IFF");
+            if (!e->cockpit_name.empty() && e->cockpit_name != "") {
+                cockpit_def = Assets.GetEntryByName("..\\..\\DATA\\OBJECTS\\" + e->cockpit_name + ".IFF");
+            }
         }
     }
     if (cockpit_def == nullptr) {
@@ -1517,28 +1519,34 @@ void SCCockpit::Render(CockpitFace face) {
         if (!this->hit_animation_playing) {
             fb->drawShape(this->cockpit->ARTP.GetShape(this->face));
         } else if (this->nbframes > 0) {
-            nbframes--;
+            // la secousse avance d'un pas toutes les 1/60 s (20 pas)
+            this->hit_step_time += GameTimer::getInstance().getDeltaTime();
+            while (this->hit_step_time >= TUNED_FRAME_SECONDS && this->nbframes > 0) {
+                this->hit_step_time -= TUNED_FRAME_SECONDS;
+                nbframes--;
+                cpt_y+=spd_y;
+                cpt_x+=spd_x;
+                if (cpt_x > 4) {
+                    spd_x = -spd_x;
+                }
+                if (cpt_x < -4) {
+                    spd_x = -spd_x;
+                }
+                if (cpt_y > 4) {
+                    spd_y = -spd_y;
+                }
+                if (cpt_y < -4) {
+                    spd_y = -spd_y;
+                }
+            }
             FrameBuffer *hit_fb = new FrameBuffer(320,200);
             hit_fb->clear();
             hit_fb->drawShape(this->cockpit->ARTP.GetShape(this->face));
-            cpt_y+=spd_y;
-            cpt_x+=spd_x;
             fb->blit(hit_fb->framebuffer, cpt_x, cpt_y, hit_fb->width, hit_fb->height);
             delete hit_fb;
-            if (cpt_x > 4) {
-                spd_x = -spd_x;
-            }
-            if (cpt_x < -4) {
-                spd_x = -spd_x;
-            }
-            if (cpt_y > 4) {
-                spd_y = -spd_y;
-            }
-            if (cpt_y < -4) {
-                spd_y = -spd_y;
-            }   
             if (nbframes == 0) {
                 this->hit_animation_playing = false;
+                this->hit_step_time = 0.0f;
             }
         }
         
@@ -1701,8 +1709,15 @@ void SCCockpit::Update() {
     this->flaps = this->player_plane->GetFlaps() > 0;
     this->airbrake = this->player_plane->GetSpoilers() > 0;
     this->player = this->player_plane->object;
-    this->weapoint_coords.x = this->current_mission->waypoints[*this->nav_point_id]->spot->position.x;
-    this->weapoint_coords.y = this->current_mission->waypoints[*this->nav_point_id]->spot->position.z;
+    // correction : une mission sans point de navigation (le joueur de MISN-1 de Wings of Glory n'a pas de plan de
+    // vol) faisait lire waypoints[0] hors du tableau ; le point reste alors sur l'avion
+    if (*this->nav_point_id < this->current_mission->waypoints.size()) {
+        this->weapoint_coords.x = this->current_mission->waypoints[*this->nav_point_id]->spot->position.x;
+        this->weapoint_coords.y = this->current_mission->waypoints[*this->nav_point_id]->spot->position.z;
+    } else {
+        this->weapoint_coords.x = this->player->position.x;
+        this->weapoint_coords.y = this->player->position.z;
+    }
 
     Vector2D weapoint_direction = {this->weapoint_coords.x - this->player->position.x,
                                    this->weapoint_coords.y - this->player->position.z};
@@ -1867,6 +1882,7 @@ void SCCockpit::Update() {
     }
     this->cockpit_camera.update();
 
+    this->updateWarnings();
 }
 void SCCockpit::RenderHUD() {
     FrameBuffer *hud = this->hud_framebuffer;
@@ -1986,13 +2002,18 @@ void SCCockpit::RenderMasterWarning(Point2D master_warning_pos, FrameBuffer *fb)
         return;
     }
     
+    this->RenderMasterWarningShapes(master_warning_pos, fb, shape, ir_warning, rd_warning);
+}
+
+// Voyant d'alerte : plaque, puis image IR ou radar clignotante quand un missile vise le joueur.
+void SCCockpit::RenderMasterWarningShapes(Point2D master_warning_pos, FrameBuffer *fb, RLEShape *shape, int ir_warning, int rd_warning) {
     shape->SetPosition(&master_warning_pos);
     fb->drawShape(shape);
     if (this->current_mission->player->weapon_shooted_at_me != nullptr) {
         if (this->current_mission->player->weapon_shooted_at_me->target == this->current_mission->player) {
-            static int flash_timer = 0;
-            flash_timer++;
-            if (flash_timer % 20 < 10) {
+            // allumée 1/6 s, éteinte 1/6 s (10 images sur 20 à 60 images/s)
+            this->warning_flash_time = fmodf(this->warning_flash_time + GameTimer::getInstance().getDeltaTime(), 20.0f * TUNED_FRAME_SECONDS);
+            if (this->warning_flash_time < 10.0f * TUNED_FRAME_SECONDS) {
                 RSEntity *weapon_entity = this->current_mission->player->weapon_shooted_at_me->obj;
                 int warning_type = 0;
                 if (weapon_entity != nullptr && weapon_entity->wdat != nullptr) {
@@ -2023,12 +2044,12 @@ bool SCCockpit::RenderCommMessages(Point2D pmfd_text, FrameBuffer *fb) {
     }
     if (this->current_mission->radio_messages.size() > 0) {
         hasMessage = true;
-        if (this->radio_mission_timer == 0) {
+        if (this->radio_mission_timer == 0.0f) {
             if (this->current_mission->radio_messages[0]->sound != nullptr) {
                 Mixer.playSoundVoc(this->current_mission->radio_messages[0]->sound->data,
                                    this->current_mission->radio_messages[0]->sound->size);
             }
-            this->radio_mission_timer = 400;
+            this->radio_mission_timer = 400.0f * TUNED_FRAME_SECONDS;
         }
 
         RLEShape *background_message = this->cockpit->PLAQ.shapes.GetShape(2);
@@ -2040,12 +2061,12 @@ bool SCCockpit::RenderCommMessages(Point2D pmfd_text, FrameBuffer *fb) {
         std::string radio_message = this->current_mission->radio_messages[0]->message;
         std::transform(radio_message.begin(), radio_message.end(), radio_message.begin(), ::toupper);
         fb->printText(fnt, &radio_text, (char *)radio_message.c_str(), 0, 0, (uint32_t)radio_message.size(), 1, 2);
-        if (this->radio_mission_timer > 0) {
-            this->radio_mission_timer--;
+        if (this->radio_mission_timer > 0.0f) {
+            this->radio_mission_timer -= GameTimer::getInstance().getDeltaTime();
         }
-        if (this->radio_mission_timer <= 0) {
+        if (this->radio_mission_timer <= 0.0f) {
             this->current_mission->radio_messages.erase(this->current_mission->radio_messages.begin());
-            this->radio_mission_timer = 0;
+            this->radio_mission_timer = 0.0f;
         }
     }
     return hasMessage;
@@ -2072,9 +2093,7 @@ void SCCockpit::RenderMFDSCamera(Point2D pmfd_left, FrameBuffer *fb) {
     // Lire les pixels RGBA depuis la texture OpenGL
     std::vector<uint8_t> rgbaPixels(texWidth * texHeight * 4);
     
-    glBindTexture(GL_TEXTURE_2D, renderer.texture);
-    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgbaPixels.data());
-    glBindTexture(GL_TEXTURE_2D, 0);
+    renderer.readRenderToTexture(rgbaPixels);
 
 
     // Construire la LUT si la palette a changé
@@ -2630,14 +2649,15 @@ bool SCCockpit::RenderOverlayAnimation(RSImageSet *overlay_animation) {
     if (overlay_animation == nullptr) {
         return true;
     }
-    static int frame_counter = 0;
-    if (frame_counter == 0) {
+    // une image toutes les 0,2 s (12 images à 60 images/s)
+    if (this->overlay_time <= 0.0f) {
         frame++;
+        this->overlay_time += 12.0f * TUNED_FRAME_SECONDS;
     }
     if (frame >= overlay_animation->GetNumImages()) {
         return true;
     }
-    frame_counter = (frame_counter + 1) % 12; // Avancer d'une frame tous les 3 appels
+    this->overlay_time -= GameTimer::getInstance().getDeltaTime();
     FrameBuffer *fb = VGA.getFrameBuffer();
     RLEShape *anframe = overlay_animation->GetShape(frame);
     Point2D pos = {0,0};
@@ -2710,4 +2730,152 @@ bool SCCockpit::RenderCrashAnimationP2() {
     VGA.wide_screen = wide_screen;
     
     return is_done;
+}
+
+// Cockpit_LoadBettyPack : entrée de BETTY.PAK jouée par le lecteur des voix, seulement en vue cockpit.
+void SCCockpit::sayBetty(size_t entry, const char *reason) {
+    RSSound &sound = this->current_mission->sound;
+    if (!this->current_mission->cockpit_view) {
+        printf("COCKPIT: Betty %zu (%s) muette hors de la vue cockpit\n", entry, reason);
+        return;
+    }
+    if (entry >= sound.betty.size()) {
+        printf("COCKPIT: Betty %zu (%s), pas de son\n", entry, reason);
+        return;
+    }
+    printf("COCKPIT: Betty %zu (%s)\n", entry, reason);
+    Mixer.playSoundVoc(sound.betty[entry]->data, sound.betty[entry]->size);
+}
+
+// Physics_AllocGroundConstraintVector : facteur de charge nécessaire pour sortir du piqué avant le sol,
+// n = v² · sin θ · tan(θ / 2) / (g · h) + cos θ (θ = piqué de la vitesse, h = hauteur au-dessus du sol) ; 0 en montée,
+// 2000 sous le sol.
+float SCCockpit::pullUpLoadFactor() {
+    Vector3D velocity = this->player_plane->worldVelocity();
+    if (velocity.y >= 0.0f) {
+        return 0.0f;
+    }
+    float speed = velocity.Length();
+    float height = this->player_plane->y - this->current_mission->area->getY(this->player_plane->x, this->player_plane->z);
+    if (height <= 0.0f) {
+        return 2000.0f;
+    }
+    float dive = asinf((std::min)(1.0f, -velocity.y / speed));
+    float factor = sinf(dive) * tanf(dive / 2.0f);
+    if (factor <= 0.0f) {
+        return 0.0f;
+    }
+    return speed * speed * factor / (9.8f * (std::max)(1.0f, height)) + cosf(dive);
+}
+
+// L'acteur de la cible du cockpit.
+SCMissionActors *SCCockpit::targetActor() {
+    if (this->target == nullptr) {
+        return nullptr;
+    }
+    for (auto actor : this->current_mission->actors) {
+        if (actor->object == this->target) {
+            return actor;
+        }
+    }
+    return nullptr;
+}
+
+// Cockpit_WarningsAndSeekerTone_15FD3 (SOUND_EFFECTS.md § 2.3) : la première alarme vraie parle, une fois tant qu'elle dure ;
+// puis la tonalité du missile IR choisi : accrochage (effet 7) ou recherche (effet 6).
+void SCCockpit::updateWarnings() {
+    if (this->warnings_mission != this->current_mission) {
+        this->warnings_mission = this->current_mission;
+        this->warnings_frames = 0;
+        this->betty_missile = false;
+        this->betty_pull_up = false;
+        this->betty_stall = false;
+        this->betty_fuel = false;
+        this->seeker_tone = -1;
+    }
+    this->warnings_frames++;
+    SCMissionActors *player = this->current_mission->player;
+    bool missile_on_player = false;
+    for (auto actor : this->current_mission->actors) {
+        if (actor->plane != nullptr) {
+            for (auto weapon : actor->plane->weaps_object) {
+                if (weapon->alive && weapon->target == player && weapon->obj->entity_type == EntityType::missiles) {
+                    missile_on_player = true;
+                }
+            }
+        }
+        for (auto weapon : actor->weapons_shooted) {
+            if (weapon->alive && weapon->target == player && weapon->obj->entity_type == EntityType::missiles) {
+                missile_on_player = true;
+            }
+        }
+    }
+    if (missile_on_player) {
+        if (!this->betty_missile) {
+            this->betty_missile = true;
+            this->sayBetty(1, "missile sur le joueur");
+        }
+    } else {
+        this->betty_missile = false;
+        float load_factor = this->pullUpLoadFactor();
+        if (load_factor > 4.0f && this->warnings_frames > 2) {
+            if (!this->betty_pull_up) {
+                this->betty_pull_up = true;
+                printf("COCKPIT: sortie de piqué à %.1f g\n", load_factor);
+                this->sayBetty(2, "sortie de pique");
+            }
+        } else {
+            this->betty_pull_up = false;
+            if (this->player_plane->wing_stall != 0) {
+                if (!this->betty_stall) {
+                    this->betty_stall = true;
+                    this->sayBetty(0, "decrochage");
+                }
+            } else {
+                this->betty_stall = false;
+                RSEntity *entity = this->player_plane->object->entity;
+                bool low_fuel = entity->jdyn != nullptr && (float)this->player_plane->GetFuel() < (float)entity->jdyn->fuel_capacity / 8.0f;
+                if (low_fuel) {
+                    if (!this->betty_fuel) {
+                        this->betty_fuel = true;
+                        printf("COCKPIT: carburant %d sur %u\n", this->player_plane->GetFuel(), entity->jdyn->fuel_capacity);
+                        this->sayBetty(0, "carburant bas");
+                    }
+                } else {
+                    this->betty_fuel = false;
+                }
+            }
+        }
+    }
+    int tone = -1;
+    SCWeaponLoadoutHardPoint *station = nullptr;
+    if (!this->player_plane->weaps_load.empty()) {
+        station = this->player_plane->weaps_load[this->player_plane->selected_weapon];
+    }
+    // munitions de l'arme choisie sur tous les points d'emport (champ +143 du système d'armes), pas du seul point choisi
+    int ammo = 0;
+    if (station != nullptr) {
+        for (auto hardpoint : this->player_plane->weaps_load) {
+            if (hardpoint != nullptr && station->objct->wdat != nullptr && hardpoint->objct->wdat != nullptr && hardpoint->objct->wdat->weapon_id == station->objct->wdat->weapon_id) {
+                ammo += hardpoint->nb_weap;
+            }
+        }
+    }
+    if (station != nullptr && station->objct->wdat != nullptr && station->objct->wdat->weapon_category == 1 && ammo > 0) {
+        SCMissionActors *actor = this->targetActor();
+        bool locked = actor != nullptr && this->player_plane->seekerLocks(station->objct, actor);
+        tone = locked ? SoundEffectIds::SEEKER_LOCK : SoundEffectIds::SEEKER_SEARCH;
+    }
+    if (tone != this->seeker_tone) {
+        printf("COCKPIT: tonalite du missile %d -> %d (munitions %d)\n", this->seeker_tone, tone, ammo);
+        if (this->seeker_tone != -1) {
+            this->current_mission->stopEffect((SoundEffectIds)this->seeker_tone, this);
+        }
+        this->seeker_tone = tone;
+    }
+    if (tone != -1) {
+        Camera *camera = SCRenderer::getInstance().getCamera();
+        Point3D position = camera->getPosition();
+        this->current_mission->playOrUpdateEffect((SoundEffectIds)tone, this, {position.x, position.y, position.z});
+    }
 }

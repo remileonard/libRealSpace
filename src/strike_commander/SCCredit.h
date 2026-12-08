@@ -2,12 +2,14 @@
 #include "precomp.h"
 
 // OPTEST.EXE Credits_Play_BDE10 : générique déroulant de MIDGAMES\CREDITS.IFF puis score final, ou « THE END » seul.
-class SCCredit : public IActivity {
+class SCCredit : public IActivity, public Creatable<SCCredit> {
 public:
     SCCredit();
     ~SCCredit();
     bool the_end_only{ false };   // argument 1 de Credits_Play_BDE10
     bool wait_music_end{ false }; // fin de la cinématique 33 (sub_A3C30) : « THE END » attend aussi la fin de la musique
+    bool play_music{ true };      // faux : la musique est déjà lancée par l'appelant
+    bool show_score{ true };      // faux : le générique se termine sans l'écran du score
     void init(void) override;
     void runFrame(void) override;
 

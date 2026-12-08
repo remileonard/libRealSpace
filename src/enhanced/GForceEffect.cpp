@@ -1,24 +1,16 @@
 #include "GForceEffect.h"
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include "../engine/GLExtensions.h"
 
 namespace enhanced {
 namespace {
 
-const int RING_SEGMENTS = 64;
-const int RING_STEPS = 24;
-const float PI_F = 3.14159265f;
-// the overlay sits at the near plane of its own orthographic projection
-const float OVERLAY_Z = 0.99f;
+// the tunnel vision as an image over the window: the width of its image, its height from the aspect
+const int TUNNEL_WIDTH = 192;
 
 float clamp01(float v) {
     return (std::min)(1.0f, (std::max)(0.0f, v));
-}
-
-void addFullQuad(Batch &batch, float aspect, Color c) {
-    batch.quad(vert(Vector3D(-aspect, -1.0f, OVERLAY_Z), 0.5f, 0.5f, c), vert(Vector3D(aspect, -1.0f, OVERLAY_Z), 0.5f, 0.5f, c),
-               vert(Vector3D(aspect, 1.0f, OVERLAY_Z), 0.5f, 0.5f, c), vert(Vector3D(-aspect, 1.0f, OVERLAY_Z), 0.5f, 0.5f, c));
 }
 
 }  // namespace
@@ -26,14 +18,6 @@ void addFullQuad(Batch &batch, float aspect, Color c) {
 void GForceEffect::configure(float newThreshold, float newStrength) {
     this->threshold = (std::min)(9.0f, (std::max)(2.0f, newThreshold));
     this->strength = (std::min)(2.0f, (std::max)(0.0f, newStrength));
-}
-
-void GForceEffect::createTextures() {
-    if (this->white != 0) {
-        return;
-    }
-    const unsigned char whitePixels[16] = {255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255};
-    this->white = SCRenderer::getInstance().createTexture(2, 2, whitePixels, false);
 }
 
 void GForceEffect::update(float gLoad, bool active) {
@@ -74,75 +58,54 @@ void GForceEffect::update(float gLoad, bool active) {
     this->red = clamp01(rd * this->strength);
 }
 
+// a layer of one color over the whole window
+void GForceEffect::flat(ScreenImage &layer, r4::raster::Surface &image, uint32_t color, float alpha, int w, int h) {
+    if (alpha < 0.002f) {
+        return;
+    }
+    if (image.width() != 1) {
+        image = r4::raster::Surface(1, 1, r4::raster::Format::RGBA8);
+        image.clear(color);
+    }
+    layer.show(image, 0, 0, w, h, (std::min)(1.0f, alpha));
+}
+
 void GForceEffect::draw() {
     if (this->tunnel < 0.002f && this->grey < 0.002f && this->black < 0.002f && this->red < 0.002f) {
         return;
     }
-    this->createTextures();
-
-    GLint viewport[4];
-    glGetIntegerv(GL_VIEWPORT, viewport);
-    if (viewport[2] <= 0 || viewport[3] <= 0) {
+    const int w = ScreenImage::screenWidth();
+    const int h = ScreenImage::screenHeight();
+    if (w <= 0 || h <= 0) {
         return;
     }
-    const float aspect = (float)viewport[2] / (float)viewport[3];
-
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    glOrtho(-aspect, aspect, -1.0, 1.0, -1.0, 1.0);
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-
-    Batch batch;
+    const float aspect = (float)w / (float)h;
     // grey-out and red-out: the colours drain towards grey, or towards dark red at negative G
     const float tx = powf(this->tunnel, 0.6f);
-    const float greyAlpha = (std::min)(1.0f, this->grey * 0.85f + tx * 0.30f);
-    if (greyAlpha > 0.002f) {
-        addFullQuad(batch, aspect, color(0.42f, 0.42f, 0.42f, greyAlpha));
-        batch.flush(this->white, BlendMode::Alpha);
-    }
-    if (this->red > 0.002f) {
-        addFullQuad(batch, aspect, color(0.60f, 0.03f, 0.02f, this->red * 0.65f));
-        batch.flush(this->white, BlendMode::Alpha);
-    }
-    // tunnel vision: dark ring that closes towards the centre (distance in units of the half screen height)
+    this->flat(this->greyLayer, this->greyImage, r4::raster::rgba(107, 107, 107), (std::min)(1.0f, this->grey * 0.85f + tx * 0.30f), w, h);
+    this->flat(this->redLayer, this->redImage, r4::raster::rgba(153, 8, 5), this->red * 0.65f, w, h);
+    // tunnel vision: a dark ring that closes towards the centre (distance in units of the half screen height)
     if (this->tunnel > 0.002f) {
         const float edge = 1.35f + (0.30f - 1.35f) * tx;
         const float strengthAlpha = (std::min)(1.0f, tx * 1.6f + this->red * 0.6f);
-        const float radiusMax = sqrtf(aspect * aspect + 1.0f) + 0.02f;
-        for (int step = 0; step < RING_STEPS; step++) {
-            const float r0 = radiusMax * (float)step / (float)RING_STEPS;
-            const float r1 = radiusMax * (float)(step + 1) / (float)RING_STEPS;
-            const float a0 = smooth(edge - 0.45f, edge + 0.15f, r0) * strengthAlpha;
-            const float a1 = smooth(edge - 0.45f, edge + 0.15f, r1) * strengthAlpha;
-            if (a0 < 0.002f && a1 < 0.002f) {
-                continue;
-            }
-            for (int seg = 0; seg < RING_SEGMENTS; seg++) {
-                const float t0 = 2.0f * PI_F * (float)seg / (float)RING_SEGMENTS;
-                const float t1 = 2.0f * PI_F * (float)(seg + 1) / (float)RING_SEGMENTS;
-                const Color c0 = color(0.0f, 0.0f, 0.0f, a0);
-                const Color c1 = color(0.0f, 0.0f, 0.0f, a1);
-                batch.quad(vert(Vector3D(cosf(t0) * r0, sinf(t0) * r0, OVERLAY_Z), 0.5f, 0.5f, c0),
-                           vert(Vector3D(cosf(t1) * r0, sinf(t1) * r0, OVERLAY_Z), 0.5f, 0.5f, c0),
-                           vert(Vector3D(cosf(t1) * r1, sinf(t1) * r1, OVERLAY_Z), 0.5f, 0.5f, c1),
-                           vert(Vector3D(cosf(t0) * r1, sinf(t0) * r1, OVERLAY_Z), 0.5f, 0.5f, c1));
+        const int th = (std::max)(1, (int)std::lround(TUNNEL_WIDTH / aspect));
+        if (this->tunnelImage.width() != TUNNEL_WIDTH || this->tunnelImage.height() != th) {
+            this->tunnelImage = r4::raster::Surface(TUNNEL_WIDTH, th, r4::raster::Format::RGBA8);
+        }
+        uint32_t *px = (uint32_t *)this->tunnelImage.pixels();
+        for (int y = 0; y < th; y++) {
+            const float v = ((float)y + 0.5f) / (float)th * 2.0f - 1.0f;
+            for (int x = 0; x < TUNNEL_WIDTH; x++) {
+                const float u = (((float)x + 0.5f) / (float)TUNNEL_WIDTH * 2.0f - 1.0f) * aspect;
+                const float a = smooth(edge - 0.45f, edge + 0.15f, sqrtf(u * u + v * v)) * strengthAlpha;
+                px[y * TUNNEL_WIDTH + x] = r4::raster::rgba(0, 0, 0, (uint8_t)(clamp01(a) * 255.0f + 0.5f));
             }
         }
-        batch.flush(this->white, BlendMode::Alpha);
+        this->tunnelImage.touch();
+        this->tunnelLayer.show(this->tunnelImage, 0, 0, w, h, 1.0f, true);
     }
     // blackout over the whole picture
-    if (this->black > 0.002f) {
-        addFullQuad(batch, aspect, color(0.0f, 0.0f, 0.0f, this->black));
-        batch.flush(this->white, BlendMode::Alpha);
-    }
-
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-    glMatrixMode(GL_MODELVIEW);
-    glPopMatrix();
+    this->flat(this->blackLayer, this->blackImage, r4::raster::rgba(0, 0, 0), this->black, w, h);
 }
 
 }  // namespace enhanced

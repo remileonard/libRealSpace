@@ -11,7 +11,7 @@
 
 #include "../realspace/RSObjviewer.h"
 
-class SCObjectViewer : public IActivity{
+class SCObjectViewer : public IActivity, public Creatable<SCObjectViewer> {
     
 public:
     SCObjectViewer();
@@ -27,6 +27,9 @@ public:
     float rotateUpDownAngle;
     float rotateLeftRightAngle;
     float zoomFactor;
+    // Musique jouée au premier focus.
+    uint8_t music_bank{ 0 };
+    uint8_t music_track{ 25 };
 
 protected:
 

@@ -169,6 +169,7 @@ struct MoodState {
 
 class SCAIBrain {
     friend class DebugStrike;
+    friend class R4DebugFlight;
 public:
     static constexpr float TICK_DURATION = 1.0f / 25.0f;
     SCAIBrain(SCMissionActors *owner);
@@ -238,9 +239,9 @@ protected:
     CombatContext ctx;
     bool threat_alerted{false};
     SCSimulatedObject *complained_missile{nullptr};
-    float floorAltitude();
+    virtual float floorAltitude();
     bool tooSlow();
-    bool tooLow();
+    virtual bool tooLow();
     int decisionWeight();
     void buildCombatContext(SCMissionActors *target);
     int scoreManeuver(int id, SCMissionActors *target);
