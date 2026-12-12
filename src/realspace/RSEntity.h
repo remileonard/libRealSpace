@@ -361,6 +361,8 @@ public:
     void parseREAL_OBJT_JETP(uint8_t *data, size_t size);
     virtual void parseREAL_OBJT_JETP_WEAP(uint8_t *data, size_t size);
     BoudingBox bb;
+    // rayon de l'objet (FORM POLY, chunk AINF, int32 en 24.8 ; 12 m sans chunk) : Obj3D::radius du jeu
+    float model_radius{12.0f};
 protected:
     void CalcBoundingBox(void);
     void calcWingArea(void);
@@ -444,6 +446,7 @@ protected:
     void parseREAL_APPR(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY_INFO(uint8_t *data, size_t size);
+    void parseREAL_APPR_POLY_AINF(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY_VERT(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY_DETA(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY_DETA_LVLX(uint8_t *data, size_t size);

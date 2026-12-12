@@ -547,7 +547,7 @@ void SCMission::playEffect(SoundEffectIds id, Vector3D position) {
 }
 // Trace de chaque son de la mission : identifiant, distance à la caméra en mètres, son numérique, synthèse ou aucun.
 void SCMission::traceEffect(const char *kind, SoundEffectIds id, float distance, const char *played) {
-    printf("SOUND: %s %d, distance %.0f m, %s\n", kind, (int)id, distance, played);
+    //printf("SOUND: %s %d, distance %.0f m, %s\n", kind, (int)id, distance, played);
 }
 
 // Effet non positionné (son du joueur en vue cockpit) : distance 0.

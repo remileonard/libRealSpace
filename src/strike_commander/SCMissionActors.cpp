@@ -501,10 +501,10 @@ void SCMissionActors::onGettingHit(const MissionEventActorHit &event) {
             if (event.weapon->obj->entity_type == EntityType::tracer) {
                 // Impact d'une traçante (version CD-ROM, vers 4965A) : effet 9 sans distance pour le joueur en vue cockpit, effet 10 sinon.
                 if (this == this->mission->player && this->mission->cockpit_view) {
-                    printf("SOUND: joueur touche en vue cockpit, PLAYER_HIT\n");
+                    //printf("SOUND: joueur touche en vue cockpit, PLAYER_HIT\n");
                     this->mission->playEffect(SoundEffectIds::PLAYER_HIT);
                 } else {
-                    printf("SOUND: objet %s touche, GUN_IMPACT_1 (joueur %d, vue cockpit %d)\n", this->actor_name.c_str(), this == this->mission->player, this->mission->cockpit_view);
+                    //printf("SOUND: objet %s touche, GUN_IMPACT_1 (joueur %d, vue cockpit %d)\n", this->actor_name.c_str(), this == this->mission->player, this->mission->cockpit_view);
                     this->mission->playEffect(SoundEffectIds::GUN_IMPACT_1, this->object->position);
                 }
             } else {

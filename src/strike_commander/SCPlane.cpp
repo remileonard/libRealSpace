@@ -397,11 +397,11 @@ void SCPlane::playMissileLaunch(int weapon_id) {
     SCMission *mission = this->pilot->mission;
     bool aim9 = weapon_id == ID_AIM9M || weapon_id == ID_AIM9J;
     if (this->pilot == mission->player && mission->cockpit_view) {
-        printf("SOUND: depart missile %d, joueur en vue cockpit, son %d\n", weapon_id, aim9 ? SoundEffectIds::AIM120_SHOOT : SoundEffectIds::MAVERICK_SHOOT);
+        //printf("SOUND: depart missile %d, joueur en vue cockpit, son %d\n", weapon_id, aim9 ? SoundEffectIds::AIM120_SHOOT : SoundEffectIds::MAVERICK_SHOOT);
         mission->playEffect(aim9 ? SoundEffectIds::AIM120_SHOOT : SoundEffectIds::MAVERICK_SHOOT);
         return;
     }
-    printf("SOUND: depart missile %d, vu de l'exterieur, son %d\n", weapon_id, aim9 ? SoundEffectIds::AIM9_SHOOT : SoundEffectIds::POD_SHOOT);
+    //printf("SOUND: depart missile %d, vu de l'exterieur, son %d\n", weapon_id, aim9 ? SoundEffectIds::AIM9_SHOOT : SoundEffectIds::POD_SHOOT);
     mission->playEffect(aim9 ? SoundEffectIds::AIM9_SHOOT : SoundEffectIds::POD_SHOOT, this->position);
 }
 
@@ -1610,7 +1610,7 @@ void SCPlane::playTouchDown() {
     if (this->pilot == nullptr || this->pilot->mission == nullptr) {
         return;
     }
-    printf("SOUND: toucher des roues de %s\n", this->pilot->actor_name.c_str());
+    //printf("SOUND: toucher des roues de %s\n", this->pilot->actor_name.c_str());
     this->pilot->mission->playEffect(SoundEffectIds::TOUCH_DOWN, this->position);
 }
 

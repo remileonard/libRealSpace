@@ -15,6 +15,15 @@ SCAIBrain::SCAIBrain(SCMissionActors *owner) {
     retarget.mask = flying < 4 ? 15 : flying < 11 ? 7 : 3;
 }
 
+SCAIBrain::~SCAIBrain() {
+    for (auto &slot : slots) {
+        delete slot.maneuver;
+    }
+    for (SCManeuver *extra : extra_maneuvers) {
+        delete extra;
+    }
+}
+
 // AIEntity_MasterTick_5ACC
 void SCAIBrain::decide(const char *format, ...) {
     size_t length = strlen(decision);
@@ -33,7 +42,7 @@ std::string SCAIBrain::behaviorLabel() {
     }
     switch (behaviors.back()) {
         case BEHAVIOR_MANEUVER:
-            return "manoeuvre ID " + std::to_string(maneuver.id);
+            return "manoeuvre ID " + std::to_string(this->maneuverId());
         case BEHAVIOR_NAVIGATION:
             return "navigation ID 21";
         case BEHAVIOR_GROUND_ATTACK:
@@ -108,7 +117,7 @@ void SCAIBrain::topLevelThink() {
     if (airborne) {
         bool reacted = !this->behaviorRunning() && this->runReflexes();
         if (reacted) {
-            this->decide("reflexe : manoeuvre ID %d", maneuver.id);
+            this->decide("reflexe : manoeuvre ID %d", this->maneuverId());
         }
         if (!reacted && reaction_level <= REACT_COLLISION) {
             reacted = this->scanCollisionThreats();
@@ -264,7 +273,7 @@ bool SCAIBrain::followAllyOrder(uint8_t arg) {
             objective_locked = true;
             owner->setMessage(0x10);
         } else if (!formation.active) {
-            if (maneuver.id == 0 && reaction_level == REACT_MISSILE) {
+            if (this->maneuverId() == 0 && reaction_level == REACT_MISSILE) {
                 this->combatStep(false);
             } else {
                 this->followWaypoints(leader);
@@ -503,7 +512,7 @@ bool SCAIBrain::combatStep(bool ground_allowed) {
     }
     bool won = this->runTournament();
     if (won) {
-        this->decide("tournoi : ID %d contre %s (%s)", maneuver.id, air_target->actor_name.c_str(), tournament_scores);
+        this->decide("tournoi : ID %d contre %s (%s)", this->maneuverId(), air_target->actor_name.c_str(), tournament_scores);
     } else {
         this->decide("tournoi sans gagnant (%s)", tournament_scores);
     }
@@ -1500,7 +1509,7 @@ void SCAIBrain::resetGroundAttack(bool finished) {
     ground.target = nullptr;
     ground_attack_active = false;
     // le noeud ID19 lance par le tournoi se termine par endManeuver
-    if (running && maneuver.id != 19) {
+    if (running && this->maneuverId() != 19) {
         this->endBehavior(BEHAVIOR_GROUND_ATTACK, finished);
     }
 }
@@ -1594,7 +1603,7 @@ void SCAIBrain::updateGroundAttack(SCMissionActors *target) {
         }
         ground.target = target;
         // GroundAttack_Start_7709A ; lance par le tournoi, c'est la manoeuvre 19 qui est empilee
-        if (maneuver.id != 19) {
+        if (this->maneuverId() != 19) {
             this->pushBehavior(BEHAVIOR_GROUND_ATTACK);
         }
     }
@@ -2298,7 +2307,7 @@ void SCAIBrain::followWaypoints(SCMissionActors *leader) {
     SCPlane *lead = leader->plane;
     if (lead->y - lead->groundlevel > 333.0f) {
         // noeud entite+0xD5 = ID7 (poursuite du leader)
-        this->scoreManeuver(7, leader);
+        this->checkManeuver(7, leader);
         this->applyManeuver(7, leader, REACT_NONE);
         this->tickManeuver();
         return;

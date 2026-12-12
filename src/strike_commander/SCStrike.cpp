@@ -1878,7 +1878,7 @@ void SCStrike::renderPlayerPlane() {
 }
 
 void SCStrike::stopAllSounds(const char *reason) {
-    printf("SOUND: arret de tous les sons (%s)\n", reason);
+    //printf("SOUND: arret de tous les sons (%s)\n", reason);
     Mixer.stopSound();
     Mixer.stopSound(5);
     Mixer.stopAllSoundFx();

@@ -929,6 +929,7 @@ void RSEntity::parseREAL_APPR_POLY(uint8_t *data, size_t size) {
 
     std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
     handlers["INFO"] = std::bind(&RSEntity::parseREAL_APPR_POLY_INFO, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["AINF"] = std::bind(&RSEntity::parseREAL_APPR_POLY_AINF, this, std::placeholders::_1, std::placeholders::_2);
     handlers["VERT"] = std::bind(&RSEntity::parseREAL_APPR_POLY_VERT, this, std::placeholders::_1, std::placeholders::_2);
     handlers["DETA"] = std::bind(&RSEntity::parseREAL_APPR_POLY_DETA, this, std::placeholders::_1, std::placeholders::_2);
     handlers["TRIS"] = std::bind(&RSEntity::parseREAL_APPR_POLY_TRIS, this, std::placeholders::_1, std::placeholders::_2);
@@ -940,6 +941,11 @@ void RSEntity::parseREAL_APPR_POLY(uint8_t *data, size_t size) {
 }
 void RSEntity::parseREAL_APPR_POLY_TRIS_LNTH(uint8_t *data, size_t size) {}
 void RSEntity::parseREAL_APPR_POLY_INFO(uint8_t *data, size_t size) {}
+// readObject (OV4BF5) : int32 rayon de l'objet en 24.8, puis uint16 nombre d'images d'animation
+void RSEntity::parseREAL_APPR_POLY_AINF(uint8_t *data, size_t size) {
+    ByteStream stream(data, size);
+    this->model_radius = (float)stream.ReadInt32LE() / 256.0f;
+}
 void RSEntity::parseREAL_APPR_POLY_VERT(uint8_t *data, size_t size) {
     if (size < 12)
         return;
