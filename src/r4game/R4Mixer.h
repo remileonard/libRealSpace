@@ -97,7 +97,6 @@ private:
         int loopsLeft = 0;
         int volume = 128;
     };
-    void normalize(R4SoundPcm &pcm, const char *kind, int number);
     std::shared_ptr<r4::audio::Sound> soundOf(const R4SoundPcm &pcm);
     std::shared_ptr<r4::audio::Sound> vocSound(uint8_t *data, size_t size);
     int effectIndex(MemMusic *fx) const;

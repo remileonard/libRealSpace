@@ -23,16 +23,30 @@ R4Renderer *activeRenderer() {
 
 } // namespace
 
-// [Sound] engine_volume (0 to 128, as R4ConfigPanel; -1: as SCStrike, 5 of 128): the volume of the engine channel of the player
+// the flight made last
+static R4Strike *currentStrike = nullptr;
+
 R4Strike::R4Strike() {
-    int volume = (std::min)(128, Config::getInstance().getInt("Sound", "engine_volume", 100));
-    if (volume >= 0) {
-        this->engine_channel_volume = volume;
-    }
-    printf("R4Strike: engine sound volume %d of 128\n", this->engine_channel_volume);
+    currentStrike = this;
+    loadEngineVolume();
 }
 
-R4Strike::~R4Strike() = default;
+R4Strike::~R4Strike() {
+    if (currentStrike == this) {
+        currentStrike = nullptr;
+    }
+}
+
+R4Strike *R4Strike::current() {
+    return currentStrike;
+}
+
+// [Sound] engine_volume (0 to 128, as R4ConfigPanel; -1: as SCStrike, 5 of 128): the volume of the engine channel of the player
+void R4Strike::loadEngineVolume() {
+    const int volume = (std::min)(128, Config::getInstance().getInt("Sound", "engine_volume", 100));
+    this->engine_channel_volume = volume >= 0 ? volume : 5;
+    printf("R4Strike: engine sound volume %d of 128\n", this->engine_channel_volume);
+}
 
 SCMission *R4Strike::createMission(char const *missionName) {
     return new R4Mission(missionName, &object_cache);
@@ -172,9 +186,7 @@ void R4Strike::drawTargetSquare() {
     const float s = 8.0f * depth * tanf(degreeToRad(Renderer.camera.fovy) * 0.5f) / (this->viewport_h_ * 0.5f);
 
     auto corner = [&](float a, float b) {
-        return Vector3D{at.x + (right.x * a + up.x * b) * s,
-                        at.y + (right.y * a + up.y * b) * s,
-                        at.z + (right.z * a + up.z * b) * s};
+        return Vector3D{at.x + (right.x * a + up.x * b) * s, at.y + (right.y * a + up.y * b) * s, at.z + (right.z * a + up.z * b) * s};
     };
     const Vector3D c[4] = {corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)};
     const Vector3D green = {0.0f, 1.0f, 0.0f};

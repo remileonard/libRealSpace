@@ -8,6 +8,7 @@
 #endif
 #include "R4Renderer.h"
 #include "R4Screen.h"
+#include "R4Strike.h"
 
 #include "engine/Config.hpp"
 #include "engine/EventManager.h"
@@ -135,7 +136,7 @@ const std::vector<Group> &groups() {
              {"Sound", "digital_fx", "Digitized Effects First", Kind::BOOL, When::MISSION, 0, 1, 1, {}, {}},
              {"Sound", "engine_nearest_only", "Nearest Engine Only", Kind::BOOL, When::MISSION, 0, 1, 0, {}, {}},
              {"Sound", "hrtf", "HRTF (Headphones)", Kind::BOOL, When::RESTART, 0, 1, 0, {}, {}},
-             {"Sound", "engine_volume", "Engine Volume", Kind::INT, When::RESTART, 0, 128, 100, {}, {}},
+             {"Sound", "engine_volume", "Engine Volume", Kind::INT, When::NOW, 0, 128, 100, {}, {}},
              {"Sound", "soundfont", "SoundFont (General MIDI)", Kind::TEXT, When::RESTART, 0, 0, 0, {}, {}},
              {"Sound", "mt32_rom_dir", "MT-32 ROM Folder", Kind::TEXT, When::RESTART, 0, 0, 0, {}, {}},
              {"Sound", "midi_port", "MIDI Port", Kind::TEXT, When::RESTART, 0, 0, 0, {}, {}},
@@ -462,6 +463,10 @@ void applyNow() {
         mixer->loadVolumes();
     }
 #endif
+    // the engine of the player: the flight gives the volume to its channel at each frame
+    if (R4Strike *strike = R4Strike::current()) {
+        strike->loadEngineVolume();
+    }
 }
 
 } // namespace

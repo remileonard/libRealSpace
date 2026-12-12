@@ -152,9 +152,6 @@ bool R4Mixer::renderEffects(EffectSynth wanted) {
             opl.init(kRate);
             ok = renderSoundFx(opl, &bank->sfx_timbres, fx->data, fx->size, kRate, pcm);
         }
-        if (ok) {
-            normalize(pcm, "effet", (int)effects_.size());
-        }
         effects_.push_back(ok ? soundOf(pcm) : nullptr);
         loops += ok && pcm.loops ? 1 : 0;
         effectPcm_.push_back(std::move(pcm));
@@ -175,24 +172,6 @@ void R4Mixer::loadVolumes() {
     fxMinInterval_ = (float)std::max(0, cfg.getInt("Sound", "fx_min_interval", 40)) / 1000.0f;
     fxMaxInstances_ = std::max(1, cfg.getInt("Sound", "fx_max_instances", 8));
     std::printf("R4Mixer: limite des effets, intervalle %.0f ms, %d instances\n", fxMinInterval_ * 1000.0f, fxMaxInstances_);
-}
-
-// The XMIDI effects above the music: each one is amplified so that its highest sample is at -1 dB of the full scale (the gain of a
-// source stops at 1 in OpenAL). number: the effect. The VOC keep their level.
-void R4Mixer::normalize(R4SoundPcm &pcm, const char *kind, int number) {
-    int peak = 0;
-    for (int16_t v : pcm.samples) {
-        peak = std::max(peak, std::abs((int)v));
-    }
-    if (peak == 0) {
-        return;
-    }
-    const float target = 32767.0f * std::pow(10.0f, -1.0f / 20.0f);
-    const float gain = std::max(1.0f, target / (float)peak);
-    for (int16_t &v : pcm.samples) {
-        v = (int16_t)std::max(-32768.0f, std::min(32767.0f, std::round((float)v * gain)));
-    }
-    std::printf("R4Mixer: %s %d, crete %.1f dB, gain x%.1f\n", kind, number, 20.0f * std::log10((float)peak / 32767.0f), gain);
 }
 
 std::shared_ptr<r4::audio::Sound> R4Mixer::soundOf(const R4SoundPcm &pcm) {

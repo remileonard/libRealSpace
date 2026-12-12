@@ -430,7 +430,7 @@ The data: `./SC.DAT` and `./assets`, as `neosc_r4`. Else `-data`, a folder with 
 
 When the files of the music are not those of the synthesizer of the effects, R4Mixer loads the effects of the other synthesizer.
 
-The volumes are the volume groups of `r4nkine_audio`: the music stream is in the group `GROUP_MUSIC`, all the other sources in `GROUP_EFFECTS`. The game's own volumes (`setVolume`, `engine_volume`) stay, and are multiplied by them.
+The volumes are the volume groups of `r4nkine_audio`: the music stream is in the group `GROUP_MUSIC`, all the other sources in `GROUP_EFFECTS`. The game's own volumes (`setVolume`, `engine_volume`) stay, and are multiplied by them. `engine_volume` (0 to 128) is the volume of the engine channel of the player: `R4Strike` gives it to the channel at each frame, and the configuration panel (Ctrl+F11) reads it again at once (`R4Strike::current()->loadEngineVolume()`).
 
 ### Tests done
 

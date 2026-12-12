@@ -16,6 +16,11 @@ public:
     ~R4Strike() override;
     void runFrame() override;
 
+    // the flight made last, null when none is alive
+    static R4Strike *current();
+    // [Sound] engine_volume of config.ini, again (0 to 128; -1: as SCStrike, 5): runFrame gives it to the engine channel at each frame
+    void loadEngineVolume();
+
 protected:
     SCMission *createMission(char const *missionName) override;
     void afterCameraPlaced() override;
