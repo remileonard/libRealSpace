@@ -579,6 +579,31 @@ void SCMission::onWeaponSpawned(SCSimulatedObject *weapon) {
     if (weapon->obj->wdat->target_domain == 1) {
         this->aa_missile_launched = true;
     }
+    if (weapon->shooter != nullptr && weapon->shooter == this->player) {
+        this->radio_events.player_fired = true;
+    }
+}
+
+// World_OnObjectDestroyed_53A94 (partie radio) : objet autre que le joueur detruit ; l'auteur est l'arme (son chef = le tireur) ou,
+// sans arme, l'objet lui-meme ; tireur note (word_722E8), camps compares, obus (categorie 13)
+void SCMission::noteDestroyed(SCMissionActors *victim, SCSimulatedObject *weapon, SCMissionActors *attacker) {
+    if (attacker == nullptr || victim == this->player) {
+        return;
+    }
+    this->friend_kill_pending = false;
+    if (weapon == nullptr && attacker == this->player) {
+        this->radio_events.player_struck = true;
+    }
+    if (weapon != nullptr && weapon->obj != nullptr && weapon->obj->wdat != nullptr && weapon->obj->wdat->launch_class == 13) {
+        this->radio_events.gun_kill = true;
+    }
+    this->radio_events.killer = attacker;
+    if (attacker->team_id == victim->team_id) {
+        this->radio_events.friend_killed = true;
+    } else if (attacker->team_id != 0 && victim->team_id != 0) {
+        this->radio_events.enemy_killed = true;
+    }
+    printf("AI radio : %s detruit par %s (ami=%d ennemi=%d obus=%d avion du joueur=%d)\n", victim->actor_name.c_str(), attacker->actor_name.c_str(), this->radio_events.friend_killed ? 1 : 0, this->radio_events.enemy_killed ? 1 : 0, this->radio_events.gun_kill ? 1 : 0, this->radio_events.player_struck ? 1 : 0);
 }
 void SCMission::onWeaponRemoved(SCSimulatedObject *weapon) {
     for (auto actor : this->actors) {
@@ -684,6 +709,8 @@ void SCMission::update() {
         this->player_tail_seen = nullptr;
         this->aa_missile_launched_last = this->aa_missile_launched;
         this->aa_missile_launched = false;
+        this->radio_events_last = this->radio_events;
+        this->radio_events = RadioEvents();
         AIRefreshEvent ai_refresh_event;
         ai_refresh_event.mission = this;
         this->messageBus.publish(std::make_unique<AIRefreshEvent>(ai_refresh_event));

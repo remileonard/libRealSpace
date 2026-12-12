@@ -673,3 +673,15 @@ void PSBrain::loadManeuvers() {
 bool PSBrain::tickOnTournamentStart() {
     return false;
 }
+
+// les regles de la radio de Strike Commander (SCAIBrain::say) ne sont pas etablies pour Pacific Strike : le message part tel quel
+bool PSBrain::say(uint8_t message, bool urgent) {
+    return owner->setMessage(message);
+}
+
+// les evenements radio de Strike Commander ne sont pas etablis pour ce jeu
+void PSBrain::noteHit(SCSimulatedObject *weapon, SCMissionActors *shooter) {
+}
+
+void PSBrain::radioEvents() {
+}

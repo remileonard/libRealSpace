@@ -193,9 +193,21 @@ public:
     char tournament_scores[160]{};  // dernier tournoi : identifiant:note des candidats retenus
     void decide(const char *format, ...);
     std::string behaviorLabel();
+    virtual bool say(uint8_t message, bool urgent);
+    virtual void noteHit(SCSimulatedObject *weapon, SCMissionActors *shooter);
 
 protected:
     SCMissionActors *owner{nullptr};
+    int radio_time{0};      // entite+0x156 : heure du dernier message (horloge +0x175, en secondes entieres)
+    int radio_message{-1};  // entite+0x15A : dernier message envoye
+    int radio_refused{-1};  // trace : dernier message refuse
+    int radio_pending{-1};  // entite+0x15B : message dit plus tard, quand la radio est libre
+    int confidence_drop{0}; // baisses du trait CN en memoire (entite+0xB3) : 3, 8 ou 2
+    bool mayTalk(uint8_t message);
+    void limitRadioQueue();
+    virtual void radioEvents();
+    void radioCheck(SCMissionActors *player);
+    bool planeDamaged();
     RetargetClock retarget;
     NavigationState nav;
     GroundAttackState ground;

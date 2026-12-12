@@ -59,6 +59,13 @@ bool SCMissionActors::setMessage(uint8_t arg) {
     }
     return false;    
 }
+// message radio d'un pilote : les regles de say passent par son cerveau ; sans cerveau, le message part tel quel
+bool SCMissionActors::say(uint8_t arg, bool urgent) {
+    if (this->brain == nullptr) {
+        return this->setMessage(arg);
+    }
+    return this->brain->say(arg, urgent);
+}
 /**
  * SCMissionActors::ifTargetInSameArea
  *
@@ -112,13 +119,13 @@ bool SCMissionActors::respondToRadioMessage(int message_id, SCMission *mission, 
                     // request status 2 - 5 
                     
                     if (health_remaing > 75.0f) {
-                        this->setMessage(2); // All is well
+                        this->say(2, true); // All is well
                     } else if (health_remaing > 50.0f) {
-                        this->setMessage(3); // Minor damage
+                        this->say(3, true); // Minor damage
                     } else if (health_remaing > 25.0f) {
-                        this->setMessage(4); // Major damage
+                        this->say(4, true); // Major damage
                     } else {
-                        this->setMessage(5); // Critical damage
+                        this->say(5, true); // Critical damage
                     }
                 }
                 break;
@@ -133,13 +140,13 @@ bool SCMissionActors::respondToRadioMessage(int message_id, SCMission *mission, 
                     uint8_t area_to_defend = this->mission->getAreaID({this->plane->x, this->plane->y, this->plane->z});
                     this->override_progs.clear();
                     this->override_progs.push_back({prog_op::OP_SET_OBJ_DEFEND_AREA, area_to_defend});
-                    this->setMessage(1);
+                    this->say(1, true);
                 }
                 break;
                 case 'h':
                     // build formation
                     this->override_progs.clear();
-                    this->setMessage(1);
+                    this->say(1, true);
                 break;
                 case 'i':
                     // attack my target
@@ -150,9 +157,9 @@ bool SCMissionActors::respondToRadioMessage(int message_id, SCMission *mission, 
                         if (obeying) {
                             this->override_progs.clear();
                             this->override_progs.push_back({prog_op::OP_SET_OBJ_DESTROY_TARGET, sender->target->actor_id});
-                            this->setMessage(1);
+                            this->say(1, true);
                         } else {
-                            this->setMessage(0);
+                            this->say(0, true);
                         }
                     }
                 break;
@@ -166,9 +173,9 @@ bool SCMissionActors::respondToRadioMessage(int message_id, SCMission *mission, 
                     if (obeying) {
                         this->override_progs.clear();
                         this->override_progs.push_back({prog_op::OP_SET_OBJ_LAND, 0});
-                        this->setMessage(1);
+                        this->say(1, true);
                     } else {
-                        this->setMessage(0);
+                        this->say(0, true);
                     }
                     
                 break;
@@ -176,7 +183,7 @@ bool SCMissionActors::respondToRadioMessage(int message_id, SCMission *mission, 
                     if (sender != nullptr) {
                         this->override_progs.clear();
                         this->override_progs.push_back({prog_op::OP_SET_OBJ_DEFEND_TARGET, sender->actor_id});
-                        this->setMessage(1);
+                        this->say(1, true);
                     }
                 break;
                 case 'l':
@@ -186,7 +193,7 @@ bool SCMissionActors::respondToRadioMessage(int message_id, SCMission *mission, 
                 case 'm':
                     // break radio silence
                     this->talkative = true;
-                    this->setMessage(1);
+                    this->say(1, true);
                 break;
                 default:
                 break;
@@ -377,6 +384,7 @@ void SCMissionActors::hasBeenHit(SCSimulatedObject *weapon, SCMissionActors *att
     if (this->brain != nullptr) {
         this->brain->just_hit = true;
         this->brain->last_attacker = attacker;
+        this->brain->noteHit(weapon, attacker);
     }
     if (weapon == nullptr) {
         return;
@@ -413,14 +421,7 @@ void SCMissionActors::hasBeenHit(SCSimulatedObject *weapon, SCMissionActors *att
         return;
     }
     if (this->health <= 0 && this->object->alive) {
-        if (this->profile != nullptr && this->profile->radi.msgs.size() > 0) {
-            std::srand(std::time(0));
-            int r = std::rand() % 16;
-            if (r<=this->profile->ai.atrb.VB) {
-                int message = std::rand() % 4;
-                this->setMessage(23 + message); // Bail out messages
-            }
-        }
+        this->mission->noteDestroyed(this, weapon, attacker);
         this->object->alive = false;
         if (this->object->entity->explos != nullptr) {
             SCExplosion *explosion = new SCExplosion(this->object->entity->explos->objct, this->object->position);
@@ -1028,6 +1029,10 @@ void SCMissionActorsSwpn::updateFire() {
     // recherche de la cible toutes les 10 images de l'original (0,4 s)
     if (this->target_search_delay <= 0.0f) {
         this->target_search_delay = (std::max)(this->target_search_delay + 10.0f * ORIGINAL_FRAME_SECONDS, 0.0f);
+        if (this->team_id == 255) {
+            // SwpnInstance_Update_43491 : defense ennemie qui cherche une cible -> byte_6E4C2
+            this->mission->radio_events.enemy_ground_active = true;
+        }
         SCMissionActors *previous = this->target;
         this->target = this->findTarget();
         if (this->target != previous) {

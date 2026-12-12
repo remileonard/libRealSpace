@@ -49,3 +49,15 @@ bool WOGBrain::tooLow() {
     }
     return this->owner->plane->y < this->floorAltitude();
 }
+
+// les regles de la radio de Strike Commander (SCAIBrain::say) ne sont pas etablies pour Wings of Glory : le message part tel quel
+bool WOGBrain::say(uint8_t message, bool urgent) {
+    return owner->setMessage(message);
+}
+
+// les evenements radio de Strike Commander ne sont pas etablis pour ce jeu
+void WOGBrain::noteHit(SCSimulatedObject *weapon, SCMissionActors *shooter) {
+}
+
+void WOGBrain::radioEvents() {
+}

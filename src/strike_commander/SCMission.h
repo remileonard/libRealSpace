@@ -20,6 +20,21 @@ struct RadioMessages {
     MemSound *sound{nullptr};
 };
 
+// evenements du cycle radio (byte_6E4BC..6E4C7, word_722E8), decales au cycle suivant par RadioFlags_ShiftHistory_28F08
+struct RadioEvents {
+    bool player_hit_enemy{false};     // byte_6E4BC : une arme du joueur touche un avion ennemi
+    bool player_hit_friend{false};    // byte_6E4BD : une arme du joueur touche un avion ami
+    bool friend_killed{false};        // byte_6E4BE : objet detruit par son propre camp
+    bool enemy_killed{false};         // byte_6E4BF : objet detruit par le camp adverse
+    bool missile_at_player{false};    // byte_6E4C0 : une IA tire une arme autre que le canon sur le joueur
+    bool enemy_air_active{false};     // byte_6E4C1 : un pilote ennemi a reflechi
+    bool enemy_ground_active{false};  // byte_6E4C2 : une defense au sol ennemie cherche une cible
+    bool player_struck{false};        // byte_6E4C3 : l'avion du joueur lui-meme (pas une arme) touche ou detruit un objet
+    bool gun_kill{false};             // byte_6E4C4 : l'objet detruit l'a ete par un obus (categorie 13)
+    bool player_fired{false};         // byte_6E4C7 : le joueur a tire
+    SCMissionActors *killer{nullptr}; // word_722E8 : tireur du dernier objet detruit
+};
+
 
 class SCProg;
 class SCCameraDirector;
@@ -97,6 +112,11 @@ public:
     bool aa_missile_launched{false};               
     bool aa_missile_launched_last{false};          
     float ai_clock_stagger{0.0f};                  
+    RadioEvents radio_events;           // cycle en cours
+    RadioEvents radio_events_last;      // cycle precedent (byte_6E4C8..6E4D8, word_722EC)
+    bool opening_chatter_said{false};   // byte_6E4BA : messages 11 et 12 deja dits dans la mission
+    bool friend_kill_pending{false};    // byte_6E4BB : message 14 a dire apres un ami abattu par le joueur
+    void noteDestroyed(SCMissionActors *victim, SCSimulatedObject *weapon, SCMissionActors *attacker);
     void onWeaponSpawned(SCSimulatedObject *weapon);
     void playOrUpdateEffect(SoundEffectIds id, const void *emitter, Vector3D position, bool loop = false, float gain = 1.0f);
     bool isEffectPlaying(SoundEffectIds id, const void *emitter);

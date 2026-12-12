@@ -55,6 +55,9 @@ public:
     void topLevelThink() override;
     bool runGoalSelectors() override;
     bool acquireBestThreat(bool allow_new_target) override;
+    bool say(uint8_t message, bool urgent) override;
+    void noteHit(SCSimulatedObject *weapon, SCMissionActors *shooter) override;
+    void radioEvents() override;
     bool in_formation{ true };
     bool isFleeing();
     uint8_t statusReply();
