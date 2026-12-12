@@ -9,6 +9,8 @@
 #include "../../strike_commander/SCAIBrain.h"
 #include "../../engine/gametimer.h"
 #include "../../r4game/R4Renderer.h"
+#include "../../pacific_strike/PSGameFlowParser.h"
+#include "../../wings_of_glory/WOGGameFlowParser.h"
 
 #include <cmath>
 #include <cstdarg>
@@ -2520,7 +2522,8 @@ void R4DebugFlight::uiCockpit(r4::ui::Context &gui) {
     }
 }
 
-// the missions of the game loaded: Strike Commander or Tactical Operations (the other games: their Mission in the menu File)
+// the missions of the game loaded: the lists of Strike Commander and Tactical Operations, the MLST of GAMEFLOW.IFF for Pacific
+// Strike and Wings of Glory
 void R4DebugFlight::uiMissionLoading(r4::ui::Context &gui) {
     R4DebugGame *engine = R4DebugGame::current();
     const R4DebugGame::Game game = engine != nullptr ? engine->game() : R4DebugGame::Game::STRIKE_COMMANDER;
@@ -2550,10 +2553,70 @@ void R4DebugFlight::uiMissionLoading(r4::ui::Context &gui) {
             this->strike_->setMission((char *)kToMissions[this->to_mission_index_]);
         }
     } else {
-        gui.columns(1);
-        gui.message("The list of the missions is for Strike Commander\nand Tactical Operations.");
+        this->readGameMissions();
+        gui.select(R4DebugGame::gameName(game), this->game_mission_index_, this->game_missions_);
+        if (gui.button("Load Mission") && this->game_mission_index_ >= 0 && this->game_mission_index_ < (int)this->game_missions_.size()) {
+            const std::string mission = this->game_missions_[this->game_mission_index_] + ".IFF";
+            printf("R4DEBUG: chargement de la mission %s\n", mission.c_str());
+            this->strike_->setMission(mission.c_str());
+        }
     }
     gui.columns(1);
+}
+
+// the missions of Pacific Strike or Wings of Glory: the list MLST of GAMEFLOW.IFF, read by the parser of the game, without the
+// names given twice and the missions that are not in the archives
+void R4DebugFlight::readGameMissions() {
+    if (this->game_missions_read_) {
+        return;
+    }
+    this->game_missions_read_ = true;
+    R4DebugGame *engine = R4DebugGame::current();
+    if (engine == nullptr) {
+        return;
+    }
+    AssetManager &assets = AssetManager::getInstance();
+    TreEntry *entry = assets.GetEntryByName(assets.gameflow_filename);
+    if (entry == nullptr) {
+        printf("R4DEBUG: pas de deroulement %s, pas de liste de missions\n", assets.gameflow_filename.c_str());
+        return;
+    }
+    PSGameFlowParser ps_gameflow;
+    WOGGameFlowParser wog_gameflow;
+    RSGameFlow *gameflow = nullptr;
+    if (engine->game() == R4DebugGame::Game::PACIFIC_STRIKE) {
+        gameflow = &ps_gameflow;
+    } else if (engine->game() == R4DebugGame::Game::WINGS_OF_GLORY) {
+        gameflow = &wog_gameflow;
+    } else {
+        return;
+    }
+    gameflow->InitFromRam(entry->data, entry->size);
+    if (gameflow->game.mlst == nullptr) {
+        printf("R4DEBUG: pas de MLST dans %s\n", assets.gameflow_filename.c_str());
+        return;
+    }
+    std::map<std::string, bool> seen;
+    for (std::string *name : gameflow->game.mlst->data) {
+        if (name == nullptr || name->empty()) {
+            continue;
+        }
+        std::string upper_name = *name;
+        for (char &c : upper_name) {
+            c = (char)toupper((unsigned char)c);
+        }
+        if (seen[upper_name]) {
+            continue;
+        }
+        seen[upper_name] = true;
+        const std::string file = assets.mission_root_path + upper_name + ".IFF";
+        if (assets.GetEntryByName(file) == nullptr) {
+            printf("R4DEBUG: mission %s du MLST absente des archives\n", file.c_str());
+            continue;
+        }
+        this->game_missions_.push_back(upper_name);
+    }
+    printf("R4DEBUG: %zu missions dans le MLST de %s\n", this->game_missions_.size(), assets.gameflow_filename.c_str());
 }
 
 void R4DebugFlight::uiMissionPartsAndAreas(r4::ui::Context &gui) {

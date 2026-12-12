@@ -98,6 +98,7 @@ private:
     void uiGunsight(r4::ui::Context &gui);
     void uiCockpit(r4::ui::Context &gui);
     void uiMissionLoading(r4::ui::Context &gui);
+    void readGameMissions();
     void uiMissionPartsAndAreas(r4::ui::Context &gui);
     bool uiSpotCombo(r4::ui::Context &gui, const char *label, uint8_t &spot, bool allow_none);
     bool uiActorCombo(r4::ui::Context &gui, const char *label, uint8_t &actor_id);
@@ -206,5 +207,9 @@ private:
     int music_id_{ 0 };
     int sc_mission_index_{ 0 };
     int to_mission_index_{ 0 };
+    // Pacific Strike and Wings of Glory: the missions of the list MLST of GAMEFLOW.IFF, read once
+    std::vector<std::string> game_missions_;
+    bool game_missions_read_{ false };
+    int game_mission_index_{ 0 };
     int selected_prog_index_{ 0 };
 };
