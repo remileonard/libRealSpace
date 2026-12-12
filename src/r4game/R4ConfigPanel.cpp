@@ -261,6 +261,12 @@ std::string modifiersText(int m) {
     return s;
 }
 
+// the directions of a hat in the code of InputType::JOYSTICK_HAT, as the bits of SDL_JoystickGetHat
+const char *hatDirection(int direction) {
+    static const char *names[4] = {"Up", "Right", "Down", "Left"};
+    return direction >= 0 && direction < 4 ? names[direction] : "?";
+}
+
 // the name of the device of a binding: its name in SDL when it is plugged in, else the kind
 std::string deviceText(const InputBinding &b, const char *kind) {
     if (b.device.empty()) {
@@ -297,12 +303,14 @@ std::string bindingText(const InputBinding &b) {
         return deviceText(b, "Joy") + fmt(" Button %d", b.code);
     case InputType::JOYSTICK_AXIS:
         return deviceText(b, "Joy") + fmt(" Axis %d", b.code) + (b.scale < 0 ? " (inverted)" : "");
+    case InputType::JOYSTICK_HAT:
+        return deviceText(b, "Joy") + fmt(" Hat %d %s", b.code / 4, hatDirection(b.code % 4));
     }
     return "?";
 }
 
 bool isDeviceBinding(const InputBinding &b) {
-    return b.type == InputType::GAMEPAD_BUTTON || b.type == InputType::GAMEPAD_AXIS || b.type == InputType::JOYSTICK_BUTTON || b.type == InputType::JOYSTICK_AXIS;
+    return b.type == InputType::GAMEPAD_BUTTON || b.type == InputType::GAMEPAD_AXIS || b.type == InputType::JOYSTICK_BUTTON || b.type == InputType::JOYSTICK_AXIS || b.type == InputType::JOYSTICK_HAT;
 }
 
 bool isAxisBinding(const InputBinding &b) {
@@ -319,6 +327,89 @@ int deviceOf(SDL_JoystickID instance) {
         }
     }
     return -1;
+}
+
+// a control of a device in the Devices tab: an axis, a button or a direction of a hat
+struct Control {
+    InputType type;
+    int code;
+    std::string name;
+};
+
+bool isAxisControl(const Control &c) {
+    return c.type == InputType::GAMEPAD_AXIS || c.type == InputType::JOYSTICK_AXIS;
+}
+
+// the controls of the device d of EventManager: of the controller (those it has), or of the joystick
+std::vector<Control> controlsOf(int d) {
+    std::vector<Control> out;
+    EventManager &events = EventManager::getInstance();
+    SDL_GameController *controller = events.getGameController(d);
+    SDL_Joystick *joystick = events.getJoystick(d);
+    if (controller != nullptr) {
+        for (int a = 0; a < SDL_CONTROLLER_AXIS_MAX; a++) {
+            if (SDL_GameControllerHasAxis(controller, (SDL_GameControllerAxis)a)) {
+                const char *name = SDL_GameControllerGetStringForAxis((SDL_GameControllerAxis)a);
+                out.push_back({InputType::GAMEPAD_AXIS, a, name != nullptr ? name : fmt("axis %d", a)});
+            }
+        }
+        for (int k = 0; k < SDL_CONTROLLER_BUTTON_MAX; k++) {
+            if (SDL_GameControllerHasButton(controller, (SDL_GameControllerButton)k)) {
+                const char *name = SDL_GameControllerGetStringForButton((SDL_GameControllerButton)k);
+                out.push_back({InputType::GAMEPAD_BUTTON, k, name != nullptr ? name : fmt("button %d", k)});
+            }
+        }
+    } else if (joystick != nullptr) {
+        for (int a = 0; a < SDL_JoystickNumAxes(joystick); a++) {
+            out.push_back({InputType::JOYSTICK_AXIS, a, fmt("Axis %d", a)});
+        }
+        for (int k = 0; k < SDL_JoystickNumButtons(joystick); k++) {
+            out.push_back({InputType::JOYSTICK_BUTTON, k, fmt("Button %d", k)});
+        }
+        for (int h = 0; h < SDL_JoystickNumHats(joystick); h++) {
+            for (int direction = 0; direction < 4; direction++) {
+                out.push_back({InputType::JOYSTICK_HAT, h * 4 + direction, fmt("Hat %d %s", h, hatDirection(direction))});
+            }
+        }
+    }
+    return out;
+}
+
+// the value of a control now: -1 to 1 for an axis, 0 or 1 for a button or a direction of a hat
+float controlValue(int d, const Control &c) {
+    EventManager &events = EventManager::getInstance();
+    SDL_GameController *controller = events.getGameController(d);
+    SDL_Joystick *joystick = events.getJoystick(d);
+    switch (c.type) {
+    case InputType::GAMEPAD_AXIS:
+        return controller != nullptr ? SDL_GameControllerGetAxis(controller, (SDL_GameControllerAxis)c.code) / 32767.0f : 0.0f;
+    case InputType::GAMEPAD_BUTTON:
+        return controller != nullptr && SDL_GameControllerGetButton(controller, (SDL_GameControllerButton)c.code) ? 1.0f : 0.0f;
+    case InputType::JOYSTICK_AXIS:
+        return joystick != nullptr ? SDL_JoystickGetAxis(joystick, c.code) / 32767.0f : 0.0f;
+    case InputType::JOYSTICK_BUTTON:
+        return joystick != nullptr && SDL_JoystickGetButton(joystick, c.code) ? 1.0f : 0.0f;
+    case InputType::JOYSTICK_HAT:
+        return joystick != nullptr && (SDL_JoystickGetHat(joystick, c.code / 4) & (1 << (c.code % 4))) ? 1.0f : 0.0f;
+    default:
+        return 0.0f;
+    }
+}
+
+// a binding is the control c of the device d: by its GUID and its rank, or, without a GUID (an old file), by the number of the device
+bool isControl(const InputBinding &b, int d, const Control &c) {
+    if (b.type != c.type || b.code != c.code) {
+        return false;
+    }
+    EventManager &events = EventManager::getInstance();
+    if (!b.device.empty()) {
+        return b.device == events.getJoystickGuid(d) && std::max(b.deviceId, 0) == events.getJoystickRank(d);
+    }
+    const int id = std::max(b.deviceId, 0);
+    if (b.type == InputType::GAMEPAD_BUTTON || b.type == InputType::GAMEPAD_AXIS) {
+        return events.findGamepad(id) == d;
+    }
+    return id == d;
 }
 
 std::string bindingsText(InputAction action) {
@@ -449,6 +540,7 @@ int R4ConfigPanel::filter(void *panel, SDL_Event *event) {
     case SDL_CONTROLLERAXISMOTION:
     case SDL_JOYBUTTONDOWN:
     case SDL_JOYAXISMOTION:
+    case SDL_JOYHATMOTION:
         self->look(*event);
         return 1;
     case SDL_KEYUP:
@@ -469,7 +561,7 @@ void R4ConfigPanel::look(const SDL_Event &event) {
     }
     const bool axis = actionNames()[(size_t)capturing_].axis != 0;
     // a game controller sends the events of its joystick too
-    const SDL_JoystickID which = event.type == SDL_JOYBUTTONDOWN ? event.jbutton.which : event.type == SDL_JOYAXISMOTION ? event.jaxis.which : event.type == SDL_CONTROLLERBUTTONDOWN ? event.cbutton.which : event.caxis.which;
+    const SDL_JoystickID which = event.type == SDL_JOYBUTTONDOWN ? event.jbutton.which : event.type == SDL_JOYAXISMOTION ? event.jaxis.which : event.type == SDL_JOYHATMOTION ? event.jhat.which : event.type == SDL_CONTROLLERBUTTONDOWN ? event.cbutton.which : event.caxis.which;
     const bool controller = SDL_GameControllerFromInstanceID(which) != nullptr;
     if (event.type == SDL_CONTROLLERBUTTONDOWN && !axis) {
         caughtType_ = InputType::GAMEPAD_BUTTON;
@@ -478,6 +570,15 @@ void R4ConfigPanel::look(const SDL_Event &event) {
     } else if (event.type == SDL_JOYBUTTONDOWN && !axis && !controller) {
         caughtType_ = InputType::JOYSTICK_BUTTON;
         caughtCode_ = event.jbutton.button;
+        caughtSign_ = 1;
+    } else if (event.type == SDL_JOYHATMOTION && !axis && !controller && event.jhat.value != SDL_HAT_CENTERED) {
+        // the first direction of the hat: up, right, down, left
+        int direction = 0;
+        while (direction < 3 && !(event.jhat.value & (1 << direction))) {
+            direction++;
+        }
+        caughtType_ = InputType::JOYSTICK_HAT;
+        caughtCode_ = event.jhat.hat * 4 + direction;
         caughtSign_ = 1;
     } else if (event.type == SDL_CONTROLLERAXISMOTION && axis && std::abs((int)event.caxis.value) > kAxisMove) {
         caughtType_ = InputType::GAMEPAD_AXIS;
@@ -775,9 +876,28 @@ void R4ConfigPanel::keys() {
     gui_.columns(1);
 }
 
-// the controllers and the joysticks plugged in, their axes and the buttons pressed
+// the controllers and the joysticks plugged in, with all their controls: the state of each control now, the actions it gives, and an
+// action to give it (the opposite of the keys of the Input tab: the control first, then the action)
 void R4ConfigPanel::devices() {
     EventManager &events = EventManager::getInstance();
+    InputActionSystem &input = InputActionSystem::getInstance();
+    const std::vector<ActionName> &names = actionNames();
+    // the actions that an axis can give, and those of a button or of a hat (not the position of the mouse)
+    std::vector<size_t> axisActions;
+    std::vector<size_t> buttonActions;
+    std::vector<std::string> axisChoices = {"Assign..."};
+    std::vector<std::string> buttonChoices = {"Assign..."};
+    for (size_t i = 0; i < names.size(); i++) {
+        if (names[i].axis != 0) {
+            axisActions.push_back(i);
+            axisChoices.push_back(names[i].name);
+        } else if (names[i].action != MOUSE_X && names[i].action != MOUSE_Y) {
+            buttonActions.push_back(i);
+            buttonChoices.push_back(names[i].name);
+        }
+    }
+    gui_.label("Each control of a device: its state now, its actions; Assign gives it one more action, Clear takes its actions away.", r4::ui::Font::SMALL);
+    gui_.label("An axis gives the direction of the name of the action when it goes to its plus side (Inverted: to its minus side).", r4::ui::Font::SMALL);
     if (events.getJoystickCount() == 0) {
         gui_.label("No controller or joystick.");
     }
@@ -791,33 +911,81 @@ void R4ConfigPanel::devices() {
         gui_.space();
         gui_.label(fmt("%s (%s)", events.getJoystickName(d).c_str(), controller != nullptr ? "controller" : "joystick").c_str());
         gui_.label(("GUID " + events.getJoystickGuid(d)).c_str(), r4::ui::Font::SMALL);
-        std::string pressed;
-        gui_.columns(3);
-        if (controller != nullptr) {
-            for (int a = 0; a < SDL_CONTROLLER_AXIS_MAX; a++) {
-                float v = SDL_GameControllerGetAxis(controller, (SDL_GameControllerAxis)a) / 32767.0f;
-                const char *name = SDL_GameControllerGetStringForAxis((SDL_GameControllerAxis)a);
-                gui_.slider(fmt("%s##%d %d", name != nullptr ? name : "?", d, a).c_str(), v, -1, 1, "%.2f", false, false);
+        const std::vector<Control> controls = controlsOf(d);
+        for (size_t c = 0; c < controls.size(); c++) {
+            const Control &control = controls[c];
+            const bool axis = isAxisControl(control);
+            const std::string id = fmt("##%d %zu", d, c);
+            gui_.columns(5);
+            // its state now
+            float value = controlValue(d, control);
+            if (axis) {
+                gui_.slider((control.name + id).c_str(), value, -1, 1, "%.2f", false, false);
+            } else {
+                gui_.label((control.name + (value > 0 ? "   [pressed]" : "")).c_str());
             }
-            for (int k = 0; k < SDL_CONTROLLER_BUTTON_MAX; k++) {
-                if (SDL_GameControllerGetButton(controller, (SDL_GameControllerButton)k)) {
-                    const char *name = SDL_GameControllerGetStringForButton((SDL_GameControllerButton)k);
-                    pressed += std::string(pressed.empty() ? "" : ", ") + (name != nullptr ? name : "?");
+            // the actions it gives
+            std::string given;
+            bool inverted = false;
+            for (const ActionName &name : names) {
+                const InputAction action = actionOf(name.action);
+                if (const std::vector<InputBinding> *list = input.getBindings(action)) {
+                    for (const InputBinding &b : *list) {
+                        if (isControl(b, d, control)) {
+                            given += (given.empty() ? "" : ", ") + std::string(name.name);
+                            inverted = inverted || b.scale * (name.axis != 0 ? name.axis : 1.0f) < 0;
+                        }
+                    }
                 }
             }
-        } else {
-            for (int a = 0; a < SDL_JoystickNumAxes(joystick); a++) {
-                float v = SDL_JoystickGetAxis(joystick, a) / 32767.0f;
-                gui_.slider(fmt("Axis %d##%d", a, d).c_str(), v, -1, 1, "%.2f", false, false);
+            gui_.label(given.empty() ? "-" : given.c_str(), r4::ui::Font::SMALL);
+            // one more action
+            int selected = 0;
+            if (gui_.select(("Assign" + id).c_str(), selected, axis ? axisChoices : buttonChoices) && selected > 0) {
+                const ActionName &name = names[axis ? axisActions[(size_t)selected - 1] : buttonActions[(size_t)selected - 1]];
+                InputBinding binding(control.type, events.getJoystickRank(d), control.code, axis ? name.axis : 1.0f);
+                binding.device = events.getJoystickGuid(d);
+                input.unbindInput(actionOf(name.action), binding);
+                input.bindInput(actionOf(name.action), binding);
+                message_ = std::string(name.name) + ": " + bindingText(binding) + " (not saved)";
             }
-            for (int k = 0; k < SDL_JoystickNumButtons(joystick); k++) {
-                if (SDL_JoystickGetButton(joystick, k)) {
-                    pressed += (pressed.empty() ? "" : ", ") + fmt("%d", k);
+            // its actions taken away
+            if (gui_.button(("Clear" + id).c_str())) {
+                for (const ActionName &name : names) {
+                    const InputAction action = actionOf(name.action);
+                    std::vector<InputBinding> list;
+                    if (const std::vector<InputBinding> *now = input.getBindings(action)) {
+                        list = *now;
+                    }
+                    for (const InputBinding &b : list) {
+                        if (isControl(b, d, control)) {
+                            input.unbindInput(action, b);
+                        }
+                    }
                 }
+                message_ = control.name + ": no action (not saved)";
+            }
+            // an axis that gives actions: the other side of the axis for all of them
+            if (axis && !given.empty()) {
+                bool now = inverted;
+                if (gui_.toggle(("Inverted" + id).c_str(), now)) {
+                    for (const ActionName &name : names) {
+                        const InputAction action = actionOf(name.action);
+                        const std::vector<InputBinding> *list = input.getBindings(action);
+                        for (size_t k = 0; list != nullptr && k < list->size(); k++) {
+                            InputBinding b = (*list)[k];
+                            if (isControl(b, d, control)) {
+                                b.scale = (now ? -1.0f : 1.0f) * name.axis * std::abs(b.scale);
+                                input.setBinding(action, k, b);
+                            }
+                        }
+                    }
+                    message_ = control.name + (now ? ": inverted" : ": not inverted") + " (not saved)";
+                }
+            } else {
+                gui_.label("");
             }
         }
-        gui_.columns(1);
-        gui_.label(("Buttons pressed: " + (pressed.empty() ? std::string("-") : pressed)).c_str());
     }
     gui_.columns(1);
 }

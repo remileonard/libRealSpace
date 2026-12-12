@@ -64,7 +64,10 @@ enum class InputType {
     GAMEPAD_BUTTON,
     GAMEPAD_AXIS,
     JOYSTICK_BUTTON,
-    JOYSTICK_AXIS
+    JOYSTICK_AXIS,
+    // a direction of a hat of a joystick: code = hat x 4 + direction (0 up, 1 right, 2 down, 3 left); pressed while the hat points
+    // that way, a diagonal included
+    JOYSTICK_HAT
 };
 
 // Touches de modification d'une liaison clavier (bits combinables)

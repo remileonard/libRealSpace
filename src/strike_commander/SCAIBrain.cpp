@@ -1486,7 +1486,7 @@ bool SCAIBrain::behaviorSelector() {
         last_fired_weapon = weapon_mask;
         last_fire_second = (int) floorf(retarget.clock);
         pilot->Fire(weapon_mask, air_target);
-        printf("AI %s#%d fire weapon=0x%X quality=%d burst=%d\n", owner->actor_name.c_str(), owner->actor_id, weapon_mask, quality, burst_remaining);
+        printf("AI %s#%d gachette weapon=0x%X quality=%d burst=%d (fireControl : gachette tenue pour cette image)\n", owner->actor_name.c_str(), owner->actor_id, weapon_mask, quality, burst_remaining);
     }
     if (!trigger && quality <= 0) {
         return false;

@@ -252,6 +252,10 @@ std::string DebugControlMapping::describeBinding(InputAction action) const {
                 result += "Joy" + std::to_string(b.deviceId)
                        + " Btn" + std::to_string(b.code);
                 break;
+            case InputType::JOYSTICK_HAT:
+                result += "Joy" + std::to_string(b.deviceId)
+                       + " Hat" + std::to_string(b.code / 4) + "." + std::to_string(b.code % 4);
+                break;
             case InputType::GAMEPAD_AXIS:
                 result += "Pad" + std::to_string(b.deviceId)
                        + " Axe" + std::to_string(b.code)

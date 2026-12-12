@@ -304,16 +304,27 @@ The settings of r4objviewer that are not here: **Textures** and **Gouraud by Ver
 **The configuration panel (Ctrl+F11).** `R4ConfigPanel` is an R4nkine window at the center of the screen (70 %). Ctrl+F11 or its cross closes it. While it is shown, the game gets no key and no mouse: an SDL event filter keeps them, and resets the keyboard state that the game reads. The controllers and the joysticks still act: the panel only looks at their events.
 - **Window, Game, Video, Render (R4nkine), Sound**: the options of `config.ini`. Each option tells when it applies: now, at the next mission (*mission*) or at the next start (*restart*).
 - **Input**: the keys file (`bindings_file` of `[Input]`), then the actions of the flight.
-  - **Change** waits for a key (with Ctrl, Alt or Shift) or a button of a controller or of a joystick. For an axis action, it waits for an axis pushed far from its rest, in the direction of the name of the action: this direction gives the sign. Esc cancels.
+  - **Change** waits for a key (with Ctrl, Alt or Shift), a button of a controller or of a joystick, or a direction of a hat of a joystick. For an axis action, it waits for an axis pushed far from its rest, in the direction of the name of the action: this direction gives the sign. Esc cancels.
   - **Change** replaces the inputs of the same family (the keyboard, or the controllers and the joysticks), **Add** keeps them, **Clear** removes all but the mouse.
   - Below an axis action, each axis has its deadzone (0 to 0.5), its curve (exponent from 1 to 3) and **Inverted**.
-- **Devices**: the controllers and the joysticks that are plugged in, their GUID, their axes live and the buttons pressed.
+- **Devices**: the controllers and the joysticks that are plugged in, their GUID, and all their controls: the axes, the buttons and
+  the 4 directions of each hat of a joystick (the axes and the buttons that a controller has, `SDL_GameControllerHasAxis` and
+  `HasButton`). This is the opposite of the Input tab: the control first, then the action. For each control:
+  - its state now (the value of an axis, "[pressed]" for a button or a direction);
+  - the actions that it gives;
+  - **Assign**: one more action. An axis gives an axis action, in the direction of its name when the axis goes to its plus side; a
+    button or a direction gives the other actions (not the position of the mouse);
+  - **Clear**: all its actions taken away;
+  - **Inverted** (an axis that gives actions): its minus side gives the direction of the name, for all its actions.
+  - The deadzone and the curve of an axis stay in the Input tab.
 - **Save** writes `./assets/config.ini` and the keys file.
 
 **The inputs.** The axes of the flight are actions: `AXIS_PITCH`, `AXIS_ROLL`, `AXIS_RUDDER`, `AXIS_THROTTLE`, `AXIS_LOOK_X` and `AXIS_LOOK_Y` (69 to 74 in `SimActionOfst`).
 - By default, when an axis has no binding (`bindFlightAxes`): the left stick for the roll and the pitch, the right stick for the look, the triggers for the rudder. The throttle has no default axis.
 - The old actions of the sticks (55 to 58) are not used: their bindings are cleared when the file loads.
 - A line of the keys file: `action,type,deviceId,code,scale,modifiers,guid,deadzone,curve`. The last three fields are optional: the old files load.
+- A direction of a hat of a joystick is the type 8, `InputType::JOYSTICK_HAT`: code = hat x 4 + direction (0 up, 1 right, 2 down,
+  3 left), pressed while the hat points that way, a diagonal included.
 - With a GUID (the SDL GUID, the same from a start and a plug to the next), `deviceId` is the rank of the device among the devices of this GUID: 0 for the first controller of a model, 1 for the second. Without a GUID, it is the number of the controller or of the joystick.
 - A deadzone of -1 uses the deadzone of the system (0.1). The game reads the axes and the buttons directly from SDL.
 

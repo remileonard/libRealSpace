@@ -256,6 +256,17 @@ bool InputActionSystem::evaluateBinding(const InputBinding& binding, float& outV
             outValue = isPressed ? 1.0f : 0.0f;
             return isPressed;
         }
+
+        case InputType::JOYSTICK_HAT: {
+            SDL_Joystick *joy = m_eventManager->getJoystick(findDevice(binding));
+            if (joy == nullptr || binding.code < 0) {
+                return false;
+            }
+            // SDL_HAT_UP 1, SDL_HAT_RIGHT 2, SDL_HAT_DOWN 4, SDL_HAT_LEFT 8
+            bool isPressed = (SDL_JoystickGetHat(joy, binding.code / 4) & (1 << (binding.code % 4))) != 0;
+            outValue = isPressed ? 1.0f : 0.0f;
+            return isPressed;
+        }
     }
     
     return false;

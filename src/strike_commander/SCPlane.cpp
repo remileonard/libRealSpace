@@ -1853,6 +1853,9 @@ void SCPlane::fireStation(int weapon_hard_point_id, SCMissionActors *target, SCM
     }
     // fire_interval 0 (canon) : un coup par image de l'original, 25 par seconde
     this->weapon_timers[slot] += (std::max)(launcher->wdat->fire_interval, ORIGINAL_FRAME_SECONDS);
+    if (launcher->wdat->weapon_id != ID_20MM && this->pilot != nullptr) {
+        printf("AI %s#%d tir weapon_id=%d point d'emport %d, restants %d, prochain tir de la famille dans %.2f s (Slot::launch, rechargement +0x5A)\n", this->pilot->actor_name.c_str(), this->pilot->actor_id, launcher->wdat->weapon_id, weapon_hard_point_id, weap_loadout->nb_weap, this->weapon_timers[slot]);
+    }
 }
 void SCPlane::launchDirect(int weapon_hard_point_id, SCMissionActors *target, SCMission *mission) {
     SCWeaponLoadoutHardPoint *weap_loadout{nullptr};
