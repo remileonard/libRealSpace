@@ -153,7 +153,8 @@ public:
 protected:
     MISN_PART *player{nullptr};
     virtual void paseMissionScript(uint8_t *data, size_t size);
-    void parseMISN(uint8_t *data, size_t size);
+    // virtuelle : WOGMissionParser lit aussi le chunk OBJM
+    virtual void parseMISN(uint8_t *data, size_t size);
     void parseMISN_VERS(uint8_t *data, size_t size);
     void parseMISN_INFO(uint8_t *data, size_t size);
     void parseMISN_TUNE(uint8_t *data, size_t size);

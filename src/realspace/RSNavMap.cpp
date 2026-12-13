@@ -62,7 +62,20 @@ void RSNavMap::parseNMAP_FONT(uint8_t *data, size_t size) {
     font = new RSFont();
     font->InitFromPAK(&fontArchive);
 }
-void RSNavMap::parseNMAP_TEXT(uint8_t *data, size_t size) {}
+// un mot : nombre de blocs ; puis 4 mots par bloc, x et y du bloc, les deux suivants ne sont pas gardés par le jeu
+void RSNavMap::parseNMAP_TEXT(uint8_t *data, size_t size) {
+    ByteStream stream(data, size);
+    int count = stream.ReadUShort();
+    this->text_positions.clear();
+    for (int i = 0; i < count && 2 + (i + 1) * 8 <= (int) size; i++) {
+        Point2D position;
+        position.x = stream.ReadUShort();
+        position.y = stream.ReadUShort();
+        stream.ReadUShort();
+        stream.ReadUShort();
+        this->text_positions.push_back(position);
+    }
+}
 void RSNavMap::parseNMAP_SHAP(uint8_t *data, size_t size) {
     if (data[0] == 'L' && data[1] == 'Z') {
         LZBuffer lzbuffer;

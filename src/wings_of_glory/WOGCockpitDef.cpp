@@ -28,6 +28,8 @@ void WOGCockpitDef::parseCKPT(uint8_t *data, size_t size) {
 
 // INFO : nombre de vues, un octet, puis un enregistrement de 29 octets par vue (Cockpit_Load_4EF9F, 4F109h).
 void WOGCockpitDef::parseWOGINFO(uint8_t *data, size_t size) {
+    // meme fiche que Strike Commander : vues et oeil de RSCockpit, pour la camera du cockpit (SCCockpit::eyePosition)
+    RSCockpit::parseINFO(data, size);
     ByteStream bs(data, size);
     uint8_t count = bs.ReadByte();
     bs.ReadByte();

@@ -21,6 +21,7 @@
 #include "../../tactical_operation/TOGameflow.h"
 #include "../../wings_of_glory/WOGAssetManager.h"
 #include "../../wings_of_glory/WOGConvAssetManager.h"
+#include "../../wings_of_glory/WOGNavMap.h"
 #include "../../wings_of_glory/WOGConvPlayer.h"
 #include "../../wings_of_glory/WOGGameFlow.h"
 #include "../../wings_of_glory/WOGSound.h"
@@ -259,21 +260,25 @@ void loadWingsOfGlory(Loader *loader) {
 void R4DebugGame::registerTypes(Game game) {
     switch (game) {
     case Game::STRIKE_COMMANDER:
+        SCNavMap::registerType<SCNavMap>();
         SCStrike::registerType<R4DebugStrike>();
         SCConvPlayer::registerType<SCConvPlayer>();
         SCGameFlow::registerType<R4DebugGameFlow>();
         break;
     case Game::TACTICAL_OPERATIONS:
+        SCNavMap::registerType<SCNavMap>();
         SCStrike::registerType<R4DebugStrike>();
         SCConvPlayer::registerType<TOConvPlayer>();
         SCGameFlow::registerType<R4DebugTOGameFlow>();
         break;
     case Game::PACIFIC_STRIKE:
+        SCNavMap::registerType<SCNavMap>();
         SCStrike::registerType<R4DebugPSStrike>();
         SCConvPlayer::registerType<PSConvPlayer>();
         SCGameFlow::registerType<R4DebugPSGameFlow>();
         break;
     case Game::WINGS_OF_GLORY:
+        SCNavMap::registerType<WOGNavMap>();
         SCStrike::registerType<R4DebugWOGStrike>();
         SCConvPlayer::registerType<WOGConvPlayer>();
         SCGameFlow::registerType<R4DebugWOGGameFlow>();

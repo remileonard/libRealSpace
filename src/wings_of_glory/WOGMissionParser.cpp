@@ -182,3 +182,15 @@ void WOGMissionParser::paseMissionScript(uint8_t *data, size_t size) {
         printf("\n");
     }
 }
+
+void WOGMissionParser::parseMISN(uint8_t *data, size_t size) {
+    RSMission::parseMISN(data, size);
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
+    handlers["OBJM"] = std::bind(&WOGMissionParser::parseMISN_OBJM, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+
+void WOGMissionParser::parseMISN_OBJM(uint8_t *data, size_t size) {
+    this->objective.assign((const char *) data, strnlen((const char *) data, size));
+}

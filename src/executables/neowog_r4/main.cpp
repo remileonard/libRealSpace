@@ -16,6 +16,7 @@
 #endif
 #include "../../wings_of_glory/WOGAssetManager.h"
 #include "../../wings_of_glory/WOGConvAssetManager.h"
+#include "../../wings_of_glory/WOGNavMap.h"
 #include "../../wings_of_glory/WOGConvPlayer.h"
 #include "../../wings_of_glory/WOGGameFlow.h"
 #include "../../wings_of_glory/WOGMainMenu.h"
@@ -104,6 +105,7 @@ int main(int argc, char *argv[]) {
     SCGameFlow::registerType<WOGGameFlow>();
     SCRegister::registerType<WOGRegister>();
     SCConvPlayer::registerType<WOGConvPlayer>();
+    SCNavMap::registerType<WOGNavMap>();
     SCStrike::registerType<R4WOGStrike>();
     RSScreen::setInstance(std::make_unique<R4Screen>());
     RSVGA::setInstance(std::make_unique<R4VGA>());
