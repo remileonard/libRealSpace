@@ -174,7 +174,12 @@ void EnhancedStrike::init() {
     this->options.push_back({"ENHANCED COCKPIT", &this->cockpit3d});
     this->options.push_back({"ENHANCED OUTSIDE CAMERA", &this->orbitEnabled});
     // the models of ./assets/DATA/OBJECTS in place of those of the game, and the thrust dependent exhaust flame
-    this->enhancedModel = cfg.getString("Video", "enhanced_f16_model", "1") != "0";
+    // sans [Video] enhanced_f16_model : la valeur de [R4nkine] replacement_models
+    std::string model_default = "0";
+    if (R4Renderer *renderer = R4Renderer::current()) {
+        model_default = renderer->settings().replacementModels ? "1" : "0";
+    }
+    this->enhancedModel = cfg.getString("Video", "enhanced_f16_model", model_default) != "0";
     if (R4Renderer *renderer = R4Renderer::current()) {
         renderer->showReplacements(this->enhancedModel);
     }

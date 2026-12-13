@@ -731,7 +731,8 @@ r4::scene::NodePtr R4Renderer::upload(RSEntity *object, const std::shared_ptr<r4
         }
     }
     float lift = 0.0f;
-    std::shared_ptr<r4::assets::Model> replacement = model ? replacementOf(object, lift) : nullptr;
+    // option coupee : aucun modele de remplacement lu ni prepare
+    std::shared_ptr<r4::assets::Model> replacement = model && settings_.replacementModels ? replacementOf(object, lift) : nullptr;
     if (replacement && unshadowed_.count(object)) {
         for (r4::assets::Material &m : replacement->materials) {
             m.castShadows = false;

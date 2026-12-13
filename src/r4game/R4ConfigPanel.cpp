@@ -118,6 +118,8 @@ const std::vector<Group> &groups() {
              {"R4nkine", "tree_detail_km", "Detailed Trees (km)", Kind::FLOAT, When::MISSION, 0.5f, 10, 1.5f, {}, {}},
              {"R4nkine", "tree_km", "Trees (km)", Kind::FLOAT, When::MISSION, 1, 50, 6, {}, {}},
              {"R4nkine", "buildings", "Buildings", Kind::BOOL, When::MISSION, 0, 1, 0, {}, {}},
+             {"R4nkine", "replacement_models", "Replacement Models", Kind::BOOL, When::MISSION, 0, 1, 0, {}, {}},
+             {"R4nkine", "replacement_fit", "Fit Replacement Models", Kind::BOOL, When::MISSION, 0, 1, 1, {}, {}},
              {"R4nkine", "texture_upscale", "Texture Upscale", Kind::CHOICE, When::MISSION, 0, 0, 0, {"none", "2xsai", "xbr2x", "xbr4x"}, {"None", "2xSaI", "xBR 2x", "xBR 4x"}},
              {"R4nkine", "texture_mipmaps", "Mipmaps", Kind::BOOL, When::MISSION, 0, 1, 0, {}, {}},
              {"R4nkine", "anisotropy", "Anisotropic Filter", Kind::CHOICE, When::RESTART, 0, 0, 0, {"1", "2", "4", "8", "16"}, {"Off", "2x", "4x", "8x", "16x"}},

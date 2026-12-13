@@ -30,12 +30,12 @@ struct R4Settings {
     float shadowDistance = 1500;
     bool treeShadows = false;
     bool forests = false;
-    r4bridge::ForestMode forestMode = r4bridge::ForestMode::NOISE;
-    float forestDensity = 1;
+    r4bridge::ForestMode forestMode = r4bridge::ForestMode::TEXTURES;
+    float forestDensity = 0.2f;
     // in km, apart from lod_scale: the detailed trees up to treeDetailKm, the simple ones up to treeKm, thinned beyond treeDetailKm
     float treeDetailKm = 1.5f;
     float treeKm = 6;
-    bool buildings = false;
+    bool buildings = true;
     r4::assets::Upscale upscale = r4::assets::Upscale::NONE;
     bool mipmaps = false;
     float anisotropy = 1;
@@ -61,7 +61,7 @@ struct R4Settings {
     bool wireframe = false;
     bool flatShading = false;
     // multiplies the distances of the LODs of the terrain, of the objects and of the trees
-    float lodScale = 1;
+    float lodScale = 0.15f;
     // the levels of the terrain: by distance, or one level everywhere
     enum class TerrainLod {
         BY_DISTANCE,
@@ -72,7 +72,7 @@ struct R4Settings {
     TerrainLod terrainLod = TerrainLod::BY_DISTANCE;
     bool vsync = true;
     // the models of ./assets/DATA/OBJECTS in place of those of the game, by the name of the entity (F-16DES.IFF: F-16DES.glb, .gltf, .obj...)
-    bool replacementModels = true;
+    bool replacementModels = false;
     // a replacement model turned, scaled to the length of the entity and moved onto it (r4bridge::fitReplacement); off: as in its file
     bool replacementFit = true;
     // the images of the models from ./assets/hdtex/<8 first characters of the name>_<width>x<height>.png ([Video] hd_textures)
