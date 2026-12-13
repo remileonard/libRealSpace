@@ -255,9 +255,9 @@ void SCTrainingMenu::unFocus(void) {
 }
 
 // Départ du vol, pour les deux types : MISSIONS\TEMPLATE.IFF, complété par SCTrainingMenu::applyTraining dans
-// SCMission::loadMission. Le nom est gardé : EnhancedTrainingMenu le redéfinit pour lancer EnhancedStrike.
+// SCMission::loadMission.
 void SCTrainingMenu::OnSearchAndDestroy() {
-    SCStrike *strike = new SCStrike();
+    SCStrike *strike = SCStrike::create();
     strike->init();
     strike->player_loadout = this->player_loadout_pending;
     strike->setMission("TEMPLATE.IFF");

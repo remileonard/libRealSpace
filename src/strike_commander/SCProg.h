@@ -45,7 +45,8 @@ protected:
     int compare_flag{ 0 };
     SPOT *spot{ nullptr };
 
-    void jumpTo(size_t label);
+    // virtuelle : WOGProg cherche l'étiquette depuis le début du programme
+    virtual void jumpTo(size_t label);
     SCMissionActors *findActor(uint16_t actor_id);
 
     virtual void opExitProg(const PROG &instruction);

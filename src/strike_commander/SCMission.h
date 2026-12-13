@@ -20,6 +20,21 @@ struct RadioMessages {
     MemSound *sound{nullptr};
 };
 
+// evenements du cycle radio (byte_6E4BC..6E4C7, word_722E8), decales au cycle suivant par RadioFlags_ShiftHistory_28F08
+struct RadioEvents {
+    bool player_hit_enemy{false};     // byte_6E4BC : une arme du joueur touche un avion ennemi
+    bool player_hit_friend{false};    // byte_6E4BD : une arme du joueur touche un avion ami
+    bool friend_killed{false};        // byte_6E4BE : objet detruit par son propre camp
+    bool enemy_killed{false};         // byte_6E4BF : objet detruit par le camp adverse
+    bool missile_at_player{false};    // byte_6E4C0 : une IA tire une arme autre que le canon sur le joueur
+    bool enemy_air_active{false};     // byte_6E4C1 : un pilote ennemi a reflechi
+    bool enemy_ground_active{false};  // byte_6E4C2 : une defense au sol ennemie cherche une cible
+    bool player_struck{false};        // byte_6E4C3 : l'avion du joueur lui-meme (pas une arme) touche ou detruit un objet
+    bool gun_kill{false};             // byte_6E4C4 : l'objet detruit l'a ete par un obus (categorie 13)
+    bool player_fired{false};         // byte_6E4C7 : le joueur a tire
+    SCMissionActors *killer{nullptr}; // word_722E8 : tireur du dernier objet detruit
+};
+
 
 class SCProg;
 class SCCameraDirector;
@@ -31,7 +46,7 @@ protected:
     std::string mission_name;
     std::unordered_map<std::string, RSEntity *> *obj_cache{nullptr};
     
-    RSProf * LoadProfile(std::string name);
+    virtual RSProf * LoadProfile(std::string name);
     uint32_t last_time{0};
     uint32_t last_tick{0};
     uint32_t tick_counter{0};
@@ -64,7 +79,12 @@ protected:
     MessageBus &messageBus = MessageBus::getInstance();
     void onEvent(const EventMessage &event);
 public:
-    void startMusic();
+    // vitesse minimale d'un avion qui commence la mission en vol : 150 noeuds, en m/s
+    static constexpr float kMinAirSpeed = 150.0f / 1.944f;
+    // virtuelle : WOGMission prend la vitesse de décrochage de l'avion (chunk JDYN)
+    virtual float minAirSpeed(SCPlane *plane);
+    // virtuelle : WOGMission (Wings of Glory) n'a pas la musique de combat de Strike Commander
+    virtual void startMusic();
     std::vector<SCMissionScene *> scenes;
     SCMissionScene *global_scene{nullptr};
     SCMissionScene *current_scene{nullptr};
@@ -92,11 +112,30 @@ public:
     bool aa_missile_launched{false};               
     bool aa_missile_launched_last{false};          
     float ai_clock_stagger{0.0f};                  
+    RadioEvents radio_events;           // cycle en cours
+    RadioEvents radio_events_last;      // cycle precedent (byte_6E4C8..6E4D8, word_722EC)
+    bool opening_chatter_said{false};   // byte_6E4BA : messages 11 et 12 deja dits dans la mission
+    bool friend_kill_pending{false};    // byte_6E4BB : message 14 a dire apres un ami abattu par le joueur
+    void noteDestroyed(SCMissionActors *victim, SCSimulatedObject *weapon, SCMissionActors *attacker);
     void onWeaponSpawned(SCSimulatedObject *weapon);
-    void playOrUpdateEffect(SoundEffectIds id, const void *emitter, float distance);
+    void playOrUpdateEffect(SoundEffectIds id, const void *emitter, Vector3D position, bool loop = false, float gain = 1.0f);
+    bool isEffectPlaying(SoundEffectIds id, const void *emitter);
+    int vocKey(SoundEffectIds id);
+    bool digitalChosen(SoundEffectIds id);
+    // Gain des moteurs ([Sound] engine_volume, 0 à 128) ; avion dont on entend le moteur quand un seul est suivi (le plus proche
+    // de la caméra) : sans placement dans l'espace (SDL_mixer) ou avec [Sound] engine_nearest_only.
+    float engine_gain{1.0f};
+    bool engine_nearest_only{false};
+    SCPlane *engine_plane{nullptr};
+    void updateEnginePlane();
+    void loadEngineSettings();
     void playEffect(SoundEffectIds id, Vector3D position);
+    void playEffect(SoundEffectIds id);
     void stopEffect(SoundEffectIds id, const void *emitter);
+    void traceEffect(const char *kind, SoundEffectIds id, float distance, const char *played);
     bool digital_fx{false};
+    // Vue du cockpit (avant, droite, gauche, arrière), tenue à jour par SCStrike : sons du joueur joués sans distance.
+    bool cockpit_view{false};
     void onWeaponRemoved(SCSimulatedObject *weapon);
     RSWorld *world{nullptr};
     SCCameraDirector *camera_director{nullptr};
@@ -107,7 +146,7 @@ public:
     bool mission_won{false};
     SCMission();
     SCMission(std::string mission_name, std::unordered_map<std::string, RSEntity *> *objCache);
-    ~SCMission();
+    virtual ~SCMission();
     virtual void loadMission();
     void cleanup();
     virtual void update();

@@ -65,7 +65,22 @@ void RSFontManager::init(){
     }
 }
 
+// Police absente de la liste chargée par init (par exemple FONTS\\MMSML.SHP ou FONTS\\TAGFONT.SHP de Pacific Strike) :
+// lue dans les données à la première demande, puis gardée.
 RSFont* RSFontManager::GetFont(const char* name){
-    return fonts[name];
+    auto found = fonts.find(name);
+    if (found != fonts.end()) {
+        return found->second;
+    }
+    TreEntry* fontEntry = AssetManager::instance().GetEntryByName(name);
+    if (fontEntry == nullptr) {
+        return nullptr;
+    }
+    PakArchive fontArch;
+    fontArch.InitFromRAM(name, fontEntry->data, fontEntry->size);
+    RSFont *font = new RSFont();
+    font->InitFromPAK(&fontArch);
+    fonts[name] = font;
+    return font;
 }
 

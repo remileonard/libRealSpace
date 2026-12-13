@@ -107,10 +107,8 @@ bool GameUI::init() {
 }
 
 void GameUI::begin(float mouseX, float mouseY, float logicalWidth, float logicalHeight, bool down, bool pressed) {
-    GLint viewport[4];
-    glGetIntegerv(GL_VIEWPORT, viewport);
-    this->viewW = (std::max)(1.0f, (float)viewport[2]);
-    this->viewH = (std::max)(1.0f, (float)viewport[3]);
+    this->viewW = (std::max)(1.0f, (float)ScreenImage::screenWidth());
+    this->viewH = (std::max)(1.0f, (float)ScreenImage::screenHeight());
     this->scale = (std::max)(1.0f, this->viewH * SCREEN_FRACTION / (float)UI_H);
     this->originX = std::floor((this->viewW - (float)UI_W * this->scale) * 0.5f);
     this->originY = std::floor((this->viewH - (float)UI_H * this->scale) * 0.5f);
@@ -294,40 +292,31 @@ void GameUI::sheet(const char *name) {
     }
 }
 
-void GameUI::drawCursor(float scale) const {
-    const float s = (std::max)(1.0f, scale * 0.9f);
-    const float x = this->cursorX;
-    const float y = this->cursorY;
-    // arrow: head triangle and a short tail, black outline first
-    for (int pass = 0; pass < 2; pass++) {
-        const float g = pass == 0 ? 1.0f : 0.0f;
-        if (pass == 0) {
-            glColor4f(0.0f, 0.0f, 0.0f, 1.0f);
-        } else {
-            glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
-        }
-        glBegin(GL_TRIANGLES);
-        glVertex2f(x - g * s, y - g * s);
-        glVertex2f(x - g * s, y + (15.0f + g * 1.5f) * s);
-        glVertex2f(x + (10.5f + g * 1.5f) * s, y + (10.5f + g * 0.5f) * s);
-        glEnd();
-        glBegin(GL_QUADS);
-        glVertex2f(x + (3.5f - g) * s, y + 10.5f * s);
-        glVertex2f(x + (7.0f + g) * s, y + 10.5f * s);
-        glVertex2f(x + (9.5f + g) * s, y + (18.0f + g) * s);
-        glVertex2f(x + (6.0f - g) * s, y + (18.0f + g) * s);
-        glEnd();
+// arrow: head triangle and a short tail with a black outline, drawn at twice the size in the image to keep its half pixels
+void GameUI::drawCursor(float scale) {
+    if (this->cursorImage.width() == 0) {
+        this->cursorImage = r4::raster::Surface(28, 42, r4::raster::Format::RGBA8);
+        this->cursorImage.clear(r4::raster::rgba(0, 0, 0, 0));
+        // in half pixels from the top left of the image, the tip at (2, 2)
+        const int outlineHead[6] = {0, 0, 0, 35, 26, 23};
+        const int outlineTail[8] = {7, 23, 18, 23, 23, 40, 12, 40};
+        const int head[6] = {2, 2, 2, 32, 23, 23};
+        const int tail[8] = {9, 23, 16, 23, 21, 38, 14, 38};
+        this->cursorImage.fillPolygon(outlineHead, 3, r4::raster::rgba(0, 0, 0));
+        this->cursorImage.fillPolygon(outlineTail, 4, r4::raster::rgba(0, 0, 0));
+        this->cursorImage.fillPolygon(head, 3, r4::raster::rgba(255, 255, 255));
+        this->cursorImage.fillPolygon(tail, 4, r4::raster::rgba(255, 255, 255));
     }
+    const float s = (std::max)(1.0f, scale * 0.9f);
+    this->cursorLayer.show(this->cursorImage, (int)std::lround(this->cursorX - s), (int)std::lround(this->cursorY - s), (int)std::lround(14.0f * s), (int)std::lround(21.0f * s), 1.0f, true);
 }
 
 void GameUI::hud(const char *text) {
     if (!this->ready) {
         return;
     }
-    GLint viewport[4];
-    glGetIntegerv(GL_VIEWPORT, viewport);
-    this->viewW = (std::max)(1.0f, (float)viewport[2]);
-    this->viewH = (std::max)(1.0f, (float)viewport[3]);
+    this->viewW = (std::max)(1.0f, (float)ScreenImage::screenWidth());
+    this->viewH = (std::max)(1.0f, (float)ScreenImage::screenHeight());
     this->scale = (std::max)(1.0f, std::floor(this->viewH / 500.0f));
     this->originX = 8.0f;
     this->originY = 8.0f;
@@ -357,66 +346,25 @@ void GameUI::end(bool menu) {
         rgba[(size_t)i * 4 + 3] = clear ? 0 : 255;
     }
     delete[] texels;
-    if (this->texture == 0) {
-        this->texture = SCRenderer::getInstance().createTexture(UI_W, UI_H, rgba.data(), false);
+    if (this->image.width() != UI_W) {
+        this->image = r4::raster::Surface(UI_W, UI_H, r4::raster::Format::RGBA8);
     }
-
-    glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT | GL_TEXTURE_BIT);
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    glOrtho(0.0, this->viewW, this->viewH, 0.0, -1.0, 1.0);
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_LIGHTING);
-    glDisable(GL_FOG);
-    glDisable(GL_CULL_FACE);
-    glDepthMask(GL_FALSE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
-    glDisable(GL_TEXTURE_2D);
+    std::copy(rgba.begin(), rgba.end(), this->image.pixels());
+    this->image.touch();
+    const int w = (int)this->viewW;
+    const int h = (int)this->viewH;
     if (menu) {
-        glColor4f(0.0f, 0.0f, 0.0f, 0.55f);
-        glBegin(GL_QUADS);
-        glVertex2f(0.0f, 0.0f);
-        glVertex2f(this->viewW, 0.0f);
-        glVertex2f(this->viewW, this->viewH);
-        glVertex2f(0.0f, this->viewH);
-        glEnd();
+        // the game darkened under the panel
+        if (this->shadeImage.width() == 0) {
+            this->shadeImage = r4::raster::Surface(1, 1, r4::raster::Format::RGBA8);
+            this->shadeImage.clear(r4::raster::rgba(0, 0, 0));
+        }
+        this->shadeLayer.show(this->shadeImage, 0, 0, w, h, 0.55f);
     }
-
-    if (this->texture != 0) {
-        glEnable(GL_TEXTURE_2D);
-        glBindTexture(GL_TEXTURE_2D, this->texture);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, UI_W, UI_H, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
-        glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
-        glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
-        const float x1 = this->originX + (float)UI_W * this->scale;
-        const float y1 = this->originY + (float)UI_H * this->scale;
-        glBegin(GL_QUADS);
-        glTexCoord2f(0.0f, 0.0f);
-        glVertex2f(this->originX, this->originY);
-        glTexCoord2f(1.0f, 0.0f);
-        glVertex2f(x1, this->originY);
-        glTexCoord2f(1.0f, 1.0f);
-        glVertex2f(x1, y1);
-        glTexCoord2f(0.0f, 1.0f);
-        glVertex2f(this->originX, y1);
-        glEnd();
-        glDisable(GL_TEXTURE_2D);
-    }
+    this->pictureLayer.show(this->image, (int)this->originX, (int)this->originY, (int)std::lround((float)UI_W * this->scale), (int)std::lround((float)UI_H * this->scale));
     if (menu) {
         this->drawCursor(this->scale);
     }
-
-    glPopMatrix();
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-    glMatrixMode(GL_MODELVIEW);
-    glPopAttrib();
 }
 
 }  // namespace enhanced

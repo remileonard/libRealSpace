@@ -1,11 +1,12 @@
 #pragma once
 #include "EffectCommon.h"
+#include "ScreenImage.h"
 
 namespace enhanced {
 
 /**
  * G-force vision in the first person views: tunnel vision, grey-out and a (never complete) blackout at high positive G,
- * red-out at negative G. The G load is low-passed (the body reacts slowly), the effect is drawn as a screen overlay.
+ * red-out at negative G. The G load is low-passed (the body reacts slowly), the effect is drawn as images over the window.
  */
 class GForceEffect {
 public:
@@ -26,7 +27,7 @@ public:
     void draw();
 
 private:
-    void createTextures();
+    void flat(ScreenImage &layer, r4::raster::Surface &image, uint32_t color, float alpha, int w, int h);
 
     float threshold{6.0f};
     float strength{0.6f};
@@ -36,7 +37,14 @@ private:
     float grey{0.0f};
     float black{0.0f};
     float red{0.0f};
-    unsigned int white{0};
+    ScreenImage greyLayer;
+    ScreenImage redLayer;
+    ScreenImage tunnelLayer;
+    ScreenImage blackLayer;
+    r4::raster::Surface greyImage;
+    r4::raster::Surface redImage;
+    r4::raster::Surface tunnelImage;
+    r4::raster::Surface blackImage;
 };
 
 }  // namespace enhanced

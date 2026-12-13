@@ -43,6 +43,35 @@ void GameEngine::init() {
 
 }
 
+void GameEngine::bindFlightAxes() {
+    InputActionSystem &input = InputActionSystem::getInstance();
+    auto unbound = [&](SimActionOfst axis) {
+        const std::vector<InputBinding> *list = input.getBindings(CreateAction(InputAction::SIM_START, axis));
+        return list == nullptr || list->empty();
+    };
+    // Les liaisons des anciens sticks (55 a 58), que le jeu ne lit plus.
+    for (int old = 55; old <= 58; old++) {
+        input.clearBindings(CreateAction(InputAction::SIM_START, old));
+    }
+    if (unbound(SimActionOfst::AXIS_ROLL)) {
+        m_keyboard->bindGamepadAxisToAction(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_ROLL), 0, SDL_CONTROLLER_AXIS_LEFTX, 1.0f);
+    }
+    if (unbound(SimActionOfst::AXIS_PITCH)) {
+        m_keyboard->bindGamepadAxisToAction(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_PITCH), 0, SDL_CONTROLLER_AXIS_LEFTY, 1.0f);
+    }
+    if (unbound(SimActionOfst::AXIS_LOOK_X)) {
+        m_keyboard->bindGamepadAxisToAction(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_LOOK_X), 0, SDL_CONTROLLER_AXIS_RIGHTX, 1.0f);
+    }
+    if (unbound(SimActionOfst::AXIS_LOOK_Y)) {
+        m_keyboard->bindGamepadAxisToAction(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_LOOK_Y), 0, SDL_CONTROLLER_AXIS_RIGHTY, -1.0f);
+    }
+    // Le palonnier sur les gachettes : la gauche vers la gauche, la droite vers la droite.
+    if (unbound(SimActionOfst::AXIS_RUDDER)) {
+        m_keyboard->bindGamepadAxisToAction(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_RUDDER), 0, SDL_CONTROLLER_AXIS_TRIGGERLEFT, -1.0f);
+        m_keyboard->bindGamepadAxisToAction(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_RUDDER), 0, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 1.0f);
+    }
+}
+
 void GameEngine::initKeyboard() {
     m_keyboard = new Keyboard();
     Config &config = Config::getInstance();
@@ -52,6 +81,7 @@ void GameEngine::initKeyboard() {
         if (f.good()) {
             f.close();
             m_keyboard->loadActionBindings(bindingsFile);
+            this->bindFlightAxes();
             return;
         }
     }
@@ -131,13 +161,15 @@ void GameEngine::initKeyboard() {
         SimActionOfst::COMM_RADIO_M6,
         SimActionOfst::COMM_RADIO_M7,
         SimActionOfst::COMM_RADIO_M8,
-        SimActionOfst::CONTROLLER_STICK_LEFT_X,
-        SimActionOfst::CONTROLLER_STICK_LEFT_Y,
-        SimActionOfst::CONTROLLER_STICK_RIGHT_X,
-        SimActionOfst::CONTROLLER_STICK_RIGHT_Y,
         SimActionOfst::RADAR_MODE_TOGGLE,
         SimActionOfst::RUDDER_LEFT,
-        SimActionOfst::RUDDER_RIGHT
+        SimActionOfst::RUDDER_RIGHT,
+        SimActionOfst::AXIS_PITCH,
+        SimActionOfst::AXIS_ROLL,
+        SimActionOfst::AXIS_RUDDER,
+        SimActionOfst::AXIS_THROTTLE,
+        SimActionOfst::AXIS_LOOK_X,
+        SimActionOfst::AXIS_LOOK_Y
     };
     
     for (auto action : allActions) {
@@ -224,11 +256,7 @@ void GameEngine::initKeyboard() {
     m_keyboard->bindGamepadButtonToAction(CreateAction(InputAction::SIM_START, SimActionOfst::PAUSE), 0, SDL_CONTROLLER_BUTTON_START);
     m_keyboard->bindGamepadButtonToAction(CreateAction(InputAction::SIM_START, SimActionOfst::SHOW_NAVMAP), 0, SDL_CONTROLLER_BUTTON_BACK);
 
-    m_keyboard->bindGamepadAxisToAction(CreateAction(InputAction::SIM_START, SimActionOfst::CONTROLLER_STICK_LEFT_X), 0, SDL_CONTROLLER_AXIS_LEFTX, 1.0f);
-    m_keyboard->bindGamepadAxisToAction(CreateAction(InputAction::SIM_START, SimActionOfst::CONTROLLER_STICK_LEFT_Y), 0, SDL_CONTROLLER_AXIS_LEFTY, -1.0f);
-
-    m_keyboard->bindGamepadAxisToAction(CreateAction(InputAction::SIM_START, SimActionOfst::CONTROLLER_STICK_RIGHT_X), 0, SDL_CONTROLLER_AXIS_RIGHTX, 1.0f);
-    m_keyboard->bindGamepadAxisToAction(CreateAction(InputAction::SIM_START, SimActionOfst::CONTROLLER_STICK_RIGHT_Y), 0, SDL_CONTROLLER_AXIS_RIGHTY, -1.0f);
+    this->bindFlightAxes();
 
     m_keyboard->bindGamepadAxisToAction(InputAction::CONTROLLER_STICK_LEFT_X, 0, SDL_CONTROLLER_AXIS_LEFTX, 1.0f);
     m_keyboard->bindGamepadAxisToAction(InputAction::CONTROLLER_STICK_LEFT_Y, 0, SDL_CONTROLLER_AXIS_LEFTY, -1.0f);
@@ -372,6 +400,11 @@ void GameEngine::terminate(const char *reason, ...) {
     vfprintf(stdout, reason, args);
     va_end(args);
     log("\n");
+    Loader::setInstance(nullptr);
+    RSSmokeSet::setInstance(nullptr);
+    RSVGA::setInstance(nullptr);
+    SCRenderer::setInstance(nullptr);
+    RSScreen::setInstance(nullptr);
     exit(0);
 }
 

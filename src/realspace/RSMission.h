@@ -33,7 +33,9 @@ struct AREA {
     float west{0.0f};
     float north{0.0f};
     float south{0.0f};
-    bool contains(const Vector3D &point) const;
+    // virtuelles : WOGPolygonArea (forme P de Wings of Glory) a son propre test
+    virtual ~AREA() = default;
+    virtual bool contains(const Vector3D &point) const;
 };
 
 struct MISN_PART {
@@ -151,13 +153,15 @@ public:
 protected:
     MISN_PART *player{nullptr};
     virtual void paseMissionScript(uint8_t *data, size_t size);
-    void parseMISN(uint8_t *data, size_t size);
+    // virtuelle : WOGMissionParser lit aussi le chunk OBJM
+    virtual void parseMISN(uint8_t *data, size_t size);
     void parseMISN_VERS(uint8_t *data, size_t size);
     void parseMISN_INFO(uint8_t *data, size_t size);
     void parseMISN_TUNE(uint8_t *data, size_t size);
     void parseMISN_NAME(uint8_t *data, size_t size);
     void parseMISN_WRLD(uint8_t *data, size_t size);
-    void parseMISN_AREA(uint8_t *data, size_t size);
+    // virtuelle : WOGMissionParser lit aussi la forme P
+    virtual void parseMISN_AREA(uint8_t *data, size_t size);
     void parseMISN_SPOT(uint8_t *data, size_t size);
     void parseMISN_NUMS(uint8_t *data, size_t size);
     void parseMISN_MSGS(uint8_t *data, size_t size);

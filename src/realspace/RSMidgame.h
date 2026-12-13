@@ -27,6 +27,8 @@ public:
     RSMidgame();
     ~RSMidgame();
     void InitFromRAM(uint8_t *data, size_t size);
+    // Textes d'un fichier FORM BEGN de Pacific Strike (STRTTEXT.IFF, ENDTEXTn.IFF), rangés sous la clé donnée.
+    void InitFromBEGN(const std::string &key, uint8_t *data, size_t size);
 private:
     std::string tmp_key;
     void parseMG_GEN(uint8_t *data, size_t size);
@@ -47,4 +49,5 @@ private:
     void parseMG_SPOK(uint8_t *data, size_t size);
     void parseMG_DATA_TEXT(uint8_t *data, size_t size);
     void parseMG_SPOK_TEXT(uint8_t *data, size_t size);
+    void parseBEGN(uint8_t *data, size_t size);
 };

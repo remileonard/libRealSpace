@@ -15,6 +15,15 @@ SCAIBrain::SCAIBrain(SCMissionActors *owner) {
     retarget.mask = flying < 4 ? 15 : flying < 11 ? 7 : 3;
 }
 
+SCAIBrain::~SCAIBrain() {
+    for (auto &slot : slots) {
+        delete slot.maneuver;
+    }
+    for (SCManeuver *extra : extra_maneuvers) {
+        delete extra;
+    }
+}
+
 // AIEntity_MasterTick_5ACC
 void SCAIBrain::decide(const char *format, ...) {
     size_t length = strlen(decision);
@@ -33,7 +42,7 @@ std::string SCAIBrain::behaviorLabel() {
     }
     switch (behaviors.back()) {
         case BEHAVIOR_MANEUVER:
-            return "manoeuvre ID " + std::to_string(maneuver.id);
+            return "manoeuvre ID " + std::to_string(this->maneuverId());
         case BEHAVIOR_NAVIGATION:
             return "navigation ID 21";
         case BEHAVIOR_GROUND_ATTACK:
@@ -99,6 +108,11 @@ void SCAIBrain::topLevelThink() {
     if (owner->mission->aa_missile_launched_last && owner->profile->ai.atrb.FL >= 12) {
         this->acquireBestThreat(false);
     }
+    // Radio_CombatChatterDispatch, puis un pilote ennemi pose byte_6E4C1
+    this->radioEvents();
+    if (owner->team_id == 255) {
+        owner->mission->radio_events.enemy_air_active = true;
+    }
     // 2. alerte de menace, sautee en decollage/atterrissage et au sol
     bool ground_order = owner->current_command == OP_SET_OBJ_TAKE_OFF || owner->current_command == OP_SET_OBJ_LAND;
     if (airborne && !ground_order) {
@@ -108,7 +122,7 @@ void SCAIBrain::topLevelThink() {
     if (airborne) {
         bool reacted = !this->behaviorRunning() && this->runReflexes();
         if (reacted) {
-            this->decide("reflexe : manoeuvre ID %d", maneuver.id);
+            this->decide("reflexe : manoeuvre ID %d", this->maneuverId());
         }
         if (!reacted && reaction_level <= REACT_COLLISION) {
             reacted = this->scanCollisionThreats();
@@ -198,7 +212,7 @@ bool SCAIBrain::engageAttackerReaction() {
         owner->target = air_target;
         engage_target = air_target;
         if (leader_is_player) {
-            owner->setMessage(0x12);
+            this->say(0x12, false);
         }
         return false;
     }
@@ -262,9 +276,10 @@ bool SCAIBrain::followAllyOrder(uint8_t arg) {
             air_target = threat;
             engage_target = threat;
             objective_locked = true;
-            owner->setMessage(0x10);
+            this->say(0x10, true);
+            radio_pending = 0x12;
         } else if (!formation.active) {
-            if (maneuver.id == 0 && reaction_level == REACT_MISSILE) {
+            if (this->maneuverId() == 0 && reaction_level == REACT_MISSILE) {
                 this->combatStep(false);
             } else {
                 this->followWaypoints(leader);
@@ -368,7 +383,7 @@ int SCAIBrain::computeMorale() {
     if (reaction_level != REACT_NONE) {
         score -= 50;
     }
-    int confidence = owner->profile->ai.atrb.CN;
+    int confidence = owner->profile->ai.atrb.CN - confidence_drop;
     score += confidence < 3 ? 0 : confidence < 6 ? 15 : confidence < 12 ? 30 : confidence < 15 ? 50 : 75;
     if (mood.enemies_alive > 0 && score >= 80) {
         score = 79;
@@ -383,7 +398,7 @@ int SCAIBrain::computeMorale() {
 }
 
 void SCAIBrain::leaveFight() {
-    owner->setMessage(8);
+    this->say(8, false);
     formation.leader_state = 2;
     objective_locked = true;
     mood.destination = mood.home;
@@ -409,7 +424,7 @@ bool SCAIBrain::moraleReaction() {
             if (mood.fleeing) {
                 return false;
             }
-            owner->setMessage(8);
+            this->say(8, false);
             mood.fleeing = true;
             objective_locked = true;
             mood.destination = mood.home;
@@ -426,7 +441,7 @@ bool SCAIBrain::moraleReaction() {
                 air_target = player;
                 formation.leader_state = 1;
                 objective_locked = true;
-                owner->setMessage(0x20);
+                this->say(0x20, false);
                 printf("AI %s#%d morale=%d turns on the player\n", owner->actor_name.c_str(), owner->actor_id, morale);
                 this->combatStep(false);
                 return true;
@@ -438,12 +453,12 @@ bool SCAIBrain::moraleReaction() {
             return false;
         }
         if (leader_is_player && (reaction_level == REACT_ENGAGED || reaction_level == REACT_MISSILE)) {
-            owner->setMessage(6);
+            this->say(6, false);
         }
         return false;
     }
     if (player_side && leader_is_player && !mood.disciplined && formation.leader_state != 1 && formation.leader_state != 2 && following && mood.enemies_active) {
-        owner->setMessage(0x12);
+        this->say(0x12, false);
         formation.leader_state = 1;
         objective_locked = true;
         printf("AI %s#%d morale=%d engages on its own\n", owner->actor_name.c_str(), owner->actor_id, morale);
@@ -498,12 +513,19 @@ bool SCAIBrain::combatStep(bool ground_allowed) {
     // (5) comportement en cours, (6) tournoi
     if (this->behaviorRunning()) {
         this->decide("%s en cours contre %s", this->behaviorLabel().c_str(), air_target->actor_name.c_str());
+        if (this->maneuverId() == 0 && debug_ticks % 25 == 0) {
+            std::string stack;
+            for (auto kind : behaviors) {
+                stack += std::to_string((int) kind) + " ";
+            }
+            printf("AI %s#%d combat : %s en cours a la place du tirage, pile des comportements %s\n", owner->actor_name.c_str(), owner->actor_id, this->behaviorLabel().c_str(), stack.c_str());
+        }
         this->tickBehavior();
         return true;
     }
     bool won = this->runTournament();
     if (won) {
-        this->decide("tournoi : ID %d contre %s (%s)", maneuver.id, air_target->actor_name.c_str(), tournament_scores);
+        this->decide("tournoi : ID %d contre %s (%s)", this->maneuverId(), air_target->actor_name.c_str(), tournament_scores);
     } else {
         this->decide("tournoi sans gagnant (%s)", tournament_scores);
     }
@@ -528,6 +550,7 @@ void SCAIBrain::applyNavigation(Vector3D point, Vector3D velocity, float duratio
         owner->pilot->setAutopilotTarget(point, velocity);
     }
     this->pushBehavior(BEHAVIOR_NAVIGATION);
+    printf("AI %s#%d navigation (ID 21) pendant %.0f s vers (%.0f, %.0f, %.0f), decision : %s\n", owner->actor_name.c_str(), owner->actor_id, duration, point.x, point.y, point.z, decision);
     this->tickNavigation();
 }
 
@@ -780,7 +803,7 @@ bool SCAIBrain::destroyTargetOrder(uint8_t arg) {
         announced_target = target;
         target->attacker = owner;
         if (std::rand() % 16 >= owner->profile->ai.atrb.VB) {
-            owner->setMessage(target->plane == nullptr ? 11 : 12);
+            this->say(target->plane == nullptr ? 11 : 12, false);
         }
     }
     if (target->is_destroyed || (target->plane != nullptr && target->plane->object->alive == 0)) {
@@ -792,7 +815,7 @@ bool SCAIBrain::destroyTargetOrder(uint8_t arg) {
         target->attacker = nullptr;
         owner->target = nullptr;
         if (!is_new_target && std::rand() % 16 >= owner->profile->ai.atrb.VB) {
-            owner->setMessage(13);
+            this->say(13, false);
         }
         owner->current_command_executed = true;
         return false;
@@ -1477,7 +1500,11 @@ bool SCAIBrain::behaviorSelector() {
         last_fired_weapon = weapon_mask;
         last_fire_second = (int) floorf(retarget.clock);
         pilot->Fire(weapon_mask, air_target);
-        printf("AI %s#%d fire weapon=0x%X quality=%d burst=%d\n", owner->actor_name.c_str(), owner->actor_id, weapon_mask, quality, burst_remaining);
+        if (weapon_mask != 0x800 && air_target == owner->mission->player) {
+            // AI_BehaviorSelector : arme autre que le canon tiree sur le joueur -> byte_6E4C0
+            owner->mission->radio_events.missile_at_player = true;
+        }
+        printf("AI %s#%d gachette weapon=0x%X quality=%d burst=%d (fireControl : gachette tenue pour cette image)\n", owner->actor_name.c_str(), owner->actor_id, weapon_mask, quality, burst_remaining);
     }
     if (!trigger && quality <= 0) {
         return false;
@@ -1500,7 +1527,7 @@ void SCAIBrain::resetGroundAttack(bool finished) {
     ground.target = nullptr;
     ground_attack_active = false;
     // le noeud ID19 lance par le tournoi se termine par endManeuver
-    if (running && maneuver.id != 19) {
+    if (running && this->maneuverId() != 19) {
         this->endBehavior(BEHAVIOR_GROUND_ATTACK, finished);
     }
 }
@@ -1594,7 +1621,7 @@ void SCAIBrain::updateGroundAttack(SCMissionActors *target) {
         }
         ground.target = target;
         // GroundAttack_Start_7709A ; lance par le tournoi, c'est la manoeuvre 19 qui est empilee
-        if (maneuver.id != 19) {
+        if (this->maneuverId() != 19) {
             this->pushBehavior(BEHAVIOR_GROUND_ATTACK);
         }
     }
@@ -1830,7 +1857,7 @@ bool SCAIBrain::reactToMissile() {
     if (band != 3) {
         SCMissionActors *player = this->playerActor();
         if (missile_threat != complained_missile && missile_threat->shooter != nullptr && missile_threat->shooter == player && player->team_id == owner->team_id) {
-            owner->setMessage(0x0E);
+            this->say(0x0E, false);
             complained_missile = missile_threat;
         }
         this->missileCountermeasures();
@@ -2298,7 +2325,7 @@ void SCAIBrain::followWaypoints(SCMissionActors *leader) {
     SCPlane *lead = leader->plane;
     if (lead->y - lead->groundlevel > 333.0f) {
         // noeud entite+0xD5 = ID7 (poursuite du leader)
-        this->scoreManeuver(7, leader);
+        this->checkManeuver(7, leader);
         this->applyManeuver(7, leader, REACT_NONE);
         this->tickManeuver();
         return;
@@ -2307,4 +2334,262 @@ void SCAIBrain::followWaypoints(SCMissionActors *leader) {
     Vector3D point = lead->position + Vector3D(0.0f, 1000.0f, 0.0f);
     Vector3D velocity = lead->forward * 200.0f + lead->worldVelocity();
     this->applyNavigation(point, velocity, 2.0f);
+}
+
+// say (STR0B95, Radio_PlayMessage_CB45) : un pilote en silence (+0x28B bit 4) ne dit rien ; sinon le message part s'il est urgent ou si
+// mayTalk l'autorise ; voix 12 (+0x6B, octet SPCH du profil) : variantes au hasard des messages 9 et 10 ; heure et numero du message
+// sont notes ; apres les messages 9 et 10, le pilote se tait
+bool SCAIBrain::say(uint8_t message, bool urgent) {
+    bool sent = false;
+    if (!owner->talkative) {
+        if (radio_refused != message) {
+            printf("AI %s#%d radio %d refuse : silence radio\n", owner->actor_name.c_str(), owner->actor_id, message);
+            radio_refused = message;
+        }
+    } else if (urgent || this->mayTalk(message)) {
+        uint8_t spoken = message;
+        if ((message == 9 || message == 10) && owner->profile->radi.spch == 12) {
+            int r = std::rand();
+            if (message == 9) {
+                switch (r & 7) {
+                    case 0:
+                        spoken = 0x17;
+                    break;
+                    case 1:
+                        spoken = 0x18;
+                    break;
+                    case 6:
+                    case 7:
+                        spoken = 9;
+                    break;
+                    default:
+                        spoken = 0x19;
+                    break;
+                }
+            } else {
+                switch (r & 7) {
+                    case 0:
+                        spoken = (r & 0x3F) == 0 ? 0 : 0x1A;
+                    break;
+                    case 7:
+                        spoken = 0x1A;
+                    break;
+                    default:
+                        spoken = 0x1B;
+                    break;
+                }
+            }
+        }
+        sent = owner->setMessage(spoken);
+        if (sent) {
+            this->limitRadioQueue();
+        }
+        radio_time = (int) floorf(retarget.clock);
+        radio_message = message;
+        radio_refused = -1;
+        printf("AI %s#%d radio %d envoye (dit %d, urgent=%d, dans la file=%d, file=%zu)\n", owner->actor_name.c_str(), owner->actor_id, message, spoken, urgent ? 1 : 0, sent ? 1 : 0, owner->mission->radio_messages.size());
+    }
+    if (message == 9 || message == 10) {
+        owner->talkative = false;
+    }
+    return sent;
+}
+
+// mayTalk (STR0B95, Radio_CanPlayMessage_CC7A) : bavardage VB pour les messages 6, 7, 8, 16, 17 et 32, sinon 16 ; meme message que le
+// precedent : -3 ; 0 ou pilote en etat 2 (+0x149) : refuse ; puis delai depuis le dernier message selon la valeur
+bool SCAIBrain::mayTalk(uint8_t message) {
+    int elapsed = (int) floorf(retarget.clock) - radio_time;
+    int limit = owner->profile->ai.atrb.VB;
+    switch (message) {
+        case 6:
+        case 7:
+        case 8:
+        case 0x10:
+        case 0x11:
+        case 0x20:
+        break;
+        default:
+            limit = 0x10;
+        break;
+    }
+    if (radio_message == message && limit > 3) {
+        limit -= 3;
+    }
+    int wait = 0;
+    bool allowed = false;
+    if (limit != 0 && formation.leader_state != 2) {
+        if (limit > 14) {
+            allowed = true;
+        } else {
+            if (limit < 4) {
+                wait = 80;
+            } else if (limit < 8) {
+                wait = 60;
+            } else if (limit < 12) {
+                wait = 40;
+            } else {
+                wait = 20;
+            }
+            allowed = elapsed > wait;
+        }
+    }
+    if (!allowed && radio_refused != message) {
+        printf("AI %s#%d radio %d refuse : valeur %d, etat %d, %d s depuis le message %d (attente %d s)\n", owner->actor_name.c_str(), owner->actor_id, message, limit, formation.leader_state, elapsed, radio_message, wait);
+        radio_refused = message;
+    }
+    return allowed;
+}
+
+// RadioQueue_AllocateSlot_1EAC5 : 8 messages en attente au plus ; file pleine : le nouveau prend la place du premier emplacement de plus
+// petite valeur (toutes a 8 s, donc le premier en attente), dont le message est perdu ; le message affiche (radio_messages[0]) a deja
+// quitte la file du jeu
+void SCAIBrain::limitRadioQueue() {
+    std::vector<RadioMessages *> &queue = owner->mission->radio_messages;
+    if (queue.size() <= 9) {
+        return;
+    }
+    printf("AI %s#%d radio : file pleine, \"%s\" remplace par \"%s\"\n", owner->actor_name.c_str(), owner->actor_id, queue[1]->message.c_str(), queue.back()->message.c_str());
+    delete queue[1];
+    queue[1] = queue.back();
+    queue.pop_back();
+}
+
+// noteHit (STR0814, AI_ProximityRadioCalloutTrigger_A002) : le chef d'une arme est son tireur, un objet sans arme est son propre chef ;
+// arme du joueur : avion ennemi ou ami touche (byte_6E4BC / byte_6E4BD) ; arme d'un autre sur un avion du camp du joueur : 19 si le
+// tireur est au sol et le joueur a moins de 30 km, sinon 7 (degats) ou 6, urgents si mayTalk l'autorise ; objet lui-meme : 6 dans le
+// camp du joueur, et l'avion du joueur pose byte_6E4C3
+void SCAIBrain::noteHit(SCSimulatedObject *weapon, SCMissionActors *shooter) {
+    SCMission *mission = owner->mission;
+    SCMissionActors *player = mission->player;
+    if (player == nullptr || shooter == nullptr) {
+        return;
+    }
+    bool friendly = owner->team_id == 1;
+    if (weapon != nullptr && shooter == player) {
+        if (owner->team_id == 255) {
+            mission->radio_events.player_hit_enemy = true;
+        } else if (friendly) {
+            mission->radio_events.player_hit_friend = true;
+        }
+        printf("AI %s#%d radio : touche par le joueur (ami=%d)\n", owner->actor_name.c_str(), owner->actor_id, friendly ? 1 : 0);
+        return;
+    }
+    if (weapon != nullptr) {
+        if (!friendly) {
+            return;
+        }
+        if (shooter->plane == nullptr) {
+            Vector3D to_player = player->object->position - owner->object->position;
+            if (to_player.Length() < 30000.0f) {
+                this->say(0x13, false);
+            }
+            return;
+        }
+        if (this->planeDamaged() && this->mayTalk(7)) {
+            this->say(7, true);
+        } else if (this->mayTalk(6)) {
+            this->say(6, true);
+        }
+        return;
+    }
+    if (friendly) {
+        this->say(6, false);
+    }
+    if (shooter == player) {
+        mission->radio_events.player_struck = true;
+    }
+}
+
+// DamageSys_SumDamage_43D0F != 0 : un sous-systeme de l'avion a perdu de sa valeur
+bool SCAIBrain::planeDamaged() {
+    for (auto &system : owner->object->entity->sysm) {
+        auto health_system = owner->plane->system_health.find(system.first);
+        if (health_system == owner->plane->system_health.end()) {
+            continue;
+        }
+        for (auto &sub_system : system.second) {
+            auto health = health_system->second.find(sub_system.first);
+            if (health != health_system->second.end() && health->second < sub_system.second) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// radioEvents (STR0B95, Radio_CombatChatterDispatch) : evenements du cycle precedent, dans l'ordre du jeu ; les jets sont 1 chance sur 4
+void SCAIBrain::radioEvents() {
+    SCMission *mission = owner->mission;
+    SCMissionActors *player = mission->player;
+    if (player == nullptr) {
+        return;
+    }
+    RadioEvents &last = mission->radio_events_last;
+    if (owner->team_id == 1) {
+        bool leader_is_player = this->leaderActor() == player;
+        if (leader_is_player) {
+            this->radioCheck(player);
+        }
+        if (last_attacker == player && last.player_hit_friend && this->mayTalk(0x0E)) {
+            this->say(0x0E, false);
+            confidence_drop += 3;
+            printf("AI %s#%d radio : touche par le joueur, confiance -3 (baisse %d)\n", owner->actor_name.c_str(), owner->actor_id, confidence_drop);
+        }
+        if (!mission->opening_chatter_said && last.enemy_air_active && this->mayTalk(0x0C) && (std::rand() & 3) == 0) {
+            mission->opening_chatter_said = true;
+            this->say(0x0C, false);
+        }
+        if (!mission->opening_chatter_said && !last.enemy_air_active && last.enemy_ground_active && this->mayTalk(0x0B) && (std::rand() & 3) == 0) {
+            mission->opening_chatter_said = true;
+            this->say(0x0B, false);
+        }
+        if (leader_is_player) {
+            if (last.player_struck) {
+                this->say(0x1C, false);
+            } else if (last.enemy_killed && last.killer == player && last.gun_kill && (std::rand() & 3) == 0) {
+                this->say(0x0F, false);
+            }
+        }
+        if (last.friend_killed && last.killer == player) {
+            mission->friend_kill_pending = true;
+            confidence_drop += 8;
+            printf("AI %s#%d radio : ami abattu par le joueur, confiance -8 (baisse %d)\n", owner->actor_name.c_str(), owner->actor_id, confidence_drop);
+        }
+        if (mission->friend_kill_pending && this->mayTalk(0x0E) && (std::rand() & 3) == 0) {
+            this->say(0x0E, true);
+            mission->friend_kill_pending = false;
+        }
+        if (last.player_fired && player->target == owner && player->plane != nullptr) {
+            SCWeaponLoadoutHardPoint *station = player->plane->weaps_load[player->plane->selected_weapon];
+            bool gun = station != nullptr && station->objct != nullptr && station->objct->wdat != nullptr && station->objct->wdat->weapon_id == ID_20MM;
+            if (!gun) {
+                confidence_drop += 2;
+                last_attacker = player;
+                printf("AI %s#%d radio : le joueur tire sur moi, confiance -2 (baisse %d)\n", owner->actor_name.c_str(), owner->actor_id, confidence_drop);
+            }
+        }
+    }
+    if (last.enemy_killed && last.killer == owner) {
+        this->say(0x0D, false);
+    }
+}
+
+// radioCheck (STR0B95, Radio_PlayerSpottedCallout) : a moins de 2 000 m du joueur ou en formation (etat 0) : 16 si un ennemi est
+// dans les six heures du joueur, 17 si une IA a tire une arme autre que le canon sur lui ; message en attente dit quand la radio est libre
+void SCAIBrain::radioCheck(SCMissionActors *player) {
+    SCMission *mission = owner->mission;
+    float distance = (player->object->position - owner->object->position).Length();
+    bool in_formation = owner->current_command == OP_SET_OBJ_FOLLOW_ALLY && formation.leader_state == 0;
+    if (distance < 2000.0f || in_formation) {
+        if (mission->player_tail_threat != nullptr) {
+            this->say(0x10, false);
+        }
+        if (mission->radio_events_last.missile_at_player) {
+            this->say(0x11, false);
+        }
+    }
+    if (radio_pending != -1 && mission->radio_messages.empty()) {
+        this->say((uint8_t) radio_pending, true);
+        radio_pending = -1;
+    }
 }

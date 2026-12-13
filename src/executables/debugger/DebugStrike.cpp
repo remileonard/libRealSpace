@@ -8,6 +8,42 @@
 #include <imgui_impl_sdl2.h>
 #include <optional>
 #include <tuple>
+#include "../../strike_commander/SCManeuvers.h"
+
+// la manœuvre en cours de l'IA : phase, bits (poursuite, 7), minuteur
+static int maneuverPhase(SCManeuver *running) {
+    if (running == nullptr) {
+        return 0;
+    }
+    return running->phase;
+}
+
+static int maneuverBits(SCManeuver *running) {
+    SCManeuverPursuit *pursuit = dynamic_cast<SCManeuverPursuit *>(running);
+    if (pursuit == nullptr) {
+        return 0;
+    }
+    return pursuit->bits;
+}
+
+static float maneuverTimer(SCManeuver *running) {
+    if (running == nullptr) {
+        return 0.0f;
+    }
+    return running->timer;
+}
+
+// banc sans note : les manœuvres 5 et 6 partent de la phase 3, comme leur note par défaut
+static void benchDefaultHint(SCManeuver *bench_maneuver) {
+    SCManeuverVerticalReversal *reversal = dynamic_cast<SCManeuverVerticalReversal *>(bench_maneuver);
+    if (reversal != nullptr) {
+        reversal->phase_hint = 3;
+    }
+    SCManeuverSplitS *split = dynamic_cast<SCManeuverSplitS *>(bench_maneuver);
+    if (split != nullptr) {
+        split->phase_hint = 3;
+    }
+}
 
 struct imperial_plane_data {
     float LmaxDef{0.0f};
@@ -32,12 +68,13 @@ std::unordered_map<std::string, imperial_plane_data> imperial_planes = {
     {"F-16GRAY", {10.0f, -7.0f, 40.0f, 40.0f, 30.0f, 100.0f, 390.0f, 18000.0f, 8000.0f, 23000.0f, 32.0f, .93f, 120.0f}},
     {"F-15", {8.0f, -5.0f, 30.0f, 60.0f, 32.0f, 140.0f, 608.0f, 28000.0f, 14000.0f, 46000.0f, 43.0f, .87f, 100.0f}}};
 
-DebugStrike::DebugStrike() : SCStrike() {}
+DebugStrike::DebugStrike() {}
 
 DebugStrike::~DebugStrike() {}
 
 
-void DebugStrike::setMission(std::string mission_name) {
+void DebugStrike::setMission(char const *missionName) {
+    std::string mission_name = missionName;
     bool reload = this->current_mission != nullptr;
     if (reload) {
         printf("DEBUG: nettoyage de la mission %s avant %s\n", this->miss_file_name.c_str(), mission_name.c_str());
@@ -68,7 +105,7 @@ void DebugStrike::setMission(std::string mission_name) {
         this->simulated_objects.clear();
         this->ejected_object = nullptr;
     }
-    SCStrike::setMission(mission_name.c_str());
+    SCStrike::setMission(missionName);
     if (reload) {
         printf("DEBUG: musique arretee (%u), musique de la nouvelle mission\n", Mixer.getMusicID());
         Mixer.stopMusic();
@@ -457,16 +494,12 @@ void DebugStrike::evaluateTournament() {
             weights.push_back(entry.value);
         }
     }
-    ManeuverState saved_maneuver = brain->maneuver;
     CombatContext saved_ctx = brain->ctx;
     this->tournament_scores.clear();
     for (size_t i = 0; i < ids.size(); i++) {
-        brain->maneuver.phase_hint = 0;
-        brain->maneuver.bits = 0;
-        int score = brain->scoreManeuver(ids[i], brain->air_target);
+        int score = brain->checkManeuver(ids[i], brain->air_target);
         this->tournament_scores.push_back(std::make_tuple(ids[i], score, weights[i]));
     }
-    brain->maneuver = saved_maneuver;
     brain->ctx = saved_ctx;
 }
 // manoeuvres traitees par tickManeuver (ID21 est la navigation, hors tournoi direct)
@@ -540,10 +573,8 @@ void DebugStrike::maneuverTestTick() {
             brain->tickBehavior();
         } else if (this->maneuver_test_policy == 0) {
             int id = test_maneuver_ids[this->test_maneuver_index];
-            brain->maneuver.phase_hint = 0;
-            brain->maneuver.bits = 0;
             if (test_target != nullptr) {
-                brain->scoreManeuver(id, test_target);
+                brain->checkManeuver(id, test_target);
             }
             brain->applyManeuver(id, test_target, REACT_NONE);
             this->maneuver_test_runs++;
@@ -571,8 +602,8 @@ void DebugStrike::benchStart() {
     this->bench_runs = 1;
     this->bench_time = 0.0f;
     this->bench_run_start = 0.0f;
-    this->bench_last_phase = brain->maneuver.phase;
-    this->bench_last_bits = brain->maneuver.bits;
+    this->bench_last_phase = maneuverPhase(brain->current);
+    this->bench_last_bits = maneuverBits(brain->current);
     this->bench_next_sample = 0.5f;
     this->bench_trace.clear();
     std::string start_label = "depart, situation " + std::to_string(this->bench_situation) + ", ordre " + prog_op_names[this->debug_order_command] + " " +
@@ -615,18 +646,15 @@ void DebugStrike::benchApply() {
     SCAIBrain *brain = this->current_mission->player->brain;
     int id = test_maneuver_ids[this->test_maneuver_index];
     SCMissionActors *bench_target = this->testManeuverTarget();
-    brain->maneuver.bits = 0;
-    brain->maneuver.phase_hint = 3;
     if (this->bench_use_score && bench_target != nullptr) {
         // effets du score seulement (bits, point memorise, phase de depart), resultat ignore
-        brain->scoreManeuver(id, bench_target);
-    }
-    if (this->bench_start_phase > 0) {
-        brain->maneuver.phase_hint = this->bench_start_phase;
+        brain->checkManeuver(id, bench_target);
+    } else {
+        benchDefaultHint(brain->maneuverFor(id));
     }
     brain->applyManeuver(id, bench_target, REACT_NONE);
-    if (this->bench_start_phase > 0) {
-        brain->maneuver.phase = this->bench_start_phase;
+    if (this->bench_start_phase > 0 && brain->current != nullptr) {
+        brain->current->phase = this->bench_start_phase;
     }
 }
 void DebugStrike::benchTick() {
@@ -635,14 +663,15 @@ void DebugStrike::benchTick() {
     this->bench_time += SCAIBrain::TICK_DURATION;
     player->pilot->ClearGuidance();
     brain->selector_ran = false;
-    int last_phase = brain->maneuver.phase;
+    SCManeuver *running = brain->current;
+    int last_phase = maneuverPhase(running);
     brain->tickManeuver();
-    if (brain->maneuver.id == 0) {
+    if (brain->maneuverId() == 0) {
         std::string reason = "fin : ";
-        if (brain->maneuver.end_reason[0] != '\0') {
-            reason += brain->maneuver.end_reason;
+        if (running != nullptr && running->end_reason[0] != '\0') {
+            reason += running->end_reason;
         } else {
-            reason += brain->maneuver.timer <= 0.0f ? "minuteur" : "phase " + std::to_string(last_phase);
+            reason += maneuverTimer(running) <= 0.0f ? "minuteur" : "phase " + std::to_string(last_phase);
         }
         reason += ", ordre " + prog_op_names[player->current_command];
         this->benchRecord(reason.c_str());
@@ -659,18 +688,18 @@ void DebugStrike::benchTick() {
         this->benchApply();
         this->bench_runs++;
         this->bench_run_start = this->bench_time;
-        this->bench_last_phase = brain->maneuver.phase;
-        this->bench_last_bits = brain->maneuver.bits;
+        this->bench_last_phase = maneuverPhase(brain->current);
+        this->bench_last_bits = maneuverBits(brain->current);
         std::string relaunch = "relance " + std::to_string(this->bench_runs);
         this->benchRecord(relaunch.c_str());
         return;
     }
-    if (brain->maneuver.phase != this->bench_last_phase) {
-        this->bench_last_phase = brain->maneuver.phase;
-        this->bench_last_bits = brain->maneuver.bits;
+    if (maneuverPhase(brain->current) != this->bench_last_phase) {
+        this->bench_last_phase = maneuverPhase(brain->current);
+        this->bench_last_bits = maneuverBits(brain->current);
         this->benchRecord("phase");
-    } else if (brain->maneuver.bits != this->bench_last_bits) {
-        this->bench_last_bits = brain->maneuver.bits;
+    } else if (maneuverBits(brain->current) != this->bench_last_bits) {
+        this->bench_last_bits = maneuverBits(brain->current);
         this->benchRecord("bits");
     } else if (this->bench_time >= this->bench_next_sample) {
         this->benchRecord("");
@@ -687,9 +716,9 @@ void DebugStrike::benchRecord(const char *label) {
     char line[320];
     snprintf(line, sizeof(line),
              "t=%6.2f s  %-60s ID %d phase %d bits %02X  assiette %5.0f  incl %5.0f  vit %5.0f  gaz %3d  minuteur %5.1f  alt %6.0f  d %6.0f  nez %4.0f",
-             this->bench_time, label, test_maneuver_ids[this->test_maneuver_index], brain->maneuver.phase, brain->maneuver.bits,
+             this->bench_time, label, test_maneuver_ids[this->test_maneuver_index], maneuverPhase(brain->current), maneuverBits(brain->current),
              player->pilot->NosePitch(), player->pilot->BankAngle(), this->player_plane->indicatedAirspeed(), this->player_plane->GetThrottle(),
-             brain->maneuver.timer, this->player_plane->y, brain->ctx.dist, brain->ctx.nose_angle);
+             maneuverTimer(brain->current), this->player_plane->y, brain->ctx.dist, brain->ctx.nose_angle);
     std::string full = line;
     SCPilot *pilot = player->pilot;
     char guidance[160];
@@ -748,13 +777,15 @@ void DebugStrike::benchConfig() {
         }
     } else {
         if (ImGui::Button("Arreter")) {
+            if (brain->current != nullptr) {
+                brain->current->end_reason = "arret manuel";
+            }
             brain->endManeuver(false);
-            brain->maneuver.end_reason = "arret manuel";
             this->benchRecord("arret manuel");
             this->bench_active = false;
         }
         ImGui::SameLine();
-        ImGui::Text("en cours : ID %d, phase %d, minuteur %.1f, t = %.1f s", brain->maneuver.id, brain->maneuver.phase, brain->maneuver.timer, this->bench_time);
+        ImGui::Text("en cours : ID %d, phase %d, minuteur %.1f, t = %.1f s", brain->maneuverId(), maneuverPhase(brain->current), maneuverTimer(brain->current), this->bench_time);
     }
     if (!this->bench_trace.empty()) {
         ImGui::SameLine();
@@ -798,16 +829,14 @@ void DebugStrike::maneuverTestConfig() {
             int id = test_maneuver_ids[this->test_maneuver_index];
             SCMissionActors *test_target = this->testManeuverTarget();
             brain->abandonBehavior();
-            brain->maneuver.phase_hint = 0;
-            brain->maneuver.bits = 0;
             if (test_target != nullptr) {
-                brain->scoreManeuver(id, test_target);
+                brain->checkManeuver(id, test_target);
             }
             brain->applyManeuver(id, test_target, REACT_NONE);
             this->maneuver_test_runs++;
         }
     }
-    ImGui::Text("Executions %d, manoeuvre en cours ID %d, derniere terminee %d", this->maneuver_test_runs, brain->maneuver.id,
+    ImGui::Text("Executions %d, manoeuvre en cours ID %d, derniere terminee %d", this->maneuver_test_runs, brain->maneuverId(),
                 brain->last_finished_behavior);
     if (this->maneuver_test_policy == 1 && this->testManeuverTarget() == nullptr) {
         ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "Le tournoi demande une cible");
@@ -848,9 +877,7 @@ void DebugStrike::playerAIControls() {
     if (ImGui::Button("Forcer la manoeuvre") && chosen != nullptr) {
         // comme AI_ManeuverTournament : le score prepare phase_hint, bits et point, puis la manoeuvre est appliquee
         brain->abandonBehavior();
-        brain->maneuver.phase_hint = 0;
-        brain->maneuver.bits = 0;
-        brain->scoreManeuver(test_maneuver_ids[this->test_maneuver_index], chosen);
+        brain->checkManeuver(test_maneuver_ids[this->test_maneuver_index], chosen);
         brain->applyManeuver(test_maneuver_ids[this->test_maneuver_index], chosen, REACT_NONE);
     }
     ImGui::SameLine();
@@ -957,17 +984,18 @@ void DebugStrike::brainState(SCMissionActors *actor) {
         ImGui::Text("Dernier comportement termine : %d", brain->last_finished_behavior);
     }
     if (ImGui::CollapsingHeader("Manoeuvre")) {
-        ImGui::Text("ID %d, cible %s, niveau %d", brain->maneuver.id, actorLabel(brain->maneuver.target).c_str(), brain->maneuver.level);
-        ImGui::Text("Minuterie %.2f, phase %d (indice %d), segments %d, cote %d, bits 0x%02X", brain->maneuver.timer, brain->maneuver.phase,
-                    brain->maneuver.phase_hint, brain->maneuver.segments, brain->maneuver.side, brain->maneuver.bits);
-        vectorText("Point", brain->maneuver.point);
-        vectorText("Segment", brain->maneuver.segment);
-        ImGui::Text("Minuterie du segment %.2f, cap initial %.1f, aspect poursuite %.1f", brain->maneuver.segment_timer, brain->maneuver.start_heading,
-                    brain->maneuver.pursuit_aspect);
+        SCManeuver *running = brain->current;
+        if (running != nullptr) {
+            ImGui::Text("ID %d, cible %s, niveau %d", running->id, actorLabel(running->target).c_str(), running->level);
+            ImGui::Text("Minuterie %.2f, phase %d", running->timer, running->phase);
+            ImGui::Text("%s", running->describe().c_str());
+        } else {
+            ImGui::Text("Aucune manoeuvre en cours");
+        }
         std::string uses = "";
-        for (int i = 0; i < 32; i++) {
-            if (brain->maneuver.uses[i] > 0) {
-                uses += "ID" + std::to_string(i) + "x" + std::to_string(brain->maneuver.uses[i]) + " ";
+        for (auto &slot : brain->slots) {
+            if (slot.maneuver->uses > 0) {
+                uses += "ID" + std::to_string(slot.maneuver->id) + "x" + std::to_string(slot.maneuver->uses) + " ";
             }
         }
         ImGui::Text("Utilisations : %s", uses.c_str());
@@ -1087,8 +1115,8 @@ void DebugStrike::aiOverview() {
             ImGui::TableSetColumnIndex(3);
             ImGui::Text("%s", brain->reaction_level < 6 ? reaction_names[brain->reaction_level] : "?");
             ImGui::TableSetColumnIndex(4);
-            if (brain->maneuver.id != 0) {
-                ImGui::Text("%s ph %d", brain->behaviorLabel().c_str(), brain->maneuver.phase);
+            if (brain->maneuverId() != 0) {
+                ImGui::Text("%s ph %d", brain->behaviorLabel().c_str(), maneuverPhase(brain->current));
             } else {
                 ImGui::Text("%s", brain->behaviorLabel().c_str());
             }
@@ -1982,6 +2010,21 @@ void DebugStrike::showActorDetails(SCMissionActors *actor) {
             if (ImGui::TreeNode("AI MVRS")) {
                 for (auto ai : actor->profile->ai.mvrs) {
                     ImGui::Text("NODE [%d] - [%d]", ai.node_id, ai.value);
+                }
+                ImGui::TreePop();
+            }
+            if (actor->brain != nullptr && ImGui::TreeNode("Places du tirage")) {
+                SCAIBrain *brain = actor->brain;
+                if (!brain->maneuvers_loaded) {
+                    ImGui::Text("pas encore construites (premier tirage)");
+                }
+                for (size_t i = 0; i < brain->slots.size(); i++) {
+                    SCManeuver *slot_maneuver = brain->slots[i].maneuver;
+                    const char *kind = typeid(*slot_maneuver) == typeid(SCManeuver) ? "sans effet" : "classe";
+                    ImGui::Text("%2zu : manoeuvre %d, poids %d, %s%s", i, slot_maneuver->id, brain->slots[i].weight, kind, slot_maneuver == brain->current ? "  <- en cours" : "");
+                }
+                for (SCManeuver *extra : brain->extra_maneuvers) {
+                    ImGui::Text("hors tirage : manoeuvre %d%s", extra->id, extra == brain->current ? "  <- en cours" : "");
                 }
                 ImGui::TreePop();
             }

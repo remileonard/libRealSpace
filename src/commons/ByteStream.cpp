@@ -134,12 +134,11 @@ void ByteStream::MoveBackward(int bytes) {
 }
 
 uint8_t ByteStream::ReadByte(void) { 
-	if (this->position > this->size) {
-		printf("ByteStream: Attempt to read past end of stream (%zu >= %zu)\n", this->position, this->size);
+	if (this->position >= this->size) {
+		if (this->position > this->size) {
+			printf("ByteStream: Attempt to read past end of stream (%zu >= %zu)\n", this->position, this->size);
+		}
 		return 0;
-	}
-	if (this->position == this->size) {
-		return *this->cursor;
 	}
 	this->position++;
 	return *this->cursor++; 
@@ -149,14 +148,14 @@ uint8_t ByteStream::PeekByte(void) {
 	return (this->PeekByte(1));
 }
 uint8_t ByteStream::PeekByte(int offset) { 
-	if (this->position+offset > this->size) {
+	if (this->position+offset >= this->size) {
 		printf("ByteStream: Attempt to peek past end of stream (%zu >= %zu)\n", this->position, this->size);
 		return 0;
 	}
 	return *(this->cursor + offset);
 }
 uint16_t ByteStream::PeekUShort(void) { 
-	if (this->position+1 > this->size) {
+	if (this->position+1 >= this->size) {
 		printf("ByteStream: Attempt to peek past end of stream (%zu >= %zu)\n", this->position, this->size);
 		return 0;
 	}

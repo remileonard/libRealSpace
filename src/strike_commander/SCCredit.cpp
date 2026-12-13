@@ -32,8 +32,10 @@ void SCCredit::begin(void) {
         printf("CREDITS: « THE END » seul\n");
         return;
     }
-    Mixer.switchBank(0);
-    Mixer.playMusic(24);
+    if (this->play_music) {
+        Mixer.switchBank(0);
+        Mixer.playMusic(24);
+    }
     this->setShownPalette(this->credits.palette_rgb);
     this->group_y = 200;
     this->first_line = 0;
@@ -236,7 +238,11 @@ void SCCredit::scrollStep(void) {
     this->group_y--;
     if (finished) {
         printf("CREDITS: défilement interrompu ou terminé\n");
-        this->enterScore();
+        if (this->show_score) {
+            this->enterScore();
+        } else {
+            this->startFade(std::vector<uint8_t>(768, 0), Phase::DONE);
+        }
     }
 }
 
@@ -348,7 +354,7 @@ void SCCredit::runFrame(void) {
     } break;
     case Phase::SCROLL_END_HOLD:
         if (current - this->phase_tick >= 1200 || this->checkSkip()) {
-            this->startFade(std::vector<uint8_t>(768, 0), Phase::SCORE_START);
+            this->startFade(std::vector<uint8_t>(768, 0), this->show_score ? Phase::SCORE_START : Phase::DONE);
         }
         break;
     case Phase::SCORE_START:

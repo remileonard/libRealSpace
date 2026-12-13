@@ -29,6 +29,15 @@ void PSVirtualCockpit::updateInstruments(const VirtualCockpitContext &ctx) {
         return;
     }
     Vector3D offset = this->modelOffset(ctx);
+    // WILDCOCK (Wildcat, Hellcat, Zero...) : son 3SPC est vu d'une caméra placée 2,52 devant l'origine de WILDPIT3, le
+    // tableau peint est deux fois plus loin (mesuré sur 8 cadrans peints : nez 5,08 = 2,52 + 2 x 1,28, envergure et hauteur
+    // x 2). Les cadrans sont projetés depuis cette caméra sur le tableau. Les autres cockpits ont leurs cadrans sur le tableau.
+    float eye = 0.0f;
+    float scale = 1.0f;
+    if (ctx.plane != nullptr && ctx.plane->object != nullptr && ctx.plane->object->entity != nullptr && ctx.plane->object->entity->cockpit_name == "WILDCOCK") {
+        eye = 2.52f;
+        scale = 2.0f;
+    }
     for (auto instrument : def->instruments) {
         if (!instrument->has_space || instrument->SHAP.GetNumImages() < 2) {
             continue;
@@ -46,11 +55,11 @@ void PSVirtualCockpit::updateInstruments(const VirtualCockpitContext &ctx) {
             fb = found->second;
         }
         this->ps_cockpit->RenderInstrument3D(instrument, fb);
-        float span = (float)instrument->space[0] / 256.0f;
-        float nose = (float)instrument->space[1] / 256.0f;
-        float up = (float)instrument->space[2] / 256.0f;
-        float width = (float)instrument->space[3] / 256.0f;
-        float height = (float)instrument->space[4] / 256.0f;
+        float span = scale * (float)instrument->space[0] / 256.0f;
+        float nose = eye + scale * (float)instrument->space[1] / 256.0f;
+        float up = scale * (float)instrument->space[2] / 256.0f;
+        float width = scale * (float)instrument->space[3] / 256.0f;
+        float height = scale * (float)instrument->space[4] / 256.0f;
         std::vector<Vector3D> quad;
         quad.push_back(Vector3D(offset.x + nose, offset.y + up, offset.z + span));
         quad.push_back(Vector3D(offset.x + nose, offset.y + up, offset.z + span + width));

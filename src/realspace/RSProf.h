@@ -59,7 +59,7 @@ private:
     void parsePROF__AI_AI(uint8_t *data, size_t size);
     void parsePROF__AI_MVRS(uint8_t *data, size_t size);
     void parsePROF__AI_GOAL(uint8_t *data, size_t size);
-    void parsePROF__AI_ATRB(uint8_t *data, size_t size);
+    virtual void parsePROF__AI_ATRB(uint8_t *data, size_t size);
 
 
 public:

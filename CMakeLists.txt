@@ -26,27 +26,78 @@ set (OpenGL_GL_PREFERENCE LEGACY)
 find_package(OpenGL REQUIRED)
 find_package(Boost COMPONENTS system filesystem REQUIRED)
 find_package(MT32Emu CONFIG REQUIRED)
+if (WIN32)
+    # NOMINMAX must be defined before the targets are added: debugger and config include
+    # SimpleIni.h, whose std::numeric_limits<size_t>::max() is broken by the max() macro of windows.h.
+    add_compile_definitions(NOMINMAX)
+endif()
 add_subdirectory(src/executables/sc)
-add_subdirectory(src/executables/strike_commander_enhanced)
 add_subdirectory(src/executables/to)
 add_subdirectory(src/executables/ps)
-add_subdirectory(src/executables/ps_enhanced)
 add_subdirectory(src/executables/debugger)
 add_subdirectory(src/executables/config)
 if (WIN32)
-    add_compile_definitions(NOMINMAX)
     add_subdirectory(src/executables/vrstrike)
     add_subdirectory(src/executables/vrpacific)
 endif()
 add_subdirectory(src/strike_commander)
 add_subdirectory(src/tactical_operation)
-add_subdirectory(src/enhanced)
 add_subdirectory(src/pacific_strike)
+
 add_subdirectory(src/engine)
 add_subdirectory(src/realspace)
 add_subdirectory(src/commons/pklib)
 add_subdirectory(src/commons/Nuked-OPL3)
 add_subdirectory(src/commons)
+
+# R4nkine : un clone local (R4NKINE_DIR) ou GitHub (FetchContent) à la branche R4NKINE_TAG.
+set(R4NKINE_DIR "" CACHE PATH "Un clone local de R4nkine (vide : FetchContent)")
+set(R4NKINE_TAG "main" CACHE STRING "La branche ou le tag de R4nkine")
+
+# seulement la bibliothèque : pas les applications, exemples ni tests de R4nkine
+set(R4_BUILD_APPS OFF CACHE BOOL "" FORCE)
+set(R4_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(R4_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+# r4nkine_audio est obligatoire : R4nkine ne cherche OpenAL Soft qu'en QUIET
+set(R4_BUILD_AUDIO ON CACHE BOOL "" FORCE)
+find_package(OpenAL CONFIG REQUIRED)
+
+if(R4NKINE_DIR)
+    add_subdirectory(${R4NKINE_DIR} ${CMAKE_BINARY_DIR}/r4nkine)
+else()
+    include(FetchContent)
+    FetchContent_Declare(r4nkine
+        GIT_REPOSITORY https://github.com/remileonard/r4nkine.git
+        GIT_TAG ${R4NKINE_TAG}
+        GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(r4nkine)
+endif()
+
+# R4nkine optimisé même en Debug : glm sans optimisation rend l'élimination et le tri plusieurs fois plus lents.
+# libRealSpace reste en Debug. MSVC : /Ob2 seul (l'expansion en ligne), /O2 est refusé avec le /RTC1 du Debug.
+set(R4NKINE_OPTIMIZE_DEBUG ON CACHE BOOL "Compiler R4nkine optimisé quand libRealSpace est en Debug")
+if(R4NKINE_OPTIMIZE_DEBUG)
+    foreach(r4target r4nkine r4nkine_audio r4nkine_xr)
+        if(TARGET ${r4target})
+            if(MSVC)
+                target_compile_options(${r4target} PRIVATE $<$<CONFIG:Debug>:/Ob2>)
+            else()
+                target_compile_options(${r4target} PRIVATE $<$<CONFIG:Debug>:-O2>)
+            endif()
+        endif()
+    endforeach()
+endif()
+
+add_subdirectory(src/r4bridge)
+add_subdirectory(src/r4game)
+add_subdirectory(src/wings_of_glory)
+add_subdirectory(src/executables/neosc_r4)
+add_subdirectory(src/executables/neops_r4)
+add_subdirectory(src/executables/neowog_r4)
+add_subdirectory(src/executables/r4_debugger)
+add_subdirectory(src/enhanced)
+add_subdirectory(src/executables/strike_commander_enhanced)
+add_subdirectory(src/executables/ps_enhanced)
 
 # Tests unitaires
 add_subdirectory(tests)
@@ -74,7 +125,7 @@ file(MAKE_DIRECTORY ${ASSETS_DIR})
 file(MAKE_DIRECTORY ${FONTS_DIR})
 
 # Copie des assets (ajustez les chemins selon votre structure de projet)
-file(COPY "${CMAKE_SOURCE_DIR}/resources/STRIKE.wopl" DESTINATION "${ASSETS_DIR}")
+
 file(COPY "${CMAKE_SOURCE_DIR}/resources/MID_1.IFF" DESTINATION "${ASSETS_DIR}")
 file(COPY "${CMAKE_SOURCE_DIR}/resources/MID_2.IFF" DESTINATION "${ASSETS_DIR}")
 file(COPY "${CMAKE_SOURCE_DIR}/resources/MID_3.IFF" DESTINATION "${ASSETS_DIR}")
@@ -88,6 +139,14 @@ file(COPY "${CMAKE_SOURCE_DIR}/resources/MID_17.IFF" DESTINATION "${ASSETS_DIR}"
 file(COPY "${CMAKE_SOURCE_DIR}/resources/MID_20.IFF" DESTINATION "${ASSETS_DIR}")
 file(COPY "${CMAKE_SOURCE_DIR}/resources/MID_33.iff" DESTINATION "${ASSETS_DIR}")
 file(COPY "${CMAKE_SOURCE_DIR}/resources/MID_36.IFF" DESTINATION "${ASSETS_DIR}")
+file(COPY "${CMAKE_SOURCE_DIR}/resources/MID_36.IFF" DESTINATION "${ASSETS_DIR}")
+file(COPY "${CMAKE_SOURCE_DIR}/resources/PS_INTRO_1.IFF" DESTINATION "${ASSETS_DIR}")
+file(COPY "${CMAKE_SOURCE_DIR}/resources/PS_INTRO_2.IFF" DESTINATION "${ASSETS_DIR}")
+file(COPY "${CMAKE_SOURCE_DIR}/resources/PS_ENDING_1.IFF" DESTINATION "${ASSETS_DIR}")
+file(COPY "${CMAKE_SOURCE_DIR}/resources/PS_ENDING_2.IFF" DESTINATION "${ASSETS_DIR}")
+file(COPY "${CMAKE_SOURCE_DIR}/resources/PS_ENDING_3.IFF" DESTINATION "${ASSETS_DIR}")
+file(COPY "${CMAKE_SOURCE_DIR}/resources/PS_ENDING_4.IFF" DESTINATION "${ASSETS_DIR}")
+file(COPY "${CMAKE_SOURCE_DIR}/resources/PS_ENDING_5.IFF" DESTINATION "${ASSETS_DIR}")
 file(COPY "${CMAKE_SOURCE_DIR}/resources/TO1MID1.IFF" DESTINATION "${ASSETS_DIR}")
 file(COPY "${CMAKE_SOURCE_DIR}/resources/TO1MID2.IFF" DESTINATION "${ASSETS_DIR}")
 file(COPY "${CMAKE_SOURCE_DIR}/resources/TO1MID3.IFF" DESTINATION "${ASSETS_DIR}")
@@ -95,6 +154,14 @@ file(COPY "${CMAKE_SOURCE_DIR}/resources/AcPlus_IBM_VGA_9x16.ttf" DESTINATION "$
 file(COPY "${CMAKE_SOURCE_DIR}/resources/config.ini" DESTINATION "${CMAKE_BINARY_DIR}")
 # Installation des exécutables et des DLLs
 install(TARGETS ${SCE_TARGET_NAME} ${SC_TARGET_NAME} ${TO_TARGET_NAME} ${PS_TARGET_NAME} ${DEBUGGER_TARGET_NAME} ${CONFIG_TARGET_NAME} DESTINATION ".")
+set(R4_INSTALL_TARGETS ${PSE_TARGET_NAME} neosc_r4 neops_r4 r4_debugger)
+install(TARGETS ${R4_INSTALL_TARGETS} DESTINATION ".")
+if (WIN32)
+    # OpenAL Soft (r4nkine_audio) et les autres DLL liées aux exécutables R4nkine
+    foreach(target ${R4_INSTALL_TARGETS})
+        install(FILES $<TARGET_RUNTIME_DLLS:${target}> DESTINATION ".")
+    endforeach()
+endif()
 if (NOT APPLE)
     install(TARGETS ${VRSTRIKE_TARGET_NAME} ${VRPACIFIC_TARGET_NAME} DESTINATION ".")
 endif()

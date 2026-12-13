@@ -119,13 +119,14 @@ public:
     }
     static bool hasInstance() { return (bool)s_instance; }
 
-    TreEntry *GetEntryByName(std::string name);
+    // Virtuelles pour qu'un autre jeu monte ses propres archives (WOGAssetManager : archives XTRE de Wings of Glory).
+    virtual TreEntry *GetEntryByName(std::string name);
     AssetManager();
-    ~AssetManager();
+    virtual ~AssetManager();
     bool ReadISOImage(const std::string& isoPath);
     FileData *GetFileData(const std::string fileName);
     void writeFileData(const std::string fileName, FileData *fileData);
     void SetBase(const char* base);
     void init(void);
-    void init(std::vector<std::string> nameIds);
+    virtual void init(std::vector<std::string> nameIds);
 };

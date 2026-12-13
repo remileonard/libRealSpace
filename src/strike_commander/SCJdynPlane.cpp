@@ -104,7 +104,7 @@ void SCJdynPlane::Simulate() {
     
     this->gravity = GRAVITY * dt * dt;
     this->fps_knots = 1.944f / dt;
-    this->groundlevel = this->area->getY(this->x, this->z);
+    this->groundlevel = this->area->getY(this->x, this->z) + this->ground_clearance;
     if (this->kinematic_mode) {
         this->simulateKinematic(dt);
     } else {
@@ -177,6 +177,7 @@ void SCJdynPlane::Simulate() {
     this->object->entity->position.y = this->y;
     this->object->entity->position.z = this->z;
     this->updateSmoke();
+    this->updateEngineSound();
     this->tick_counter++;
     this->azimuthf = this->yaw;
     this->elevationf = this->pitch;
@@ -577,6 +578,7 @@ void SCJdynPlane::checkStatus() {
             this->yaw_speed = 0.0f;
             this->pitch_speed = 0.0f;
             this->roll_speed = 0;
+            this->makeCrashCrater();
             this->crached = true;
         }
         //this->ptw.v[3][1] = this->y = groundlevel;

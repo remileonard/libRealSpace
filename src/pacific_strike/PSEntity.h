@@ -148,9 +148,9 @@ protected:
     void parseREAL_OBJT_KIND(uint8_t *data, size_t size);
     void parseREAL_OBJT_CARR_CARD(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_DYNM(uint8_t *data, size_t size);
-    void parseREAL_OBJT_JETP_DYNM_THRS(uint8_t *data, size_t size);
-    void parseREAL_OBJT_JETP_DYNM_JDYN(uint8_t *data, size_t size);
+    void parseREAL_OBJT_JETP_DYNM_THRS(uint8_t *data, size_t size) override;
+    void parseREAL_OBJT_JETP_DYNM_JDYN(uint8_t *data, size_t size) override;
     void parseREAL_OBJT_MISS_WDAT(uint8_t *data, size_t size);
-    void parseREAL_OBJT_JETP_WEAP(uint8_t *data, size_t size);
+    void parseREAL_OBJT_JETP_WEAP(uint8_t *data, size_t size) override;
     void parseREAL_OBJT_JETP_WEAP_WPNS(uint8_t *data, size_t size);
 };

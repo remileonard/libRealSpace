@@ -87,6 +87,8 @@ private:
 
 public:
     std::string tera;
+    // chunk PALT : nom de la palette du monde, 8 caractères (PALETTE\<nom>.IFF ; Wings of Glory : lu par sub_0D3BC d'EGLORY.EXE)
+    std::string palette;
     std::string cameraSetName;
     bool has_light{false};
     uint16_t light_ambient_weight{0};

@@ -9,7 +9,15 @@ public:
     // Porte-avions de la mission (objets de classe CARR qui ont un chunk CARD), donnés par PSMission.
     std::vector<SCMissionActors *> carriers;
     float getY(float x, float z) override;
+    AreaTileSet tileSet() const override {
+        return AreaTileSet::PACIFIC_STRIKE;
+    }
     bool carrierDeckAt(float x, float z, float &deck);
+    // Render_WaterOrSkyPlane_2CDA0 : water1 revient tous les 2048 m
+    static constexpr float SEA_TILE_METERS = 2048.0f;
+    // l'image des triangles de mer (0xFF sans elle) et water1, son motif, pour un rendu qui répète une texture (R4nkine)
+    uint16_t seaImage();
+    RSImage *seaTile();
 
 protected:
     void ParseTriFile(PakEntry *entry) override;

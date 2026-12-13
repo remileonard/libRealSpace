@@ -280,7 +280,7 @@ void SCProg::opSetMessage(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    this->actor->setMessage(instruction.arg);
+    this->actor->say(instruction.arg, true);
 }
 
 // MissionScript_CallNativeHandler_52513 cas 0xAA : 0xFF = allie par defaut (PART octet 46),

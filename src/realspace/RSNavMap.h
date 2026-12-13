@@ -31,6 +31,8 @@ public:
     int16_t map_width{ 0 };
     int16_t map_height{ 0 };
     float world_half_size{ 0.0f };
+    // Chunk TEXT (Wings of Glory, lecteur de NAVMAP.IFF d'EGLORY.EXE 56404h) : position (x, y) de chaque bloc de textes du panneau
+    std::vector<Point2D> text_positions;
     RSNavMap();
 	~RSNavMap();
 	void InitFromRam(uint8_t* data, size_t size);

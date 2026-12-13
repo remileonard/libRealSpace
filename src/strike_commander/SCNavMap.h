@@ -9,7 +9,7 @@
 #pragma once
 #include "precomp.h"
 
-class SCNavMap : public IActivity {
+class SCNavMap : public IActivity, public Creatable<SCNavMap> {
     
 public:
     SCNavMap();
@@ -23,7 +23,7 @@ public:
     uint8_t *current_nav_point;
     RSNavMap* navMap;
     
-private:
+protected:
     enum NavActionOfst {
         NAV_ESCAPE = 1,
         NAV_NEXT_WP = 2,
@@ -59,6 +59,8 @@ private:
     bool boxIsFree(int left, int top, int width, int height);
     void clampBox(int &left, int &top, int width, int height);
     void drawLabel(int x, int y, std::string text, uint8_t label_color);
+    // écriture de l'étiquette à sa place ; virtuelle : Wings of Glory remplace la couleur de la police au lieu de la décaler
+    virtual void printLabel(int left, int top, std::string text, uint8_t label_color);
     void drawAreaOutlines();
     void drawObjects();
     void drawAreaNames();

@@ -360,6 +360,15 @@ CharFigure *ConvAssetManager::makeFigure(const std::string &name, uint8_t pakID)
     figr->name = name;
     RSImageSet *shape = new RSImageSet();
     PakEntry *entry = this->convShape(pakID);
+    // correction : une figure dont l'entrée n'existe pas (CONVDATA.IFF de Wings of Glory : figures 83 à 86, CONVSHPS.PAK
+    // en a 83) déréférençait une entrée nulle ; elle reçoit une image vide
+    if (entry == nullptr) {
+        printf("ConvAssetManager: figure %s, entree %d absente des images des conversations\n", name.c_str(), pakID);
+        shape->Add(RLEShape::GetEmptyShape());
+        figr->appearances = shape;
+        figr->image_offset = 0;
+        return figr;
+    }
     PakArchive *pak = new PakArchive();
     pak->InitFromRAM("FIGR", entry->data, entry->size);
     if (pak->GetNumEntries()>0) {

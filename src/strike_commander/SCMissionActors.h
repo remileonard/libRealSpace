@@ -56,6 +56,7 @@ public:
     void updateSmoke(float dt);
     virtual bool deactivate(uint8_t arg);
     virtual bool setMessage(uint8_t arg);
+    bool say(uint8_t arg, bool urgent);
     virtual bool ifTargetInSameArea(uint8_t arg);
     virtual bool respondToRadioMessage(int message_id, SCMission *mission, SCMissionActors *sender=nullptr);
     virtual bool activateTarget(uint8_t arg);
@@ -91,7 +92,7 @@ public:
 };
 
 class SCMissionActorsSwpn : public SCMissionActors {
-    int frames{0};
+    float target_search_delay{0.0f};
     float fire_delay{0.0f};
     SCMissionActors *findTarget();
     void fireMissile();

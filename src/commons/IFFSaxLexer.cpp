@@ -102,6 +102,9 @@ void IFFSaxLexer::Parse(std::unordered_map<std::string, std::function<void(uint8
                 } else if (chunk_size % 2 != 0 && this->stream->GetSize() - this->stream->GetCurrentPosition() == 1) {
                     this->stream->MoveForward(1);
                     read++;
+                } else if (chunk_size % 2 != 0 && this->paddingBeforeTag()) {
+                    this->stream->MoveForward(1);
+                    read++;
                 } else if (chunk_size % 2 != 0) {
                     printf("IFF SAX: Expected padding byte not found after chunk %s\n", chunk_stype.c_str());
                 }
@@ -118,6 +121,9 @@ void IFFSaxLexer::Parse(std::unordered_map<std::string, std::function<void(uint8
                     this->stream->MoveForward(1);
                     read++;
                 } else if (chunk_size % 2 != 0 && this->stream->GetSize() - this->stream->GetCurrentPosition() == 1) {
+                    this->stream->MoveForward(1);
+                    read++;
+                } else if (chunk_size % 2 != 0 && this->paddingBeforeTag()) {
                     this->stream->MoveForward(1);
                     read++;
                 } else if (chunk_size % 2 != 0) {
@@ -149,6 +155,9 @@ void IFFSaxLexer::Parse(std::unordered_map<std::string, std::function<void(uint8
                     } else if (chunk_size % 2 != 0 && this->stream->GetSize() - this->stream->GetCurrentPosition() == 1) {
                         this->stream->MoveForward(1);
                         read++;
+                    } else if (chunk_size % 2 != 0 && this->paddingBeforeTag()) {
+                        this->stream->MoveForward(1);
+                        read++;
                     } else if (chunk_size % 2 != 0) {
                         printf("IFF SAX: Expected padding byte not found after chunk %s\n", chunk_stype.c_str());
                     }
@@ -172,6 +181,9 @@ void IFFSaxLexer::Parse(std::unordered_map<std::string, std::function<void(uint8
                     } else if (chunk_size % 2 != 0 && this->stream->GetSize() - this->stream->GetCurrentPosition() == 1) {
                         this->stream->MoveForward(1);
                         read++;
+                    } else if (chunk_size % 2 != 0 && this->paddingBeforeTag()) {
+                        this->stream->MoveForward(1);
+                        read++;
                     } else if (chunk_size % 2 != 0) {
                         printf("IFF SAX: Expected padding byte not found after chunk %s\n", chunk_stype.c_str());
                     }
@@ -180,4 +192,29 @@ void IFFSaxLexer::Parse(std::unordered_map<std::string, std::function<void(uint8
             }
         }
     }
+}
+
+static bool isChunkTagByte(uint8_t c) {
+    return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ';
+}
+
+// un chunk commence en offset : nom de 4 caractères, puis une taille qui tient dans les données
+bool IFFSaxLexer::chunkStartsAt(size_t offset) {
+    if (offset + 8 > this->size) {
+        return false;
+    }
+    for (size_t k = 0; k < 4; k++) {
+        if (!isChunkTagByte(this->data[offset + k])) {
+            return false;
+        }
+    }
+    size_t chunk_size = ((size_t)this->data[offset + 4] << 24) | ((size_t)this->data[offset + 5] << 16) | ((size_t)this->data[offset + 6] << 8) | (size_t)this->data[offset + 7];
+    return offset + 8 + chunk_size <= this->size;
+}
+
+// Wings of Glory : l'octet de bourrage qui suit un chunk de taille impaire n'est pas toujours nul (PUPPIT.IFF, CAMLPITG.IFF) ;
+// il est sauté quand un chunk commence juste après, et pas à la position courante.
+bool IFFSaxLexer::paddingBeforeTag() {
+    size_t position = this->stream->GetCurrentPosition();
+    return this->chunkStartsAt(position + 1) && !this->chunkStartsAt(position);
 }

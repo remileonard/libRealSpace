@@ -17,7 +17,7 @@ bool PSMissionActors::respondToRadioMessage(int message_id, SCMission *mission, 
     }
     char ask = this->profile->radi.opts[message_id - 1];
     PSBrain *brain = dynamic_cast<PSBrain *>(this->brain);
-    printf("PSMissionActors %s#%d ordre radio %d '%c'\n", this->actor_name.c_str(), this->actor_id, message_id, ask);
+    printf("AI %s#%d ordre radio %d '%c'\n", this->actor_name.c_str(), this->actor_id, message_id, ask);
     if (brain == nullptr) {
         return false;
     }
@@ -59,13 +59,13 @@ bool PSMissionActors::respondToRadioMessage(int message_id, SCMission *mission, 
             brain->objective_locked = true;
             brain->in_formation = false;
             this->forcedMessage(18);
-            printf("PSMissionActors %s#%d attaque la cible au sol %s#%d\n", this->actor_name.c_str(), this->actor_id, target->actor_name.c_str(), target->actor_id);
+            printf("AI %s#%d attaque la cible au sol %s#%d\n", this->actor_name.c_str(), this->actor_id, target->actor_name.c_str(), target->actor_id);
         } else if (target != nullptr && target->plane != nullptr && target->team_id != this->team_id) {
             brain->air_target = target;
             brain->objective_locked = true;
             brain->in_formation = false;
             this->forcedMessage(1);
-            printf("PSMissionActors %s#%d attaque l'avion %s#%d\n", this->actor_name.c_str(), this->actor_id, target->actor_name.c_str(), target->actor_id);
+            printf("AI %s#%d attaque l'avion %s#%d\n", this->actor_name.c_str(), this->actor_id, target->actor_name.c_str(), target->actor_id);
         } else {
             this->forcedMessage(0);
         }
@@ -116,7 +116,7 @@ bool PSMissionActors::setObjective(prog_op command, uint8_t arg) {
     }
     bool in_progress = brain->orderInProgress();
     if (in_progress != this->last_in_progress) {
-        printf("PSMissionActors %s#%d ordre %d (%d) : %s\n", this->actor_name.c_str(), this->actor_id, (int)this->current_command, this->current_command_arg, in_progress ? "en cours" : "termine");
+        printf("AI %s#%d ordre %d (%d) : %s\n", this->actor_name.c_str(), this->actor_id, (int)this->current_command, this->current_command_arg, in_progress ? "en cours" : "termine");
         this->last_in_progress = in_progress;
     }
     return in_progress;

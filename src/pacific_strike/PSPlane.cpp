@@ -134,25 +134,8 @@ void PSPlane::ShootDirect(int weapon_hard_point_id, SCMissionActors *target, SCM
 
 
 void PSPlane::launchFromHardpoint(int hardpoint, SCMissionActors *target, SCMission *mission) {
-    size_t before = this->weaps_object.size();
-    Vector3D local(this->weaps_load[hardpoint]->position.z / 256.0f, this->weaps_load[hardpoint]->position.y / 256.0f, this->weaps_load[hardpoint]->position.x / 256.0f);
+    // SCPlane::launchDirect place deja le projectile au point d'emport (SCPlane::hardpointOffset)
     this->launchDirect(hardpoint, target, mission);
-    if (this->weaps_object.size() <= before) {
-        return;
-    }
-    Matrix orientation;
-    orientation.Identity();
-    orientation.rotateM(tenthOfDegreeToRad(this->yaw + 900.0f), 0, 1, 0);
-    orientation.rotateM(tenthOfDegreeToRad(this->pitch), 0, 0, 1);
-    orientation.rotateM(tenthOfDegreeToRad(-this->roll), 1, 0, 0);
-    Vector3D offset;
-    offset.x = local.x * orientation.v[0][0] + local.y * orientation.v[1][0] + local.z * orientation.v[2][0];
-    offset.y = local.x * orientation.v[0][1] + local.y * orientation.v[1][1] + local.z * orientation.v[2][1];
-    offset.z = local.x * orientation.v[0][2] + local.y * orientation.v[1][2] + local.z * orientation.v[2][2];
-    SCSimulatedObject *projectile = this->weaps_object.back();
-    projectile->x += offset.x;
-    projectile->y += offset.y;
-    projectile->z += offset.z;
 }
 
 void PSPlane::firePacific(int weapon_hard_point_id, SCMissionActors *target, SCMission *mission) {
@@ -210,7 +193,7 @@ void PSPlane::firePacific(int weapon_hard_point_id, SCMissionActors *target, SCM
     } else {
         return;
     }
-    this->weapon_timers[slot] = launcher->wdat->fire_interval;
+    this->weapon_timers[slot] += (std::max)(launcher->wdat->fire_interval, ORIGINAL_FRAME_SECONDS);
 }
 
 

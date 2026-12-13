@@ -1,5 +1,6 @@
 #pragma once
 #include "precomp.h"
+#include "SCManeuver.h"
 
 class SCMissionActors;
 class SCSimulatedObject;
@@ -74,25 +75,6 @@ struct RetargetClock {
     }
 };
 
-struct ManeuverState {
-    int id{0};
-    SCMissionActors *target{nullptr};
-    uint8_t level{0};
-    float timer{0.0f};
-    int phase{0};
-    int phase_hint{0};
-    int segments{0};
-    int side{0};
-    uint8_t bits{0};
-    Vector3D point{0.0f, 0.0f, 0.0f};
-    Vector3D segment{0.0f, 0.0f, 0.0f};
-    float segment_timer{0.0f};
-    float start_heading{0.0f};
-    int uses[32]{};
-    bool jink_flip{false};
-    float pursuit_aspect{0.0f};     // word_72097, angle (D, vitesse de la cible) memorise par ID7
-    const char *end_reason{""};     // raison de la derniere fin de manoeuvre (banc de DebugStrike)
-};
 
 // entite+0x10F/+0x111/+0x139/+0x13D/+0x141 et bloc de commandes du noeud ID21
 struct NavigationState {
@@ -169,10 +151,25 @@ struct MoodState {
 
 class SCAIBrain {
     friend class DebugStrike;
+    friend class R4DebugFlight;
+    friend class SCManeuver;
+    friend class SCManeuverReacquire;
+    friend class SCManeuverBreak;
+    friend class SCManeuverJink;
+    friend class SCManeuverDefensiveTurn;
+    friend class SCManeuverVerticalReversal;
+    friend class SCManeuverSplitS;
+    friend class SCManeuverPursuit;
+    friend class SCManeuverZoomClimb;
+    friend class SCManeuverGroundAvoid;
+    friend class SCManeuverStallRecovery;
+    friend class SCManeuverRegainSpeed;
+    friend class SCManeuverGroundAttack;
+    friend class SCManeuverSteer;
 public:
     static constexpr float TICK_DURATION = 1.0f / 25.0f;
     SCAIBrain(SCMissionActors *owner);
-    virtual ~SCAIBrain() = default;
+    virtual ~SCAIBrain();
     void tick();
     void updateTimers();
     virtual void topLevelThink();
@@ -196,11 +193,22 @@ public:
     char tournament_scores[160]{};  // dernier tournoi : identifiant:note des candidats retenus
     void decide(const char *format, ...);
     std::string behaviorLabel();
+    virtual bool say(uint8_t message, bool urgent);
+    virtual void noteHit(SCSimulatedObject *weapon, SCMissionActors *shooter);
 
 protected:
     SCMissionActors *owner{nullptr};
+    int radio_time{0};      // entite+0x156 : heure du dernier message (horloge +0x175, en secondes entieres)
+    int radio_message{-1};  // entite+0x15A : dernier message envoye
+    int radio_refused{-1};  // trace : dernier message refuse
+    int radio_pending{-1};  // entite+0x15B : message dit plus tard, quand la radio est libre
+    int confidence_drop{0}; // baisses du trait CN en memoire (entite+0xB3) : 3, 8 ou 2
+    bool mayTalk(uint8_t message);
+    void limitRadioQueue();
+    virtual void radioEvents();
+    void radioCheck(SCMissionActors *player);
+    bool planeDamaged();
     RetargetClock retarget;
-    ManeuverState maneuver;
     NavigationState nav;
     GroundAttackState ground;
     GroundOpsState ground_ops;
@@ -238,18 +246,36 @@ protected:
     CombatContext ctx;
     bool threat_alerted{false};
     SCSimulatedObject *complained_missile{nullptr};
-    float floorAltitude();
+    virtual float floorAltitude();
     bool tooSlow();
-    bool tooLow();
+    virtual bool tooLow();
     int decisionWeight();
     void buildCombatContext(SCMissionActors *target);
-    int scoreManeuver(int id, SCMissionActors *target);
     virtual bool runTournament();
     void applyManeuver(int id, SCMissionActors *target, uint8_t level);
     void endManeuver(bool finished);
     void onBehaviorEnded(bool finished);
     virtual bool tickManeuver();
-    bool tickSegment();
+    // la table des places du tirage, comme Pilot::loadProfile : les 8 manœuvres fixes, puis celles du chunk MVRS
+    std::vector<SCManeuverSlot> slots;
+    // manœuvres lancées par leur numéro (réflexes, ordres, débogueur) sans place dans la table
+    std::vector<SCManeuver *> extra_maneuvers;
+    // la manœuvre en cours (pilot->ctrl du jeu)
+    SCManeuver *current{nullptr};
+    // numéro de la manœuvre en cours, 0 sans manœuvre
+    int maneuverId();
+    // le tirage fait un premier tick de la manœuvre gagnante dans l'image où elle démarre (Strike Commander) ou non
+    virtual bool tickOnTournamentStart();
+    bool maneuvers_loaded{false};
+    virtual SCManeuver *makeManeuver(int id);
+    virtual void loadManeuvers();
+    SCManeuver *maneuverFor(int id);
+    void startManeuver(SCManeuver *chosen, SCMissionActors *target, uint8_t level);
+    int checkManeuver(int id, SCMissionActors *target);
+    void beginManeuver(SCManeuver *chosen, SCMissionActors *target, uint8_t level);
+    bool beginManeuverTick();
+    bool finishManeuverTick(bool running);
+    bool tickSegment(Vector3D direction, float &segment_timer);
     void maneuverSpeed(float wanted);
     virtual void speedThrottle(float wanted);
     bool ejectDecision(int mode);
@@ -261,6 +287,8 @@ protected:
     bool gunSnap(SCMissionActors *target);
     bool interceptDispatcher(SCMissionActors *target);
     void incomingThreatWarning();
+    SCMissionActors *gunThreat();
+    bool gunSelected(SCMissionActors *foe);
     int computeMorale();
     bool canHoldOrder();
     virtual bool moraleReaction();

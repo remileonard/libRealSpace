@@ -484,12 +484,15 @@ void SCNavMap::drawLabel(int x, int y, std::string text, uint8_t label_color) {
             return;
         }
     }
+    this->printLabel(left, top, text, label_color);
+    this->label_first_try_only = false;
+}
+
+void SCNavMap::printLabel(int left, int top, std::string text, uint8_t label_color) {
     Point2D origin;
     origin.x = left;
     origin.y = top;
-    fb->printText(font, &origin, (char *)text.c_str(), label_color, 0, (uint32_t)text.size(), 0, 0,
-                  TEXT_JUSTIFY_LEFT, 320);
-    this->label_first_try_only = false;
+    VGA.getFrameBuffer()->printText(this->navMap->font, &origin, (char *)text.c_str(), label_color, 0, (uint32_t)text.size(), 0, 0, TEXT_JUSTIFY_LEFT, 320);
 }
 
 // NavMap_DrawMissionObjects_7EDCA, 1re boucle : pour chaque scène tracée, point de référence et contour, couleur 215,

@@ -39,7 +39,9 @@ void RSWorld::parseWRLD_HORZ(uint8_t *data, size_t size) {}
 
 void RSWorld::parseWRLD_WTCH(uint8_t *data, size_t size) {}
 
-void RSWorld::parseWRLD_PALT(uint8_t *data, size_t size) {}
+void RSWorld::parseWRLD_PALT(uint8_t *data, size_t size) {
+    this->palette.assign((const char *)data, strnlen((const char *)data, (std::min)(size, (size_t)8)));
+}
 
 void RSWorld::parseWRLD_TERA(uint8_t *data, size_t size) {IFFSaxLexer lexer;
 

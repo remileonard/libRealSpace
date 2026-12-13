@@ -16,6 +16,9 @@ void PSCockpitDef::parseCKPT(uint8_t *data, size_t size) {
 }
 
 void PSCockpitDef::parsePSINFO(uint8_t *data, size_t size) {
+    // fiches de vue au format de Strike Commander (ovr251 : oeil aux octets 17 a 28, copie en +128h du cockpit) : vues et oeil
+    // de RSCockpit, pour la camera du cockpit (SCCockpit::eyePosition)
+    RSCockpit::parseINFO(data, size);
     if (size < 2) {
         return;
     }

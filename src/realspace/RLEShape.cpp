@@ -216,9 +216,9 @@ void RLEShape::init(uint8_t *idata, size_t isize) {
     uint8_t *tmpdata = idata;
     if (idata[0] == 'L' && idata[1] == 'Z') {
         LZBuffer lzbuffer;
-        lzbuffer.init(idata+2, isize-2);
+        lzbuffer.init(idata+6, isize-6);
         size_t csize = 0;
-        tmpdata = lzbuffer.DecodeLZW(idata+2, isize-2, csize);
+        tmpdata = lzbuffer.DecodeLZW(idata+6, isize-6, csize);
         this->size = csize;
     }
     stream.Set(tmpdata, this->size);
@@ -422,11 +422,11 @@ bool RLEShape::WriteColorWithBox(uint8_t *dst, int16_t dx, int16_t dy, uint8_t c
 }
 RLEShape *RLEShape::GetEmptyShape(void) {
 
-    static uint8_t data[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+    static uint8_t data[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
     RLEShape * shape;
     shape = new RLEShape();
-    shape->init(data, 9);
+    shape->init(data, 10);
 
     return shape;
 }

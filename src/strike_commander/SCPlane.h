@@ -57,6 +57,7 @@ class PlaneWreckEvent;
 struct SCWeaponLoadoutHardPoint {
     RSEntity *objct;
     int nb_weap;
+    int rounds{-1};   // munitions encore tirables depuis les objets portes, -1 = pas encore compte (SCPlane::loadoutRounds)
     int hpts_type;
     Point2D hud_pos;
     Vector3D position;
@@ -65,6 +66,7 @@ struct SCWeaponLoadoutHardPoint {
 
 class SCPlane {
     friend class DebugStrike;
+    friend class R4DebugFlight;
 
 protected:
     int thrust{0};
@@ -129,7 +131,19 @@ protected:
     
     SCSmokeSet *smoke_set{nullptr};
     bool smoke_falling{ false };
+    // traînée de l'avion endommagé (80 % du seuil de perte du JINF), temps cumulé de la fumée de l'épave au sol
+    bool smoke_damaged{ false };
+    float crash_smoke_time{ 0.0f };
     void updateSmoke();
+    void emitSmokeTrail(float dt);
+    // son du moteur en cours (rang de DSOUNDFX.PAK, -1 = aucun), cran de l'image précédente, temps écoulé depuis le début du son
+    int engine_sound{ -1 };
+    int engine_previous_notch{ 0 };
+    float engine_sound_time{ 0.0f };
+    void updateEngineSound();
+    void playTouchDown();
+    // au sol en mode cinématique à l'image précédente : -1 inconnu, 0 en l'air, 1 au sol
+    int kinematic_ground{ -1 };
 
     Vector3D thrust_vector {0.0f, 0.0f, 0.0f};
     Vector3D lift_vector {0.0f, 0.0f, 0.0f};
@@ -193,6 +207,8 @@ public:
     void DeployCountermeasure(bool chaff);
     // WeaponSystem_FrameUpdate_3F8C0 : minuteurs +0x24 missiles, +0x28 bombes, +0x30 paniers, +0x2C canons
     float weapon_timers[4]{0.0f, 0.0f, 0.0f, 0.0f};
+    int loadoutRounds(SCWeaponLoadoutHardPoint *hardpoint);
+    Vector3D hardpointOffset(int weapon_hard_point_id);
     int weaponTimerSlot(RSEntity *weapon);
     void alignVelocityToNose();
     static int SeekerSignature(RSEntity *weapon, SCMissionActors *candidate, Vector3D reference_velocity);
@@ -213,6 +229,8 @@ public:
     float Lmax{0.0f};
     float Lmin{0.0f};
     float groundlevel{0.0f};
+    // Hauteur de l'origine de l'avion au-dessus du bas de ses roues sorties : groundlevel = sol + ground_clearance (0 : l'origine au sol).
+    float ground_clearance{0.0f};
     float s{0.0f};
     float b{0.0f};
     float W{0.0f};
@@ -324,6 +342,7 @@ public:
     Matrix incremental;
     bool disable_azimuth{false};
     int getThrust() const { return thrust; }
+    int getWheelIndex() const { return wheel_index; }
     SCPlane();
     SCPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, float ELEVF_CSTE, float ROLLFF_CSTE, float s, float W,
             float fuel_weight, float Mthrust, float b, float ie_pi_AR, int MIN_LIFT_SPEED,
@@ -335,6 +354,10 @@ public:
     virtual int isOnRunWay();
     void SetThrottle(int throttle);
     int GetThrottle();
+    int damagePercent();
+    void makeCrashCrater();
+    void spawnDebris();
+    void playMissileLaunch(int weapon_id);
     void SetFlaps();
     void SetSpoilers();
     void SetWheel();
@@ -343,6 +366,12 @@ public:
     int GetSpoilers();
 
     void SetControlStick(int x, int y);
+    // Le manche en -1..1 (axes de vol), sans dependre de la taille de l'ecran ; on = false rend la main au manche en pixels.
+    void SetNormalizedStick(bool on, float x, float y) {
+        this->stick_normalized = on;
+        this->stick_norm_x = x;
+        this->stick_norm_y = y;
+    }
     virtual void Simulate();
     virtual void getPosition(Point3D *position);
     virtual void Render();

@@ -12,6 +12,8 @@ SCVirtualCockpit::~SCVirtualCockpit() {
     this->releaseTextures();
     delete this->mouse_framebuffer;
     this->mouse_framebuffer = nullptr;
+    delete this->mwrn_framebuffer;
+    this->mwrn_framebuffer = nullptr;
 }
 
 void SCVirtualCockpit::beginFrame() {
@@ -36,9 +38,8 @@ void SCVirtualCockpit::render(const VirtualCockpitContext &ctx) {
         ctx.camera->getPosition().y,
         ctx.camera->getPosition().z
     };
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glTranslatef(camPos.x, camPos.y, camPos.z);
+    Renderer.pushMatrix();
+    Renderer.translateMatrix(camPos.x, camPos.y, camPos.z);
 
     this->cockpit_pos = {0.0f, 0.0f, 0.0f};
     this->cockpit_rot = {(ctx.plane->azimuthf + 900) / 10.0f,
@@ -55,14 +56,16 @@ void SCVirtualCockpit::render(const VirtualCockpitContext &ctx) {
         this->drawPanel(panel, ctx);
     }
 
-    glPopMatrix();
+    Renderer.popMatrix();
 }
 
 void SCVirtualCockpit::drawModel(const VirtualCockpitContext &ctx) {
     Vector3D ajustement = {0.0f, -(float)ctx.eye_y, 0.0f};
+    this->panel_shift = {0.0f, 0.0f, 0.0f};
     if (ctx.camera->isUsingCustomMatrices()) {
         const float cockpitScale = 1.0f; // ajuste: 0.7 .. 0.95
         ajustement = {-0.55f, -(float)ctx.eye_y, 0.0f};
+        this->panel_shift = {-0.55f, 0.0f, 0.0f};
         Renderer.drawModel(this->cockpit->cockpit->REAL.OBJS, Renderer.lodLevel, this->cockpit_pos, this->cockpit_rot, ajustement, cockpitScale);
     } else {
         Renderer.drawModel(this->cockpit->cockpit->REAL.OBJS, Renderer.lodLevel, this->cockpit_pos, this->cockpit_rot, ajustement);
@@ -176,7 +179,12 @@ void SCVirtualCockpit::addTargetCamera(const VirtualCockpitContext &ctx) {
 
 void SCVirtualCockpit::drawPanel(const Panel &panel, const VirtualCockpitContext &ctx) {
     if (panel.space == PanelSpace::COCKPIT) {
-        Renderer.drawTexturedQuad(this->cockpit_pos, this->cockpit_rot, panel.quad, panel.texture);
+        // The panels stay on the instrument panel of the model when the model is shifted.
+        std::vector<Vector3D> quad = panel.quad;
+        for (Vector3D &corner : quad) {
+            corner = corner + this->panel_shift;
+        }
+        Renderer.drawTexturedQuad(this->cockpit_pos, this->cockpit_rot, quad, panel.texture);
         return;
     }
     // Billboard in front of the camera of the current view.

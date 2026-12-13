@@ -85,10 +85,7 @@ enum SimActionOfst {
     COMM_RADIO_M6 = 52,
     COMM_RADIO_M7 = 53,
     COMM_RADIO_M8 = 54,
-    CONTROLLER_STICK_LEFT_X = 55,
-    CONTROLLER_STICK_LEFT_Y = 56,
-    CONTROLLER_STICK_RIGHT_X = 57,
-    CONTROLLER_STICK_RIGHT_Y = 58,
+    // 55 a 58 : les anciens sticks de la manette, remplaces par les AXIS_*
     RADAR_MODE_TOGGLE = 59,
     SPEC_KEY_1 = 60,
     SPEC_KEY_2 = 61,
@@ -99,6 +96,14 @@ enum SimActionOfst {
     RUDDER_RIGHT = 66,
     EJECT = 67,
     FLIGHT_OPTIONS = 68,
+    // Axes de vol, de -1 a 1 : tangage (manche tire > 0), roulis (a droite > 0), palonnier (a droite > 0),
+    // gaz en absolu (-1 : 100 %, 1 : 0 %, comme une manette des gaz poussee vers l'avant), regard.
+    AXIS_PITCH = 69,
+    AXIS_ROLL = 70,
+    AXIS_RUDDER = 71,
+    AXIS_THROTTLE = 72,
+    AXIS_LOOK_X = 73,
+    AXIS_LOOK_Y = 74,
 };
 
 class GameEngine{
@@ -152,6 +157,8 @@ public:
     virtual IActivity* getCurrentActivity(void);
     Keyboard* getKeyboard() const { return m_keyboard; }
     void initKeyboard();
+    // Les axes de vol sans liaison prennent ceux de la manette ; les liaisons des anciens sticks (55 a 58) sont effacees.
+    void bindFlightAxes();
     virtual void pumpEvents(void);
 
 };
