@@ -468,9 +468,10 @@ void SCPlane::ShootWithPrediction(int weapon_hard_point_id, SCMissionActors *tar
     weap->mission = mission;
     weap->shooter = this->pilot;
     weap->obj = this->weaps_load[weapon_hard_point_id]->objct;
-    weap->x = this->x;
-    weap->y = this->y;
-    weap->z = this->z;
+    Vector3D offset = this->hardpointOffset(weapon_hard_point_id);
+    weap->x = this->x + offset.x;
+    weap->y = this->y + offset.y;
+    weap->z = this->z + offset.z;
     
     // Calculer l'orientation à partir de la direction
     float azimut = 0.0f;
@@ -1828,10 +1829,18 @@ void SCPlane::fireStation(int weapon_hard_point_id, SCMissionActors *target, SCM
         return;
     }
     if (launcher->wdat->launch_class == 10) {
-        // compteur de roquettes du systeme (+0x1E)
-        if (launcher->weaps.empty() || launcher->weaps[0]->nb_weap <= 0) {
+        // Slot::launch (STR3E74) classe 10 : une roquette par panier de chaque pylone de paniers ; chaque pylone decompte ses
+        // munitions (SCPlane::loadoutRounds), leur somme est le compteur du jeu (Weapon::pods) et ils se vident a la meme salve
+        int rounds = 0;
+        for (SCWeaponLoadoutHardPoint *hardpoint : this->weaps_load) {
+            if (hardpoint != nullptr && hardpoint->objct->wdat->weapon_id == launcher->wdat->weapon_id) {
+                rounds += this->loadoutRounds(hardpoint);
+            }
+        }
+        if (rounds <= 0) {
             return;
         }
+        int fired = 0;
         for (int i = 0; i < (int) this->weaps_load.size(); i++) {
             SCWeaponLoadoutHardPoint *hardpoint = this->weaps_load[i];
             if (hardpoint == nullptr || hardpoint->objct->wdat->weapon_id != launcher->wdat->weapon_id) {
@@ -1840,8 +1849,10 @@ void SCPlane::fireStation(int weapon_hard_point_id, SCMissionActors *target, SCM
             int pods = hardpoint->nb_weap;
             for (int pod = 0; pod < pods; pod++) {
                 this->launchDirect(i, target, mission);
+                fired++;
             }
         }
+        printf("%s salve : %d munitions tirees, %d restantes, prochaine salve dans %.2f s\n", this->pilot != nullptr ? this->pilot->actor_name.c_str() : "?", fired, rounds - fired, (std::max)(launcher->wdat->fire_interval, ORIGINAL_FRAME_SECONDS));
     } else {
         this->launchOne(weapon_hard_point_id, target, mission, allow_prediction);
         if (launcher->wdat->launch_class == 9 && launcher->wdat->weapon_id != ID_GBU15) {
@@ -1936,7 +1947,18 @@ void SCPlane::launchDirect(int weapon_hard_point_id, SCMissionActors *target, SC
             return;
         }
     }
-    if (!this->infinite_ammo) {
+    // objet porte qui contient ses munitions (panier) : le point d'emport decompte ses munitions, les objets portes restent
+    // accroches jusqu'a la derniere (Slot::launch)
+    SCWeaponLoadoutHardPoint *loadout = this->weaps_load[weapon_hard_point_id];
+    bool contained = wobj != loadout->objct;
+    if (!this->infinite_ammo && contained) {
+        this->loadoutRounds(loadout);
+        loadout->rounds--;
+        if (loadout->rounds <= 0) {
+            loadout->nb_weap = 0;
+        }
+    }
+    if (!this->infinite_ammo && !contained) {
         if (this->weaps_load[weapon_hard_point_id]->objct->weaps.size() > 0) {
             this->weaps_load[weapon_hard_point_id]->objct->weaps[0]->nb_weap--;
             if (this->weaps_load[weapon_hard_point_id]->objct->weaps[0]->nb_weap <= 0) {
@@ -1948,9 +1970,10 @@ void SCPlane::launchDirect(int weapon_hard_point_id, SCMissionActors *target, SC
     }
     weap->obj = wobj;
 
-    weap->x = this->x;
-    weap->y = this->y;
-    weap->z = this->z;
+    Vector3D offset = this->hardpointOffset(weapon_hard_point_id);
+    weap->x = this->x + offset.x;
+    weap->y = this->y + offset.y;
+    weap->z = this->z + offset.z;
     weap->azimuthf = this->yaw;
     weap->elevationf = this->pitch;
     weap->vx = initial_trust.x;
@@ -2381,4 +2404,33 @@ void SCPlane::DeployCountermeasure(bool chaff) {
     decoy_obj->vz = velocity.z;
     decoy_obj->lifetime_left = decoy->decoy_lifetime;
     this->weaps_object.push_back(decoy_obj);
+}
+
+// munitions tirables depuis un point d'emport ; un objet porte qui n'est pas un panier est lui-meme sa munition (nb_weap) ;
+// Weapon::readSlots (OV6C36) : un panier (classe 10) contient 19 roquettes, decomptees dans rounds
+int SCPlane::loadoutRounds(SCWeaponLoadoutHardPoint *hardpoint) {
+    if (hardpoint->objct->wdat->launch_class != 10) {
+        return hardpoint->nb_weap;
+    }
+    if (hardpoint->rounds < 0) {
+        hardpoint->rounds = hardpoint->nb_weap * 19;
+    }
+    return hardpoint->rounds;
+}
+
+// position du point d'emport (chunk HPTS, 24.8) tournee comme l'avion : l'arme part du pylone, pas du centre de l'avion
+// (meme repere que PSPlane::launchFromHardpoint et WOGPlane)
+Vector3D SCPlane::hardpointOffset(int weapon_hard_point_id) {
+    SCWeaponLoadoutHardPoint *loadout = this->weaps_load[weapon_hard_point_id];
+    Vector3D local(loadout->position.z / 256.0f, loadout->position.y / 256.0f, loadout->position.x / 256.0f);
+    Matrix orientation;
+    orientation.Identity();
+    orientation.rotateM(tenthOfDegreeToRad(this->yaw + 900.0f), 0, 1, 0);
+    orientation.rotateM(tenthOfDegreeToRad(this->pitch), 0, 0, 1);
+    orientation.rotateM(tenthOfDegreeToRad(-this->roll), 1, 0, 0);
+    Vector3D offset;
+    offset.x = local.x * orientation.v[0][0] + local.y * orientation.v[1][0] + local.z * orientation.v[2][0];
+    offset.y = local.x * orientation.v[0][1] + local.y * orientation.v[1][1] + local.z * orientation.v[2][1];
+    offset.z = local.x * orientation.v[0][2] + local.y * orientation.v[1][2] + local.z * orientation.v[2][2];
+    return offset;
 }

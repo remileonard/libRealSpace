@@ -1176,7 +1176,7 @@ void SCStrike::setMission(char const *missionName) {
     MessageBus::getInstance().publish(std::make_unique<CameraViewRequest>(startcam));
 }
 void SCStrike::setCameraFront() {
-    Vector3D pos = {this->new_position.x, this->new_position.y, this->new_position.z};
+    Vector3D pos = this->cockpit->eyePosition();
     camera->SetPosition(&pos);
     camera->resetRotate();
     camera->rotate(
@@ -1212,7 +1212,8 @@ void SCStrike::setCameraFollow(SCPlane *plane) {
     }
 }
 void SCStrike::setCameraRLR() {
-    camera->SetPosition(&this->new_position);
+    Vector3D pos = this->cockpit->eyePosition();
+    camera->SetPosition(&pos);
     camera->resetRotate();
     camera->rotate(0.0f, this->pilote_lookat.x * ((float)M_PI / 180.0f), 0.0f);
     camera->rotate(
@@ -1222,7 +1223,8 @@ void SCStrike::setCameraRLR() {
     );
 }
 void SCStrike::setCameraRLRUpDown() {
-    camera->SetPosition(&this->new_position);
+    Vector3D pos = this->cockpit->eyePosition();
+    camera->SetPosition(&pos);
     camera->resetRotate();
     camera->rotate(-this->pilote_lookat.y * ((float)M_PI / 180.0f), this->pilote_lookat.x * ((float)M_PI / 180.0f), 0.0f);
     camera->rotate(
@@ -1580,10 +1582,7 @@ void SCStrike::runFrame(void) {
         Vector3D pos = {this->new_position.x, this->new_position.y + this->eye_y, this->new_position.z};
         
 
-        Vector3D camPos;
-        camPos.x = this->new_position.x;
-        camPos.y = this->new_position.y;
-        camPos.z = this->new_position.z;
+        Vector3D camPos = this->cockpit->eyePosition();
 
         Vector3D up;
 

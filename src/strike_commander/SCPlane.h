@@ -57,6 +57,7 @@ class PlaneWreckEvent;
 struct SCWeaponLoadoutHardPoint {
     RSEntity *objct;
     int nb_weap;
+    int rounds{-1};   // munitions encore tirables depuis les objets portes, -1 = pas encore compte (SCPlane::loadoutRounds)
     int hpts_type;
     Point2D hud_pos;
     Vector3D position;
@@ -206,6 +207,8 @@ public:
     void DeployCountermeasure(bool chaff);
     // WeaponSystem_FrameUpdate_3F8C0 : minuteurs +0x24 missiles, +0x28 bombes, +0x30 paniers, +0x2C canons
     float weapon_timers[4]{0.0f, 0.0f, 0.0f, 0.0f};
+    int loadoutRounds(SCWeaponLoadoutHardPoint *hardpoint);
+    Vector3D hardpointOffset(int weapon_hard_point_id);
     int weaponTimerSlot(RSEntity *weapon);
     void alignVelocityToNose();
     static int SeekerSignature(RSEntity *weapon, SCMissionActors *candidate, Vector3D reference_velocity);

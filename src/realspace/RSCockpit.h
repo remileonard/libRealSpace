@@ -135,6 +135,17 @@ struct Moni {
  *
  * @see RSCockpit.cpp
  */
+// fiche de vue du chunk CKPT/INFO (29 octets, Cockpit_ApplyViewRecord_84EC0) : touche, champ de vision, angles de regard,
+// position de l'oeil du pilote par rapport a l'avion (convertie en Y en haut, nez vers -Z)
+struct CockpitView {
+    uint8_t key{0xFF};
+    int16_t fov{0};
+    int16_t angle_x{0};
+    int16_t angle_y{0};
+    int16_t angle_z{0};
+    Vector3D eye{0.0f, 0.0f, 0.0f};
+};
+
 class RSCockpit {
 
 protected:
@@ -204,6 +215,7 @@ protected:
 
 
 public:
+    std::vector<CockpitView> views;
 
     RLEShape VTMP;
     RSImageSet EJEC;

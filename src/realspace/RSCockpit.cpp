@@ -59,6 +59,32 @@ void RSCockpit::parseCKPT(uint8_t* data, size_t size) {
 
 void RSCockpit::parseINFO(uint8_t* data, size_t size) {
     this->INFO = std::vector<uint8_t>(data, data + size);
+    // en-tete : nombre de fiches, un octet ; puis les fiches de 29 octets
+    if (size < 2) {
+        return;
+    }
+    ByteStream bs(data, size);
+    int count = bs.ReadByte();
+    bs.ReadByte();
+    this->views.clear();
+    for (int i = 0; i < count && 2 + (i + 1) * 29 <= (int) size; i++) {
+        CockpitView view;
+        view.key = bs.ReadByte();
+        view.fov = bs.ReadShort();
+        bs.ReadInt32LE();
+        bs.ReadUShort();
+        bs.ReadUShort();
+        view.angle_x = bs.ReadShort();
+        view.angle_y = bs.ReadShort();
+        view.angle_z = bs.ReadShort();
+        // oeil en 24.8, Z en haut dans le fichier : libRS x = c0, y = c2, z = -c1
+        float c0 = bs.ReadInt32LE() / 256.0f;
+        float c1 = bs.ReadInt32LE() / 256.0f;
+        float c2 = bs.ReadInt32LE() / 256.0f;
+        view.eye = Vector3D(c0, c2, -c1);
+        this->views.push_back(view);
+        printf("CKPT/INFO vue %d : touche %d, champ %d, angles (%d, %d, %d), oeil (%.3f, %.3f, %.3f)\n", i, view.key, view.fov, view.angle_x, view.angle_y, view.angle_z, view.eye.x, view.eye.y, view.eye.z);
+    }
 }
 void RSCockpit::parseARTP(uint8_t* data, size_t size) {
     uint8_t* data2 = (uint8_t*) malloc(size);

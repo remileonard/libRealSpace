@@ -416,9 +416,11 @@ void SCCockpit::RenderTargetingReticle(FrameBuffer *fb, CHUD_SHAPE *reticleShape
     Vector3D planeDispAccum{0, 0, 0};
     
     weap->obj = this->player_plane->weaps_load[0]->objct;
-    weap->x = this->player_plane->x + planeDispAccum.x;
-    weap->y = this->player_plane->y + planeDispAccum.y;
-    weap->z = this->player_plane->z + planeDispAccum.z;
+    // l'obus part du point d'emport du canon (SCPlane::launchDirect)
+    Vector3D muzzle = this->player_plane->hardpointOffset(0);
+    weap->x = this->player_plane->x + muzzle.x + planeDispAccum.x;
+    weap->y = this->player_plane->y + muzzle.y + planeDispAccum.y;
+    weap->z = this->player_plane->z + muzzle.z + planeDispAccum.z;
     weap->vx = initial_trust.x;
     weap->vy = initial_trust.y;
     weap->vz = initial_trust.z;
@@ -654,9 +656,11 @@ void SCCockpit::RenderStraffingReticle(FrameBuffer *fb, CHUD_SHAPE *reticleShape
     Vector3D planeDispAccum{0, 0, 0};
     
     weap->obj = this->player_plane->weaps_load[0]->objct;
-    weap->x = this->player_plane->x + planeDispAccum.x;
-    weap->y = this->player_plane->y + planeDispAccum.y;
-    weap->z = this->player_plane->z + planeDispAccum.z;
+    // l'obus part du point d'emport du canon (SCPlane::launchDirect)
+    Vector3D muzzle = this->player_plane->hardpointOffset(0);
+    weap->x = this->player_plane->x + muzzle.x + planeDispAccum.x;
+    weap->y = this->player_plane->y + muzzle.y + planeDispAccum.y;
+    weap->z = this->player_plane->z + muzzle.z + planeDispAccum.z;
     weap->vx = initial_trust.x;
     weap->vy = initial_trust.y;
     weap->vz = initial_trust.z;
@@ -736,15 +740,18 @@ void SCCockpit::RenderBombSight(FrameBuffer *fb, Point2D hudTopLeft, Point2D hud
         return;
     }
 
-    // Zone de visée dans le HUD
+    // Zone de visée : le cadre du HUD (la ligne de chute est coupée à son bord)
     const Point2D center{fb->width / 2, fb->height / 2};
-    const int width = 50;
-    const int height = 60;
-
-    const int bx1 = center.x - width / 2;
-    const int bx2 = center.x + width / 2;
-    const int by1 = center.y - height / 2;
-    const int by2 = center.y + height / 2;
+    int bx1 = hudTopLeft.x;
+    int bx2 = hudBottomRight.x;
+    int by1 = hudTopLeft.y;
+    int by2 = hudBottomRight.y;
+    if (this->is_3d_cockpit) {
+        bx1 = 0;
+        bx2 = fb->width - 1;
+        by1 = 0;
+        by2 = fb->height - 1;
+    }
 
     GunSimulatedObject *weap = new GunSimulatedObject();
 
@@ -755,9 +762,11 @@ void SCCockpit::RenderBombSight(FrameBuffer *fb, Point2D hudTopLeft, Point2D hud
     initial_trust = this->player_plane->getWeaponIntialVector(thrustMagnitude);
     weap->obj = this->player_plane->weaps_load[this->player_plane->selected_weapon]->objct;
 
-    weap->x = this->player_plane->x;
-    weap->y = this->player_plane->y;
-    weap->z = this->player_plane->z;
+    // la bombe part du pylone choisi (SCPlane::launchDirect)
+    Vector3D pylon = this->player_plane->hardpointOffset(this->player_plane->selected_weapon);
+    weap->x = this->player_plane->x + pylon.x;
+    weap->y = this->player_plane->y + pylon.y;
+    weap->z = this->player_plane->z + pylon.z;
     weap->vx = initial_trust.x;
     weap->vy = initial_trust.y;
     weap->vz = initial_trust.z;
@@ -779,15 +788,38 @@ void SCCockpit::RenderBombSight(FrameBuffer *fb, Point2D hudTopLeft, Point2D hud
     const Vector2D bombAngularOffset = {0.0f, 0.0f};
 
     int Xhud = 0, Yhud = 0;
-    if (project_to_screen(impactWorld, Xhud, Yhud)) {
+    if (this->projectToScreenUnclamped(impactWorld, Xhud, Yhud)) {
         if (this->is_3d_cockpit == false) {
             Xhud = Xhud - hudCenter.x + hud_center_x + hudTopLeft.x;
             Yhud = Yhud - hudCenter.y + hud_center_y + hudTopLeft.y;
         }
+        // ligne de chute toujours tracee : point d'impact hors du cadre de visee -> ligne coupee au bord du cadre
+        bool inside = Xhud >= bx1 && Xhud <= bx2 && Yhud >= by1 && Yhud <= by2;
+        int endX = Xhud;
+        int endY = Yhud;
+        if (!inside) {
+            float dx = (float) (Xhud - center.x);
+            float dy = (float) (Yhud - center.y);
+            float t = 1.0f;
+            if (dx > 0.0f) {
+                t = (std::min)(t, (float) (bx2 - center.x) / dx);
+            } else if (dx < 0.0f) {
+                t = (std::min)(t, (float) (bx1 - center.x) / dx);
+            }
+            if (dy > 0.0f) {
+                t = (std::min)(t, (float) (by2 - center.y) / dy);
+            } else if (dy < 0.0f) {
+                t = (std::min)(t, (float) (by1 - center.y) / dy);
+            }
+            endX = center.x + (int) (dx * t);
+            endY = center.y + (int) (dy * t);
+        }
         fb->plot_pixel(center.x, center.y, 223);
-        fb->lineWithBox(center.x, center.y, Xhud, Yhud, 223, bx1, bx2, by1, by2);
-        fb->plot_pixel(Xhud, Yhud, 223);
-        fb->circle_slow(Xhud, Yhud, 6, 90);
+        fb->lineWithBox(center.x, center.y, endX, endY, 223, bx1, bx2, by1, by2);
+        if (inside) {
+            fb->plot_pixel(Xhud, Yhud, 223);
+            fb->circle_slow(Xhud, Yhud, 6, 90);
+        }
     }
 
     delete weap;
@@ -1768,17 +1800,9 @@ void SCCockpit::Update() {
             int weapon_id = this->player_plane->weaps_load[this->player_plane->selected_weapon]->objct->wdat->weapon_id;
             for (auto weap : this->player_plane->weaps_load) {
                 if (weap != nullptr && weap->objct->wdat->weapon_id == weapon_id) {
-                    if (weap->objct->weaps.size() == 0) {
-                        weapons_count += weap->nb_weap;
-                    } else {
-                        for (auto w : weap->objct->weaps) {
-                            if (w != nullptr) {
-                                weapons_count += w->nb_weap;
-                            }
-                        }
-                    }
-                    
-                } 
+                    // munitions tirables du point d'emport (un panier en contient 19)
+                    weapons_count += this->player_plane->loadoutRounds(weap);
+                }
             }
             if (this->current_target != nullptr) {
                 RSEntity *weapon = this->player_plane->weaps_load[this->player_plane->selected_weapon]->objct;
@@ -1867,7 +1891,7 @@ void SCCockpit::Update() {
     this->hud_text_tags["SPDB"]= this->player_plane->GetSpoilers() > 0 ? "BREAK" : "";
     this->hud_text_tags["THRO"]= std::to_string(this->player_plane->GetThrottle());
     this->hud_text_tags["CALA"]= "T";
-    Vector3D camera_position = this->player->position;
+    Vector3D camera_position = this->eyePosition();
     this->cockpit_camera.SetPosition(&camera_position);
     this->cockpit_camera.resetRotate();
     this->cockpit_camera.rotate(
@@ -2878,4 +2902,35 @@ void SCCockpit::updateWarnings() {
         Point3D position = camera->getPosition();
         this->current_mission->playOrUpdateEffect((SoundEffectIds)tone, this, {position.x, position.y, position.z});
     }
+}
+
+// oeil du pilote dans le monde (Cockpit_ApplyViewRecord_84EC0 puis loc_1519E) : avion + oeil de la fiche de vue (CKPT/INFO)
+// tourne comme l'avion ; l'oeil est le meme dans toutes les fiches
+Vector3D SCCockpit::eyePosition() {
+    Vector3D position = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+    if (this->cockpit == nullptr || this->cockpit->views.empty()) {
+        return position;
+    }
+    // axes de l'avion dans le monde, lignes de ptw (meme source que SCPlane::forward = -ligne 2)
+    Matrix &ptw = this->player_plane->ptw;
+    Vector3D right = {ptw.v[0][0], ptw.v[0][1], ptw.v[0][2]};
+    Vector3D up = {ptw.v[1][0], ptw.v[1][1], ptw.v[1][2]};
+    Vector3D back = {ptw.v[2][0], ptw.v[2][1], ptw.v[2][2]};
+    Vector3D eye = this->cockpit->views[0].eye;
+    position = position + right * eye.x + up * eye.y + back * eye.z;
+    return position;
+}
+
+// projection a l'ecran sans refuser un point hors de l'ecran ; seul un point derriere l'oeil est refuse
+bool SCCockpit::projectToScreenUnclamped(Vector3D coord, int &Xout, int &Yout) {
+    if (!this->is_3d_cockpit) {
+        return this->project_to_screen(coord, Xout, Yout);
+    }
+    Matrix planeFromWorld = this->player_plane->ptw.invertRigidBodyMatrixLocal();
+    Vector3D local = coord.transformPoint(planeFromWorld);
+    if (-local.z <= 0.001f) {
+        return false;
+    }
+    projectRealToHUD(coord, planeFromWorld, {0, 0, 0}, this->hud_framebuffer, Xout, Yout);
+    return true;
 }

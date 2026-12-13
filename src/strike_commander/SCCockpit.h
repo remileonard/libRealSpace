@@ -81,6 +81,8 @@ protected:
 public:
     VGAPalette palette;
     RSCockpit* cockpit{nullptr};
+    Vector3D eyePosition();
+    bool projectToScreenUnclamped(Vector3D coord, int &Xout, int &Yout);
     RSHud* hud{nullptr};
     FrameBuffer *hud_framebuffer{nullptr};
     FrameBuffer *mfd_right_framebuffer{nullptr};
