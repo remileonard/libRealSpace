@@ -4,7 +4,7 @@ foreach(policy CMP0156 CMP0167)
         cmake_policy(SET ${policy} NEW)
     endif()
 endforeach()
-project(LibRealSpace VERSION 0.8.0 LANGUAGES C CXX)
+project(LibRealSpace VERSION 0.8.1 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 add_definitions(-D_CRT_SECURE_NO_WARNINGS)
@@ -214,6 +214,10 @@ if(WIN32)
             "${VCPKG_BIN_DIR}/boost_filesystem-vc144-mt-x64-1_85.dll"
             "${VCPKG_BIN_DIR}/boost_system-vc144-mt-x64-1_85.dll"
             "${VCPKG_BIN_DIR}/mt32emu-2.dll"
+            "${VCPKG_BIN_DIR}/jsoncpp.dll"
+            "${VCPKG_BIN_DIR}/poly2tri.dll"
+            "${VCPKG_BIN_DIR}/libminizip.dll"
+            "${VCPKG_BIN_DIR}/libz.dll"
         )
         
         message(STATUS "VCPKG DLLs: ${VCPKG_DLLS}")
