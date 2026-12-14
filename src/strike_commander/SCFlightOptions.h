@@ -77,6 +77,10 @@ public:
     // change pas l'écran pendant sa propre action).
     virtual void applyPending();
 
+protected:
+    // Clic sur l'élément vertical EXIT de l'écran EXIT GAME : sans effet dans le jeu d'origine, point d'accroche des classes dérivées.
+    virtual void onExitVertical();
+
 private:
     bool opened_on_exit_game{ false };
     SCButton *exit_vertical_button{ nullptr };

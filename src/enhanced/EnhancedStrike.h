@@ -28,6 +28,7 @@ protected:
     bool confirmEndMission() override;
     void keyViewCockpit() override;
     void afterFrameRendered() override;
+    SCFlightOptions *createFlightOptions() override;
     void finishEndPrompt(bool end);
     void handleOptionsKey();
     void drawOptions();

@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include "../engine/EventManager.h"
+#include "EnhancedFlightOptions.h"
 #include <fstream>
 #include "../engine/SCRenderer.h"
 #include "../r4game/R4Renderer.h"
@@ -393,9 +394,19 @@ void EnhancedStrike::finishEndPrompt(bool end) {
     printf("[enhanced] end mission asked: %s\n", end ? "end" : "continue");
 }
 
-// ALT+O opens the options screen, the simulation stays paused while it is open
+// the flight options with the working EXIT element ([Input] exit_button)
+SCFlightOptions *EnhancedStrike::createFlightOptions() {
+    return new EnhancedFlightOptions();
+}
+
+// ALT+O opens the options screen, the simulation stays paused while it is open; ALT+X ends the program with [Input] exit_button = 1
 void EnhancedStrike::handleOptionsKey() {
     const bool alt = m_keyboard->isKeyPressed(SDL_SCANCODE_LALT) || m_keyboard->isKeyPressed(SDL_SCANCODE_RALT);
+    if (alt && m_keyboard->isKeyJustPressed(SDL_SCANCODE_X) && EnhancedFlightOptions::exitButtonEnabled()) {
+        printf("[enhanced] ALT+X: quit\n");
+        EnhancedFlightOptions::quit();
+        return;
+    }
     if (!alt || !m_keyboard->isKeyJustPressed(SDL_SCANCODE_O) || this->endPrompt) {
         if (this->optionsOpen) {
             this->pause_simu = true;
