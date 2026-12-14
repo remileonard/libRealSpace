@@ -1230,6 +1230,8 @@ void R4Renderer::drawTriangles(const EffectVertex *vertices, size_t count, unsig
     key.texture = it != effectTextures_.end() ? it->second.id : 0;
     key.blend = blend == BlendMode::Additive ? Blend::ADDITIVE : Blend::ALPHA;
     key.depthWrite = depthWrite;
+    // after the runway markings (draw order 1): they do not write depth and would otherwise cover the effect seen from above
+    key.order = 2;
     std::vector<r4::assets::Vertex> &to = batch(key);
     for (size_t i = 0; i < count - count % 3; i++) {
         const EffectVertex &v = vertices[i];
