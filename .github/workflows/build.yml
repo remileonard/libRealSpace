@@ -8,6 +8,8 @@ on:
 jobs:
   windows:
     runs-on: windows-2022
+    permissions:
+      contents: write
     env:
       # windows-2022 images ship vcpkg preinstalled here; the CMake presets read VCPKG_ROOT
       VCPKG_ROOT: C:\vcpkg
@@ -34,6 +36,15 @@ jobs:
       - name: Package
         run: cmake --build out/build/windows --config Release --target package
 
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $package = Get-Item "out/build/windows/NeoSC-*.zip"
+          gh release create "$env:GITHUB_REF_NAME" $package.FullName --generate-notes
+      
       - name: Upload package
         uses: actions/upload-artifact@v7
         with:
