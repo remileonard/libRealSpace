@@ -220,7 +220,8 @@ void SCFlightOptions::init() {
                     std::bind(&SCFlightOptions::onExitAbort, this));
     this->addButton(SCREEN_EXIT_GAME, 198, 80, 69, 11, EXIT_GAME_CONTINUE_UP, EXIT_GAME_CONTINUE_DOWN,
                     std::bind(&SCFlightOptions::onExitContinue, this));
-    this->exit_vertical_button = this->addButton(SCREEN_EXIT_GAME, 290, 55, 11, 29, EXIT_GAME_VERTICAL_UP, EXIT_GAME_VERTICAL_DOWN, none);
+    this->exit_vertical_button = this->addButton(SCREEN_EXIT_GAME, 290, 55, 11, 29, EXIT_GAME_VERTICAL_UP, EXIT_GAME_VERTICAL_DOWN,
+                                                 std::bind(&SCFlightOptions::onExitVertical, this));
 }
 
 void SCFlightOptions::open() {
@@ -289,6 +290,10 @@ void SCFlightOptions::onExitContinue() {
         return;
     }
     this->goTo(SCREEN_MAIN);
+}
+
+// EXIT (élément vertical) : sans effet, comme avant ; les classes dérivées peuvent le surcharger.
+void SCFlightOptions::onExitVertical() {
 }
 
 void SCFlightOptions::checkButtons() {
