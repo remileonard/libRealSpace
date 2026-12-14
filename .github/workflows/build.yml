@@ -36,18 +36,19 @@ jobs:
       - name: Package
         run: cmake --build out/build/windows --config Release --target package
 
+      - name: Upload package
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: neosc-win64
+          path: out/build/windows/NeoSC-*.zip
+          if-no-files-found: error
+
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
           $package = Get-Item "out/build/windows/NeoSC-*.zip"
           gh release create "$env:GITHUB_REF_NAME" $package.FullName --generate-notes
-      
-      - name: Upload package
-        uses: actions/upload-artifact@v7
-        with:
-          name: neosc-win64
-          path: out/build/windows/NeoSC-*.zip
-          if-no-files-found: error
