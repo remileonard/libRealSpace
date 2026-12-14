@@ -44,11 +44,11 @@ jobs:
           path: out/build/windows/NeoSC-*.zip
           if-no-files-found: error
 
-      - name: Publish release
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+      - name: Upload release package
+        if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
           $package = Get-Item "out/build/windows/NeoSC-*.zip"
-          gh release create "$env:GITHUB_REF_NAME" $package.FullName --generate-notes
+          gh release upload "$env:GITHUB_REF_NAME" $package.FullName
