@@ -218,6 +218,9 @@ if(WIN32)
             "${VCPKG_BIN_DIR}/poly2tri.dll"
             "${VCPKG_BIN_DIR}/libminizip.dll"
             "${VCPKG_BIN_DIR}/libz.dll"
+            "${VCPKG_BIN_DIR}/fmt.dll"
+            "${VCPKG_BIN_DIR}/pugixml.dll"
+            "${VCPKG_BIN_DIR}/kubazip.dll"
         )
         
         message(STATUS "VCPKG DLLs: ${VCPKG_DLLS}")
