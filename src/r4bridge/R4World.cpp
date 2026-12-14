@@ -272,7 +272,7 @@ namespace {
 float latticeNoise(int x, int y, int period, int seed) {
     x = ((x % period) + period) % period;
     y = ((y % period) + period) % period;
-    uint32_t h = (uint32_t)(x * 374761393 + y * 668265263 + seed * 2147483647);
+    uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u + (uint32_t)seed * 2147483647u;
     h = (h ^ (h >> 13)) * 1274126177u;
     h ^= h >> 16;
     return (float)(h & 0xffff) / 65535.0f;
