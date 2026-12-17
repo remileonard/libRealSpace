@@ -1888,7 +1888,7 @@ void SCCockpit::Update() {
 
     this->hud_text_tags["LNDG"]= this->player_plane->GetWheel() > 0 ? "GEAR" : "";
     this->hud_text_tags["FLAP"]= this->player_plane->GetFlaps() > 0 ? "FLAP" : "";
-    this->hud_text_tags["SPDB"]= this->player_plane->GetSpoilers() > 0 ? "BREAK" : "";
+    this->hud_text_tags["SPDB"]= this->player_plane->GetSpoilers() > 0 ? "BRAKE" : "";
     this->hud_text_tags["THRO"]= std::to_string(this->player_plane->GetThrottle());
     this->hud_text_tags["CALA"]= "T";
     Vector3D camera_position = this->eyePosition();
