@@ -213,17 +213,17 @@ int32_t ByteStream::ReadInt32LE(void) {
 }
 float ByteStream::ReadFixedFloatLE(void) {
 	int32_t integer_value = this->ReadInt32LE();
-	float float_value = (integer_value >> 8) + static_cast<float>(integer_value & 0x000000FF) / 255.0f;
+	float float_value = (integer_value >> 8) + static_cast<float>(integer_value & 0x000000FF) / 256.0f;
 	return float_value;
 }
 float ByteStream::ReadFixedFloatBE(void) {
 	uint32_t integer_value = this->ReadUInt32BE();
-	float float_value = (integer_value >> 8) + static_cast<float>(integer_value & 0x000000FF) / 255.0f;
+	float float_value = (integer_value >> 8) + static_cast<float>(integer_value & 0x000000FF) / 256.0f;
 	return float_value;
 }
 float ByteStream::ReadFixedFloat16LE(void) {
 	uint16_t integer_value = this->ReadUShort();
-	float float_value = (integer_value >> 8) + static_cast<float>(integer_value & 0x00FF) / 255.0f;
+	float float_value = (integer_value >> 8) + static_cast<float>(integer_value & 0x00FF) / 256.0f;
 	return float_value;
 }
 int32_t ByteStream::ReadInt24LE(void) {

@@ -27,9 +27,67 @@ constexpr float ATTITUDE_DEAD_ZONE_DEG = 0.21875f;
 
 // dword_70454 : frequence d'images de l'original, bridee a 25 images/s (pas un gain).
 constexpr float ORIGINAL_FPS = 25.0f;
+
+constexpr float GROUND_STEERING_SPEED_MS = 40.0f;
+constexpr float GROUND_NOSE_DOWN_DPS2 = 20.0f;
+constexpr float GROUND_STOP_SPEED_MS = 5.0f / 256.0f;
+constexpr float ROLL_MODE_REDUCED = 153.0f / 256.0f;
+constexpr float REVERSE_FLOW_DEG = 90.0f;
+constexpr float ATTITUDE_STEP = 1.0f / 256.0f;
+constexpr float ATTITUDE_MIN_ROTATION_DEG = 0.21875f;
+constexpr float ATTITUDE_TABLE_STEP_DEG = 0.25f;
+constexpr float ATTITUDE_FOLLOW_SECONDS = 0.1f;
+
+float roundAttitude(float value, float step) {
+    return floorf(value / step + 0.001f) * step;
+}
+
+Vector3D blendAxes(const Vector3D &first, float first_factor, const Vector3D &second, float second_factor, float step) {
+    Vector3D result;
+    result.x = roundAttitude(first.x * first_factor, step) + roundAttitude(second.x * second_factor, step);
+    result.y = roundAttitude(first.y * first_factor, step) + roundAttitude(second.y * second_factor, step);
+    result.z = roundAttitude(first.z * first_factor, step) + roundAttitude(second.z * second_factor, step);
+    return result;
+}
+
+Vector3D crossAxes(const Vector3D &u, const Vector3D &v, float step) {
+    Vector3D result;
+    result.x = roundAttitude(u.y * v.z, step) - roundAttitude(u.z * v.y, step);
+    result.y = roundAttitude(u.z * v.x, step) - roundAttitude(u.x * v.z, step);
+    result.z = roundAttitude(u.x * v.y, step) - roundAttitude(u.y * v.x, step);
+    return result;
+}
+
+Vector3D unitAxis(const Vector3D &axis, float step) {
+    float length = sqrtf(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z);
+    Vector3D result;
+    result.x = truncf(axis.x / length / step) * step;
+    result.y = truncf(axis.y / length / step) * step;
+    result.z = truncf(axis.z / length / step) * step;
+    return result;
+}
+
+bool turnAxes(Vector3D &from, Vector3D &to, float degrees, float scale) {
+    if (fabsf(degrees) < ATTITUDE_MIN_ROTATION_DEG * scale) {
+        return false;
+    }
+    float step = ATTITUDE_STEP * scale;
+    float angle = degreeToRad(floorf(degrees / (ATTITUDE_TABLE_STEP_DEG * scale)) * ATTITUDE_TABLE_STEP_DEG * scale);
+    float cosine = 1.0f;
+    if (angle != 0.0f) {
+        cosine = (std::min)(roundAttitude(cosf(angle), step), 1.0f - step);
+    }
+    float sine = copysignf(roundAttitude(sinf(fabsf(angle)), step), angle);
+    Vector3D previous = from;
+    from = blendAxes(previous, cosine, to, sine, step);
+    Vector3D removed = blendAxes(previous, sine, previous, 0.0f, step);
+    to = blendAxes(to, cosine, to, 0.0f, step) - removed;
+    return true;
+}
 }
 
 SCJetpPlane::SCJetpPlane() {
+    this->attitude.Identity();
 }
 
 SCJetpPlane::SCJetpPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, float ELEVF_CSTE, float ROLLFF_CSTE,
@@ -51,6 +109,7 @@ SCJetpPlane::SCJetpPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, f
     this->position = Vector3D(x, y, z);
     this->velocity = Vector3D(0.0f, 0.0f, 0.0f);
     this->ptw.Clear();
+    this->attitude.Identity();
     this->incremental.Clear();
 }
 
@@ -65,8 +124,64 @@ void SCJetpPlane::loadFromEntity() {
         return;
     }
 
-    RSEntity *entity = this->object->entity;
+    this->loadDynamics();
+    this->fuel_kg = this->fuel_capacity_kg;
+    this->fuel = (int)this->fuel_kg;
+    this->updateMass();
+    this->entity_loaded = true;
 
+    if (!this->airdens.isLoaded()) {
+        TreEntry *airdensEntry = AssetManager::getInstance().GetEntryByName("..\\..\\DATA\\AIRDENS.TBL");
+        if (airdensEntry != nullptr) {
+            this->airdens.initFromRam(airdensEntry->data, airdensEntry->size);
+        }
+    }
+}
+
+std::string SCJetpPlane::realisticFileName() {
+    std::string path = this->object->entity->name;
+    size_t start = path.find_last_of('\\');
+    start = start == std::string::npos ? 0 : start + 1;
+    if (path.size() - start < 8) {
+        return "";
+    }
+    if (path.size() - start < 12) {
+        return path.substr(0, start + 7) + "H.IFF";
+    }
+    path[start + 7] = 'H';
+    return path;
+}
+
+void SCJetpPlane::loadDynamics() {
+    this->realistic_flight = Config::getInstance().getBool("Gameplay", "realistic_flight", false);
+    if (this->realistic_flight) {
+        std::string file = this->realisticFileName();
+        TreEntry *entry = AssetManager::getInstance().GetEntryByName(file);
+        if (entry != nullptr) {
+            RSEntity realistic;
+            realistic.InitDynamicsFromRAM(entry->data, entry->size);
+            if (realistic.jdyn != nullptr) {
+                printf("SCJetpPlane: %s, vol realiste, dynamique de %s\n", this->object->member_name.c_str(), file.c_str());
+                this->readDynamics(&realistic);
+                delete realistic.jdyn;
+                realistic.jdyn = nullptr;
+                return;
+            }
+        }
+        printf("SCJetpPlane: %s, vol realiste sans fichier %s, dynamique normale\n", this->object->member_name.c_str(), file.c_str());
+    }
+    this->readDynamics(this->object->entity);
+}
+
+void SCJetpPlane::refreshDynamics() {
+    if (!this->entity_loaded || Config::getInstance().getBool("Gameplay", "realistic_flight", false) == this->realistic_flight) {
+        return;
+    }
+    this->loadDynamics();
+    this->updateMass();
+}
+
+void SCJetpPlane::readDynamics(RSEntity *entity) {
     this->empty_mass_kg = (float)entity->weight_in_kg;
     this->mass_kg = this->empty_mass_kg;
     this->thrust_max_n = (float)entity->thrust_in_newton;
@@ -89,7 +204,11 @@ void SCJetpPlane::loadFromEntity() {
         this->stall_alpha_deg = (float)jdyn->stall_alpha_deg;
         this->wing_incidence_deg = (float)jdyn->wing_incidence_deg;
         this->flap_lift_increment_deg = (float)jdyn->flap_lift_increment_deg;
-        this->pitch_rate_limit_dps = (float)jdyn->pitch_rate_limit_dps;
+        this->ground_max_sink_ms = jdyn->stall_speed_ms;
+        this->ground_max_speed_ms = jdyn->max_speed_ms;
+        this->ground_max_bank_deg = (float)jdyn->max_bank_deg;
+        this->ground_max_nose_up_deg = (float)jdyn->pitch_rate_limit_dps;
+        this->ground_max_nose_down_deg = (float)jdyn->pitch_margin_deg;
         this->control_speed_ms = jdyn->control_speed_ms;
         this->induced_drag_k = jdyn->induced_drag_k;
         this->lift_gain = jdyn->lift_gain;
@@ -98,22 +217,11 @@ void SCJetpPlane::loadFromEntity() {
         this->pitch_load_gain = (float)jdyn->max_g;
     }
 
-    this->fuel_kg = this->fuel_capacity_kg;
-    this->fuel = (int)this->fuel_kg;
-    this->updateMass();
     this->Mthrust = this->thrust_max_n;
-    this->entity_loaded = true;
-
-    if (!this->airdens.isLoaded()) {
-        TreEntry *airdensEntry = AssetManager::getInstance().GetEntryByName("..\\..\\DATA\\AIRDENS.TBL");
-        if (airdensEntry != nullptr) {
-            this->airdens.initFromRam(airdensEntry->data, airdensEntry->size);
-        }
-    }
 
     printf(
         "SCJetpPlane::loadFromEntity jdyn=%p mass_kg=%.2f thrust_max_n=%.2f stability_gain=%.4f parasite_drag=%.4f\n",
-        (void *)(this->object ? this->object->entity->jdyn : nullptr),
+        (void *)entity->jdyn,
         this->mass_kg,
         this->thrust_max_n,
         this->stability_gain,
@@ -132,13 +240,19 @@ void SCJetpPlane::loadFromEntity() {
         this->yaw_authority
     );
     printf(
-        "  pitch_stick_gain(jdyn65)=%.2f pitch_load_gain(jdyn67)=%.2f rate_limit_dps=%.2f max_turn_rate_dps=%.2f "
-        "pitch_rate_limit_dps(champ15)=%.2f\n",
+        "  pitch_stick_gain(jdyn65)=%.2f pitch_load_gain(jdyn67)=%.2f rate_limit_dps=%.2f max_turn_rate_dps=%.2f\n",
         this->pitch_stick_gain,
         this->pitch_load_gain,
         this->rate_limit_dps,
-        this->max_turn_rate_dps,
-        this->pitch_rate_limit_dps
+        this->max_turn_rate_dps
+    );
+    printf(
+        "  train : descente max %.2f m/s, vitesse max %.2f m/s, roulis max %.0f, cabrer max %.0f, piquer max %.0f\n",
+        this->ground_max_sink_ms,
+        this->ground_max_speed_ms,
+        this->ground_max_bank_deg,
+        this->ground_max_nose_up_deg,
+        this->ground_max_nose_down_deg
     );
 }
 
@@ -183,7 +297,7 @@ void SCJetpPlane::computeThrust() {
     float notch = this->thrust / 10.0f;
     float fraction = this->throttleNotchToThrustFraction(notch) * this->altitudeLapseFraction(this->y);
     this->thrust_force = this->thrust_max_n * fraction * this->g_engine;
-    if (this->fuel_kg <= 0.0f) {
+    if (this->fuel_kg <= 0.0f || this->wrecked) {
         this->thrust_force = 0.0f;
     }
     this->thrust_vector = Vector3D(0.0f, 0.0f, -this->thrust_force);
@@ -192,7 +306,7 @@ void SCJetpPlane::computeThrust() {
 void SCJetpPlane::computeLift() {
     float V = sqrtf(this->vx * this->vx + this->vy * this->vy + this->vz * this->vz);
     if (V < 0.5f) {
-        this->alpha_deg = this->beta_deg = this->alpha_eff_deg = 0.0f;
+        this->alpha_deg = this->beta_deg = this->alpha_eff_deg = this->alpha_total_deg = 0.0f;
         this->ae = 0.0f;
         this->dynamic_pressure = 0.0f;
         this->lift_force = 0.0f;
@@ -202,13 +316,16 @@ void SCJetpPlane::computeLift() {
         return;
     }
 
-    this->alpha_deg = -RAD2DEG_57_29 * (this->vy / V);
-    this->beta_deg = -RAD2DEG_57_29 * (this->vx / V);
+    float verticalFlow = sqrtf(this->vy * this->vy + this->vz * this->vz);
+    float lateralFlow = sqrtf(this->vx * this->vx + this->vz * this->vz);
+    this->alpha_deg = verticalFlow > 0.0f ? -RAD2DEG_57_29 * (this->vy / verticalFlow) : 0.0f;
+    this->beta_deg = lateralFlow > 0.0f ? -RAD2DEG_57_29 * (this->vx / lateralFlow) : 0.0f;
 
     float ae_raw = this->alpha_deg + this->wing_incidence_deg;
     if (this->flaps > 0) {
         ae_raw += this->flap_lift_increment_deg;
     }
+    this->alpha_total_deg = ae_raw;
 
     // Decrochage -- Aero_ComputeLiftAndSideForce (DATA_MODEL.md §6.2, PHYSICS.md §5.2).
     // (A) SATURATION, toujours active : alpha_eff borne symetriquement AVANT le calcul de portance.
@@ -219,7 +336,7 @@ void SCJetpPlane::computeLift() {
     // (B) DEPART FRANC : portance forcee a zero (loc_481CF). Avion du joueur uniquement, sous option
     //     de realisme (regroupe word_70466 > 10 ET byte_72354 de l'ASM, cf. realistic_stall).
     bool hard_stall = fabsf(ae_raw) > this->stall_alpha_deg && this->realistic_stall &&
-                      this->pilot != nullptr && this->pilot->actor_name == "PLAYER";
+                      this->isPlayerPlane();
 
     this->wing_stall = hard_stall ? 1 : 0; // proxy de flags_75.bit6 (alerte) : seulement le depart franc
     this->ae = this->alpha_eff_deg;
@@ -239,6 +356,12 @@ void SCJetpPlane::computeLift() {
     dirSide.Normalize();
     this->side_vector = dirSide * sideForce;
 
+    if (this->wrecked) {
+        this->lift_force = 0.0f;
+        this->lift_vector = Vector3D(0.0f, 0.0f, 0.0f);
+        this->side_vector = Vector3D(0.0f, 0.0f, 0.0f);
+    }
+
     this->Lmax = this->stall_alpha_deg;
     this->Lmin = -this->stall_alpha_deg;
 }
@@ -247,8 +370,7 @@ void SCJetpPlane::computeDrag() {
     bool airbrakeOut = this->spoilers > 0;
     bool gearOut = this->wheels != 0;
 
-    // Traînée : Aero_ComputeDragWithFeedback (DATA_MODEL.md §6.2).
-    this->Cd = this->induced_drag_k * this->alpha_eff_deg * this->alpha_eff_deg +
+    this->Cd = this->induced_drag_k * this->alpha_total_deg * this->alpha_total_deg +
                (this->induced_drag_k * 0.125f) * this->beta_deg * this->beta_deg +
                (1.0f + (airbrakeOut ? this->drag_airbrake : 0.0f) + (gearOut ? this->drag_gear : 0.0f)) * this->parasite_drag;
 
@@ -282,15 +404,12 @@ void SCJetpPlane::updateAcceleration() {
     this->acceleration.x *= this->inverse_mass;
     this->acceleration.y *= this->inverse_mass;
     this->acceleration.z *= this->inverse_mass;
+    this->normal_load_g = this->acceleration.y / G_SI;
 
-    // Gravite (monde) projetee en repere corps via ptw (deja reconstruite pour ce tic par
-    // updatePosition(), qui s'execute avant dans Simulate() - simple lecture immediate, pas un
-    // etat qu'on relit d'un tic sur l'autre), ajoutee APRES la division par la masse
-    // (Aero_SumLinearForces_48639).
     this->gravity_vector = Vector3D(
-        -this->ptw.v[0][1] * this->gravity,
-        -this->ptw.v[1][1] * this->gravity,
-        -this->ptw.v[2][1] * this->gravity
+        -this->attitude.v[0][1] * this->gravity,
+        -this->attitude.v[1][1] * this->gravity,
+        -this->attitude.v[2][1] * this->gravity
     );
     this->acceleration.x += this->gravity_vector.x;
     this->acceleration.y += this->gravity_vector.y;
@@ -302,31 +421,22 @@ void SCJetpPlane::updateVelocity() {
     if (dt <= 0.0f)
         dt = 1.0f / 30.0f;
 
-    // this->acceleration est en repere CORPS a ce stade. Contrainte sol appliquee dans ce repere,
-    // comme dans PhysicsTicks (projection de la vitesse hors du plan sol).
-    if (this->on_ground && this->status > MEXPLODE) {
-        this->acceleration.x = 0.0f;
-        float sinPitch = sinf(tenthOfDegreeToRad(this->pitch));
-        float cosPitch = cosf(tenthOfDegreeToRad(this->pitch));
-        if (cosPitch == 0.0f) {
-            cosPitch = 0.0001f;
-        }
-        float floorVy = this->vz * sinPitch / cosPitch;
-        if (this->vy + this->acceleration.y * dt < floorVy) {
-            this->acceleration.y = (floorVy - this->vy) / dt;
-        }
-    }
-
-    // Transform corps->monde pour la partie LINEAIRE (Physics_IntegratePosition, seg101).
-    // IMPORTANT : on utilise EXACTEMENT la meme matrice `ptw` que updatePosition() pour le
-    // transform inverse monde->corps. Reconstruire une matrice depuis les angles d'Euler
-    // re-derives ferait diverger les deux transforms (la re-derivation n'est pas l'inverse exact
-    // de la composition incrementale) -> l'aller-retour corps<->monde ne serait plus l'identite
-    // -> vitesse qui s'emballe, traînee et G delirants (bug constate le 2026-09-05).
-    Matrix rot = this->ptw;
+    Matrix rot = this->attitude;
     rot.v[3][0] = rot.v[3][1] = rot.v[3][2] = 0.0f; // partie rotation seule
     Vector3D worldAccel = this->acceleration.transformPoint(rot);
     this->velocity += worldAccel * dt;
+
+    if (this->on_ground) {
+        Vector3D wing(this->attitude.v[0][0], this->attitude.v[0][1], this->attitude.v[0][2]);
+        float lateral = this->velocity.x * wing.x + this->velocity.y * wing.y + this->velocity.z * wing.z;
+        this->velocity = this->velocity - wing * lateral;
+        if (this->velocity.y < 0.0f) {
+            this->velocity.y = 0.0f;
+        }
+        if (this->velocity.Length() < GROUND_STOP_SPEED_MS) {
+            this->velocity = Vector3D(0.0f, 0.0f, 0.0f);
+        }
+    }
 }
 
 void SCJetpPlane::updatePosition() {
@@ -371,29 +481,14 @@ void SCJetpPlane::updatePosition() {
         seed.rotateM(tenthOfDegreeToRad(this->pitch), 1, 0, 0);
         seed.rotateM(tenthOfDegreeToRad(this->roll), 0, 0, 1);
         this->ptw = seed;
+        this->attitude = seed;
         this->orientation_seeded = true;
     }
 
-    // --- Composition INCREMENTALE en repere avion (Matrix_BuildFullOrientation_575B2 : X puis Y puis Z) ---
-    // pitch_speed/yaw_speed/roll_speed sont en deg/s (issus du servo aero, processInput). L'increment
-    // de rotation de ce tic = vitesse_angulaire * dt, converti en radians. PAS de *10 : ce facteur
-    // venait de l'ancien accumulateur d'Euler en dixiemes de degre, il n'a plus lieu d'etre ici.
     float dPitch = degreeToRad(this->pitch_speed * dt);
     float dYaw = degreeToRad(this->yaw_speed * dt);
     float dRoll = degreeToRad(this->roll_speed * dt);
-    // NB : le seuil "0x38" (0.21875 deg) de Matrix_BuildAxis*_56EC3 est une micro-optim ASM
-    // "skip si negligeable", calibree pour le tick DOS a taux fixe (~15-30 Hz). A framerate
-    // variable/eleve, l'increment par tic passe sous ce seuil et l'avion ne tournerait jamais :
-    // on ne le reproduit PAS ici.
-    if (dPitch != 0.0f) {
-        this->ptw.rotateM(dPitch, 1, 0, 0);
-    }
-    if (dYaw != 0.0f) {
-        this->ptw.rotateM(dYaw, 0, 1, 0);
-    }
-    if (dRoll != 0.0f) {
-        this->ptw.rotateM(dRoll, 0, 0, 1);
-    }
+    this->rotateAttitude(dPitch, dYaw, dRoll, dt);
 
     // --- Re-derivation des angles d'Euler depuis la matrice, pour le reste du moteur ---
     // Convention de build : R = Rz(roll) * Rx(pitch) * Ry(yaw) (ordre des rotateM ci-dessus).
@@ -427,7 +522,7 @@ void SCJetpPlane::updatePosition() {
     this->ptw.SetTranslation(this->x, this->y, this->z);
     this->forward = Vector3D(-this->ptw.v[2][0], -this->ptw.v[2][1], -this->ptw.v[2][2]);
 
-    Matrix worldToBody = this->ptw;
+    Matrix worldToBody = this->attitude;
     worldToBody.v[3][0] = worldToBody.v[3][1] = worldToBody.v[3][2] = 0.0f;
     worldToBody.Transpose();
     Vector3D bodyVelocity = this->velocity.transformPoint(worldToBody);
@@ -439,6 +534,92 @@ void SCJetpPlane::updatePosition() {
     const float alpha = 0.1f;
     Vector3D rawAngularVelocity(-dPitch, -dYaw, -dRoll);
     this->angular_velocity = rawAngularVelocity * alpha + this->angular_velocity * (1.0f - alpha);
+}
+
+void SCJetpPlane::rotateAttitude(float pitch_rad, float yaw_rad, float roll_rad, float dt) {
+    if (dt <= 0.0f) {
+        return;
+    }
+    float scale = (std::min)(ORIGINAL_FPS * dt, 1.0f);
+    float step = ATTITUDE_STEP * scale;
+    Vector3D right(this->attitude.v[0][0], -this->attitude.v[0][2], this->attitude.v[0][1]);
+    Vector3D up(this->attitude.v[1][0], -this->attitude.v[1][2], this->attitude.v[1][1]);
+    Vector3D nose(-this->attitude.v[2][0], this->attitude.v[2][2], -this->attitude.v[2][1]);
+
+    if (turnAxes(nose, up, radToDegree(pitch_rad), scale)) {
+        up = crossAxes(right, nose, step);
+        nose = crossAxes(up, right, step);
+        right = unitAxis(right, step);
+        nose = unitAxis(nose, step);
+        up = unitAxis(up, step);
+    }
+    if (turnAxes(up, right, -radToDegree(roll_rad), scale)) {
+        up = crossAxes(right, nose, step);
+        right = crossAxes(nose, up, step);
+        right = unitAxis(right, step);
+        nose = unitAxis(nose, step);
+        up = unitAxis(up, step);
+    }
+    if (turnAxes(right, nose, radToDegree(yaw_rad), scale)) {
+        right = crossAxes(nose, up, step);
+        nose = crossAxes(up, right, step);
+        right = unitAxis(right, step);
+        nose = unitAxis(nose, step);
+        up = unitAxis(up, step);
+    }
+
+    this->attitude.v[0][0] = right.x;
+    this->attitude.v[0][1] = right.z;
+    this->attitude.v[0][2] = -right.y;
+    this->attitude.v[1][0] = up.x;
+    this->attitude.v[1][1] = up.z;
+    this->attitude.v[1][2] = -up.y;
+    this->attitude.v[2][0] = -nose.x;
+    this->attitude.v[2][1] = -nose.z;
+    this->attitude.v[2][2] = nose.y;
+
+    this->ptw.rotateM(pitch_rad, 1, 0, 0);
+    this->ptw.rotateM(roll_rad, 0, 0, 1);
+    this->ptw.rotateM(yaw_rad, 0, 1, 0);
+    this->followAttitude(dt);
+}
+
+void SCJetpPlane::followAttitude(float dt) {
+    Vector3D gap(0.0f, 0.0f, 0.0f);
+    for (int i = 0; i < 3; i++) {
+        Vector3D shown(this->ptw.v[i][0], this->ptw.v[i][1], this->ptw.v[i][2]);
+        Vector3D flown(this->attitude.v[i][0], this->attitude.v[i][1], this->attitude.v[i][2]);
+        gap += Vector3D::Cross(shown, flown) * 0.5f;
+    }
+    Vector3D correction = gap * (1.0f - expf(-dt / ATTITUDE_FOLLOW_SECONDS));
+    Vector3D back(this->ptw.v[2][0], this->ptw.v[2][1], this->ptw.v[2][2]);
+    Vector3D right(this->ptw.v[0][0], this->ptw.v[0][1], this->ptw.v[0][2]);
+    back += Vector3D::Cross(correction, back);
+    right += Vector3D::Cross(correction, right);
+    back.Normalize();
+    Vector3D up = Vector3D::Cross(back, right);
+    up.Normalize();
+    right = Vector3D::Cross(up, back);
+    this->ptw.v[0][0] = right.x;
+    this->ptw.v[0][1] = right.y;
+    this->ptw.v[0][2] = right.z;
+    this->ptw.v[1][0] = up.x;
+    this->ptw.v[1][1] = up.y;
+    this->ptw.v[1][2] = up.z;
+    this->ptw.v[2][0] = back.x;
+    this->ptw.v[2][1] = back.y;
+    this->ptw.v[2][2] = back.z;
+}
+
+float SCJetpPlane::bankDegrees() {
+    if (roundAttitude(this->attitude.v[1][1], ATTITUDE_STEP) == 0.0f) {
+        return 0.0f;
+    }
+    return radToDegree(atan2f(this->attitude.v[0][1], this->attitude.v[1][1]));
+}
+
+float SCJetpPlane::nosePitchDegrees() {
+    return radToDegree(asinf((std::clamp)(-this->attitude.v[2][1], -1.0f, 1.0f)));
 }
 
 void SCJetpPlane::processInput() {
@@ -479,9 +660,15 @@ void SCJetpPlane::processInput() {
     // seulement sur flags_75.bit5 ou q trop faible (pas d'air). Il FAUT l'autorite de tangage au
     // sol pour cabrer au decollage. Le seul gate est "assez de pression dynamique".
     bool ctrlLive = (q > 1.0f);
-    // ROULIS : Aero_ComputeControlFlags75Bit5C gate sur vitesse (V <= 0x2800/256 = 40 -> roulis nul)
-    // ET pas d'autorite au sol.
-    bool rollLive = (!this->on_ground && V > 40.0f);
+    bool rollLive = (!this->on_ground || V > GROUND_STEERING_SPEED_MS);
+
+    float servoAlpha = this->alpha_deg;
+    float servoBeta = this->beta_deg;
+    if (this->vz > 0.0f) {
+        servoAlpha = servoAlpha > 0.0f ? REVERSE_FLOW_DEG : -REVERSE_FLOW_DEG;
+        servoBeta = servoBeta > 0.0f ? REVERSE_FLOW_DEG : -REVERSE_FLOW_DEG;
+    }
+    float bankDeg = this->bankDegrees();
 
     // ===================================================================================
     // TANGAGE : Aero_ComputeAoACommand_48862 (consigne d'alpha) + Aero_ComputeForcesMain (servo)
@@ -499,8 +686,8 @@ void SCJetpPlane::processInput() {
     float loadDemand = -this->elevator * loadGain;    // -elevator : tirer -> demande positive
 
     // var_30 = cos(tangage du nez) ; signe inverse si sur le dos.
-    float bankTerm = cosf(tenthOfDegreeToRad(this->pitch));
-    if (this->ptw.v[1][1] < 0.0f) {
+    float bankTerm = cosf(degreeToRad(this->nosePitchDegrees()));
+    if (this->attitude.v[1][1] < 0.0f) {
         bankTerm = -bankTerm;
     }
 
@@ -524,16 +711,12 @@ void SCJetpPlane::processInput() {
     boundA += baseline;                       // ASM loc_48B36 : var_2C += var_22 ; var_28 += var_22
     boundB += baseline;
 
-    // ASM loc_48967..loc_48B42 (seg103 L1284-1518), retrace ligne par ligne.
-    // var_1A NE part PAS de 0 : quand flags_75.bit4 est pose (defaut de A5620 = bit4|bit7) et
-    // que l'avion est en vol, var_1A = alpha courant (scale par un terme geometrique
-    // AI_ComputeGeometrySolution_57C67 si alpha<0 - non decode, approxime a 1 ici). C'est ca qui
-    // rend le manche neutre STABLE : boundA==boundB en neutre -> le clamp laisse var_1A = alpha
-    // -> err = alpha - alpha = 0 -> aucune action. (Avec var_1A=0 comme avant, err = -alpha ->
-    // le servo poussait alpha vers 0 -> alpha_eff = calage_aile -> ~2.2G sans manche.)
     float pitchCommandDeg = 0.0f;
     if (!this->on_ground && !this->wing_stall) {
         pitchCommandDeg = this->alpha_deg;
+        if (pitchCommandDeg < 0.0f) {
+            pitchCommandDeg *= fabsf(cosf(degreeToRad(bankDeg)));
+        }
     }
     // Clamp loc_48B42 : ramene var_1A vers boundA SAUF si var_1A est deja dans l'intervalle
     // [0..boundB] (borne = boundA sinon boundB selon les tests jle/jg/jge exacts).
@@ -551,6 +734,9 @@ void SCJetpPlane::processInput() {
     
     // clamp final +/- pitch_stick_gain (jdyn[0x65])
     pitchCommandDeg = (std::clamp)(pitchCommandDeg, -this->pitch_stick_gain * this->g_elevator, this->pitch_stick_gain * this->g_elevator);
+    if (this->wrecked) {
+        pitchCommandDeg = 0.0f;
+    }
     this->alpha_command_deg = pitchCommandDeg;
 
     // --- Servo Aero_ComputeForcesMain (seg102) + Physics_IntegrateSecondaryPosition ---
@@ -559,7 +745,7 @@ void SCJetpPlane::processInput() {
     //   accel  = clamp( (target - rate) * K , +/- 3*q' )       [deg/s^2]
     //   rate  += accel * dt
 
-    float errPitch = pitchCommandDeg - this->alpha_deg;
+    float errPitch = pitchCommandDeg - servoAlpha;
     float targetPitchRate = 0.0f;
     if (ctrlLive && fabsf(errPitch) >= ATTITUDE_DEAD_ZONE_DEG) {
         float sqrtLaw = 2.0f * sqrtf(qServo * fabsf(errPitch));
@@ -567,10 +753,24 @@ void SCJetpPlane::processInput() {
     }
     float servoStep = (std::min)(ORIGINAL_FPS * dt, 1.0f);
     float maxPitchAccel = 3.0f * qServo * dt;   // 3*q' [deg/s^2] integre sur dt
-    this->pitch_speed += (std::clamp)((targetPitchRate - this->pitch_speed) * servoStep, -maxPitchAccel, maxPitchAccel);
+    float pitchStep = (targetPitchRate - this->pitch_speed) * servoStep;
+    bool pitchOvershoot = (targetPitchRate > 0.0f && this->pitch_speed > targetPitchRate) || (targetPitchRate < 0.0f && this->pitch_speed < targetPitchRate);
+    if (!pitchOvershoot) {
+        pitchStep = (std::clamp)(pitchStep, -maxPitchAccel, maxPitchAccel);
+    }
+    if (this->on_ground && -this->vz < this->control_speed_ms) {
+        pitchStep -= GROUND_NOSE_DOWN_DPS2 * dt;
+    }
+    this->pitch_speed += pitchStep;
     this->pitch_speed = (std::clamp)(this->pitch_speed, -this->max_turn_rate_dps, this->max_turn_rate_dps);
+    float groundGain = dt > 0.0f ? servoStep / dt : ORIGINAL_FPS;
+    if (this->on_ground) {
+        float pitchFloor = -this->nosePitchDegrees() * groundGain;
+        if (this->pitch_speed < pitchFloor) {
+            this->pitch_speed = pitchFloor;
+        }
+    }
 
-    
     float horizontalSpeed = sqrtf(this->velocity.x * this->velocity.x + this->velocity.z * this->velocity.z);
     float gammaDeg = RAD2DEG_57_29 * atan2f(this->velocity.y, horizontalSpeed);
     // ===================================================================================
@@ -585,7 +785,10 @@ void SCJetpPlane::processInput() {
     // beta<0 -> nez tourne du mauvais cote -> derapage amplifie -> vrille divergente).
     // ===================================================================================
     float yawCommandDeg = (this->rudder / 10.0f) * this->yaw_authority * this->g_rudder;
-    float errYaw = yawCommandDeg - this->beta_deg;
+    if (this->wrecked) {
+        yawCommandDeg = 0.0f;
+    }
+    float errYaw = yawCommandDeg - servoBeta;
     float targetYawRate = 0.0f;
     if (ctrlLive && fabsf(errYaw) >= ATTITUDE_DEAD_ZONE_DEG) {
         float sqrtLaw = 2.0f * sqrtf(qServo * fabsf(errYaw));
@@ -593,30 +796,42 @@ void SCJetpPlane::processInput() {
     }
     targetYawRate = -targetYawRate;   // chiralite Z-up (ASM) -> Y-up (port)
     float maxYawAccel = 3.0f * qServo * dt;
-    this->yaw_speed += (std::clamp)((targetYawRate - this->yaw_speed) * servoStep, -maxYawAccel, maxYawAccel);
+    float yawStep = (targetYawRate - this->yaw_speed) * servoStep;
+    bool yawOvershoot = (targetYawRate > 0.0f && this->yaw_speed > targetYawRate) || (targetYawRate < 0.0f && this->yaw_speed < targetYawRate);
+    if (!yawOvershoot) {
+        yawStep = (std::clamp)(yawStep, -maxYawAccel, maxYawAccel);
+    }
+    this->yaw_speed += yawStep;
     this->yaw_speed = (std::clamp)(this->yaw_speed, -this->max_turn_rate_dps, this->max_turn_rate_dps);
-    if (this->on_ground && V < 40.0f) {
+    if (this->on_ground && V < GROUND_STEERING_SPEED_MS) {
         this->yaw_speed = this->rollers * V / 4.0f;
-    } else if (this->on_ground) {
-        this->yaw_speed = 0.0f;
     }
 
     // ===================================================================================
     // ROULIS : Aero_ComputeControlFlags75Bit5C - loi directe manche, pas de couplage.
     // ===================================================================================
-    float rollRateMax = this->maxRollRate() * this->g_aileron;
+    float rollRateMax = this->max_turn_rate_dps * this->g_aileron;
     float rollRateTarget = 0.0f;
-    if (rollLive) {
-        rollRateTarget = this->rollers * rollRateMax;
+    if (this->wrecked) {
+        float wreckLimit = this->wreck_roll * this->max_turn_rate_dps;
+        rollRateTarget = (float)this->roll_speed + this->wreck_roll * servoStep;
+        if (wreckLimit > (float)this->roll_speed) {
+            rollRateTarget = (std::min)(rollRateTarget, wreckLimit);
+        } else {
+            rollRateTarget = (std::max)(rollRateTarget, wreckLimit);
+        }
+    } else {
+        if (this->on_ground) {
+            rollRateTarget = -bankDeg * groundGain;
+        }
+        if (rollLive) {
+            rollRateTarget += this->rollers * this->maxRollRate();
+        }
     }
     rollRateTarget = (std::clamp)(rollRateTarget, -rollRateMax, rollRateMax);
 
     float maxRollDelta = this->rate_limit_dps * dt;
     this->roll_speed += (std::clamp)(rollRateTarget - (float)this->roll_speed, -maxRollDelta, maxRollDelta);
-
-    if (this->on_ground) {
-        this->roll_speed = 0;
-    }
 
     this->elevation_speedf = this->pitch_speed;
     this->azimuth_speedf = this->yaw_speed;
@@ -634,6 +849,55 @@ void SCJetpPlane::updateSpeedOfSound() {
     this->mach = (this->sos > 0.0f) ? (V / this->sos) : 0.0f;
 }
 
+float SCJetpPlane::signedDegrees(float tenths) {
+    return remainderf(tenths / 10.0f, 360.0f);
+}
+
+bool SCJetpPlane::isPlayerPlane() {
+    return this->pilot != nullptr && this->pilot->actor_name == "PLAYER";
+}
+
+bool SCJetpPlane::gearContactAllowed() {
+    if (this->easy_landing && this->isPlayerPlane()) {
+        return true;
+    }
+    if (this->wheels == 0 || this->wrecked) {
+        return false;
+    }
+    if (-this->velocity.y >= this->ground_max_sink_ms) {
+        return false;
+    }
+    if (fabsf(signedDegrees(this->roll)) >= this->ground_max_bank_deg) {
+        return false;
+    }
+    float pitchDeg = signedDegrees(this->pitch);
+    if (pitchDeg >= this->ground_max_nose_up_deg || pitchDeg <= -this->ground_max_nose_down_deg) {
+        return false;
+    }
+    float horizontal = sqrtf(this->velocity.x * this->velocity.x + this->velocity.z * this->velocity.z);
+    return horizontal < this->ground_max_speed_ms;
+}
+
+void SCJetpPlane::printGearContact(const char *result) {
+    float horizontal = sqrtf(this->velocity.x * this->velocity.x + this->velocity.z * this->velocity.z);
+    printf(
+        "SCJetpPlane: %s %s : descente %.2f / %.2f m/s, vitesse %.1f / %.1f m/s, roulis %.1f / %.0f, tangage %.1f / -%.0f +%.0f, train %d, detruit %d\n",
+        this->object->member_name.c_str(),
+        result,
+        -this->velocity.y,
+        this->ground_max_sink_ms,
+        horizontal,
+        this->ground_max_speed_ms,
+        signedDegrees(this->roll),
+        this->ground_max_bank_deg,
+        signedDegrees(this->pitch),
+        this->ground_max_nose_down_deg,
+        this->ground_max_nose_up_deg,
+        (int)this->wheels,
+        this->wrecked ? 1 : 0
+    );
+}
+
 void SCJetpPlane::checkStatus() {
     if (this->y > 20000.0f)
         this->thrust_force = 0.0f;
@@ -648,22 +912,21 @@ void SCJetpPlane::checkStatus() {
         if (this->object->alive == 0)
             this->status = MEXPLODE;
 
-        if (this->isOnRunWay()) {
+        bool runway = this->isOnRunWay() != 0;
+        if (runway && !this->crached && this->gearContactAllowed()) {
             if (!this->on_ground) {
-                int rating = report_card(-this->climbspeed, this->roll, (int)this->vx, (int)(-this->vz * 1.944f), this->wheels);
-                if (rating != -1) {
-                    this->playTouchDown();
+                float sink = -this->velocity.y;
+                if (sink > this->ground_max_sink_ms / 2.0f) {
+                    this->velocity.y = sink - this->ground_max_sink_ms / 4.0f;
+                } else if (sink > 0.0f) {
+                    this->velocity.y = 0.0f;
                 }
-                if (this->nocrash) {
-                    if (rating == -1) {
-                        this->status = MEXPLODE;
-                    } else {
-                        this->fuel_kg = (std::min)(this->fuel_kg + (float)rating, this->fuel_capacity_kg);
-                        this->fuel = (int)this->fuel_kg;
-                    }
-                }
-            } else if (this->nocrash == 0) {
-                this->status = MEXPLODE;
+                printf("SCJetpPlane: %s touche le sol, descente %.2f m/s, vitesse verticale rendue %.2f m/s\n", this->object->member_name.c_str(), sink, this->velocity.y);
+                this->playTouchDown();
+            }
+            this->on_ground = TRUE;
+            if (this->y < this->groundlevel) {
+                this->y = this->groundlevel;
             }
             if (fabsf(this->vz) < 5.0f && this->thrust < 20) {
                 this->thrust = 0;
@@ -671,19 +934,19 @@ void SCJetpPlane::checkStatus() {
                 if (this->takeoff)
                     this->landed = true;
             }
+        } else if (runway && !this->crached && this->on_ground && this->y >= this->groundlevel) {
+            this->printGearContact("quitte le sol");
+            this->on_ground = FALSE;
         } else {
+            if (!this->crached) {
+                this->printGearContact(runway ? "s'ecrase, contact refuse" : "s'ecrase, hors piste");
+            }
             this->velocity = Vector3D(0.0f, 0.0f, 0.0f);
             this->vx = this->vy = this->vz = 0.0f;
             this->makeCrashCrater();
             this->crached = true;
             this->object->alive = 0;
-        }
-        this->on_ground = TRUE;
-        if (this->status > MEXPLODE) {
-            if (this->pitch < 0)
-                this->pitch = 0;
-            if (this->roll != 0)
-                this->roll = 0;
+            this->on_ground = TRUE;
         }
     }
 
@@ -705,14 +968,18 @@ void SCJetpPlane::onPlaneWreck(const PlaneWreckEvent &event) {
         return;
     }
     SCPlane::onPlaneWreck(event);
-    this->lift_gain = 0.0f;
+    if (!this->wrecked) {
+        this->wrecked = true;
+        this->wreck_roll = (float)(rand() % 256) / 256.0f - 0.5f;
+        printf("SCJetpPlane: %s n'est plus controle, roulis tire %.2f\n", this->object->member_name.c_str(), this->wreck_roll);
+    }
 }
 
 void SCJetpPlane::updatePlaneStatus() {
     float V = sqrtf(this->vx * this->vx + this->vy * this->vy + this->vz * this->vz);
     this->airspeed = (int)(V * 1.944f); // m/s -> noeuds, pour les instruments existants
     this->climbspeed = (short)this->vy; // m/s
-    this->g_load = (this->lift_force * this->inverse_mass) / G_SI;
+    this->g_load = this->normal_load_g;
     this->ax = this->acceleration.x;
     this->ay = this->acceleration.y;
     this->az = this->acceleration.z;
@@ -871,8 +1138,16 @@ float SCJetpPlane::maxRollRate() {
         rate /= (flow - onset + 1.0f);
     }
     float V = sqrtf(this->vx * this->vx + this->vy * this->vy + this->vz * this->vz);
+    if (this->roll_mode == 2) {
+        rate *= ROLL_MODE_REDUCED;
+    }
     if (V < this->control_speed_ms) {
         rate *= V / this->control_speed_ms;
     }
     return rate;
+}
+
+void SCJetpPlane::cycleRollMode() {
+    this->roll_mode = this->roll_mode < 2 ? this->roll_mode + 1 : 0;
+    printf("SCJetpPlane: mode de roulis %d\n", this->roll_mode);
 }

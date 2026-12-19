@@ -348,6 +348,7 @@ public:
     virtual ~RSEntity();
 
     virtual void InitFromRAM(uint8_t *data, size_t size, std::string name);
+    void InitDynamicsFromRAM(uint8_t *data, size_t size);
     size_t NumImages(void);
     size_t NumVertice(void);
     size_t NumUVs(void);

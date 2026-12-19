@@ -27,13 +27,13 @@ public:
     // Valeur brute de la table interpolee lineairement entre deux bandes de 256 m.
     float rawAt(float altitude_m) const;
 
-    // Densite en kg/m3, normalisee sur la valeur niveau-mer de la table
-    // (table[0] -> 1.225 kg/m3). Repli exponentiel si la table n'est pas chargee.
     float densityAt(float altitude_m) const;
 
 private:
     static constexpr float kBandMeters = 256.0f;
-    static constexpr float kSeaLevelDensity = 1.225f;
+    static constexpr float kMaxAltitude = 30700.0f;
+    static constexpr float kRawScale = 1024.0f;
+    static constexpr float kSeaLevelDensity = 1322.0f / kRawScale;
 
     std::vector<float> table;
 };

@@ -178,6 +178,7 @@ void SCFlightOptions::init() {
     this->addButton(SCREEN_FLIGHT, 121, 119, 76, 11, FLIGHT_STALLS_UP, FLIGHT_STALLS_DOWN, none);
     this->addButton(SCREEN_FLIGHT, 93, 146, 136, 11, FLIGHT_CALIBRATE_JOYSTICK_UP, FLIGHT_CALIBRATE_JOYSTICK_DOWN,
                     none);
+    this->addRealisticButton();
     this->addButton(SCREEN_FLIGHT, 131, 176, 59, 11, FLIGHT_EXIT_UP, FLIGHT_EXIT_DOWN, back);
 
     // GAMEPLAY (GAMEOPT.SHP)
@@ -222,6 +223,26 @@ void SCFlightOptions::init() {
                     std::bind(&SCFlightOptions::onExitContinue, this));
     this->exit_vertical_button = this->addButton(SCREEN_EXIT_GAME, 290, 55, 11, 29, EXIT_GAME_VERTICAL_UP, EXIT_GAME_VERTICAL_DOWN,
                                                  std::bind(&SCFlightOptions::onExitVertical, this));
+}
+
+void SCFlightOptions::addRealisticButton() {
+    OptionsScreen &target = this->screens[SCREEN_FLIGHT];
+    TreEntry *entry = Assets.GetEntryByName("..\\..\\DATA\\FONTS\\NEWBUTNS.SHP");
+    if (!target.loaded || entry == nullptr) {
+        printf("OPTIONS: pas de case REALISTIC\n");
+        return;
+    }
+    this->new_buttons.InitFromRAM("NEWBUTNS.SHP", entry->data, entry->size);
+    this->realistic_button = target.panel.addToggleButton(122 - target.panel.position.x, 132 - target.panel.position.y, 73, 10, this->new_buttons.GetEntry(NEW_BUTTONS_REALISTIC_UP), this->new_buttons.GetEntry(NEW_BUTTONS_REALISTIC_DOWN), std::bind(&SCFlightOptions::onRealistic, this));
+    this->showState(this->realistic_button, config.getBool("Gameplay", "realistic_flight", false));
+}
+
+void SCFlightOptions::onRealistic() {
+    bool realistic = !config.getBool("Gameplay", "realistic_flight", false);
+    config.setBool("Gameplay", "realistic_flight", realistic);
+    config.save("./assets/config.ini");
+    this->showState(this->realistic_button, realistic);
+    printf("OPTIONS: vol realiste %s, enregistre dans ./assets/config.ini\n", realistic ? "oui" : "non");
 }
 
 void SCFlightOptions::open() {

@@ -34,6 +34,13 @@ void RSEntity::InitFromRAM(uint8_t *data, size_t size, std::string name) {
     calcWingArea();
 }
 
+void RSEntity::InitDynamicsFromRAM(uint8_t *data, size_t size) {
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
+    handlers["DYNM"] = std::bind(&RSEntity::parseREAL_OBJT_JETP_DYNM, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+
 BoudingBox *RSEntity::GetBoudingBpx(void) { return &this->bb; }
 
 void RSEntity::CalcBoundingBox(void) {

@@ -35,6 +35,10 @@ float RSAirdens::rawAt(float altitude_m) const {
     if (altitude_m < 0.0f)
         altitude_m = 0.0f;
 
+    if (altitude_m > kMaxAltitude) {
+        altitude_m = kMaxAltitude;
+    }
+
     float idx = altitude_m / kBandMeters;
     size_t i = (size_t)idx;
     if (i >= this->table.size() - 1)
@@ -51,5 +55,5 @@ float RSAirdens::densityAt(float altitude_m) const {
             altitude_m = 0.0f;
         return kSeaLevelDensity * expf(-altitude_m / 8000.0f);
     }
-    return kSeaLevelDensity * this->rawAt(altitude_m) / this->table[0];
+    return this->rawAt(altitude_m) / kRawScale;
 }

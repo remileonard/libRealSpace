@@ -195,6 +195,10 @@ private:
         FLIGHT_CALIBRATE_JOYSTICK_UP = 40,
         FLIGHT_CALIBRATE_JOYSTICK_DOWN = 41,
     };
+    enum NewButtonsImage {
+        NEW_BUTTONS_REALISTIC_UP = 3,
+        NEW_BUTTONS_REALISTIC_DOWN = 4,
+    };
     // GAMEOPT.SHP
     enum GameplayImage {
         GAMEPLAY_UNLIMITED_AMMO_UP = 2,
@@ -287,11 +291,15 @@ private:
     SCToggleButton *terrain_gouraud_button{ nullptr };
     SCToggleButton *object_gouraud_button{ nullptr };
     SCToggleButton *texture_button{ nullptr };
+    SCToggleButton *realistic_button{ nullptr };
+    PakArchive new_buttons;
     std::vector<SCToggleButton *> lod_buttons;
     std::vector<SCToggleButton *> hazing_buttons;
     static const int HAZING_DISTANCES[5];
 
     void onSave();
+    void addRealisticButton();
+    void onRealistic();
     void onTerrainGouraud();
     void onObjectGouraud();
     void onTexture();

@@ -93,4 +93,6 @@ protected:
     void computeThrust() override;
     void processInput() override;
     void checkStatus() override;
+    void updateVelocity() override;
+    void rotateAttitude(float pitch_rad, float yaw_rad, float roll_rad, float dt) override;
 };

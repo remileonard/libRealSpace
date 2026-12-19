@@ -28,12 +28,20 @@ protected:
 
     // --- Coefficients par avion, charges une fois depuis object->entity ---
     bool entity_loaded{false};
+    bool realistic_flight{false};
 
     // Depart en decrochage franc (portance forcee a zero) -- Aero_ComputeLiftAndSideForce loc_481CF.
     // Dans l'ASM il faut EN PLUS difficulte word_70466 > 10 ET option byte_72354 ; ce booleen
     // regroupe ces deux entrees d'etat de jeu (a cabler). La saturation d'incidence + la coupure
     // de force laterale (PHYSICS.md §5.2 cas A) restent actives independamment de ce flag.
     bool realistic_stall{true};
+
+    bool easy_landing{false};
+
+    bool wrecked{false};
+    float wreck_roll{0.0f};
+
+    int roll_mode{1};
 
     RSAirdens airdens;   // table DATA\AIRDENS.TBL, chargee dans loadFromEntity()
 
@@ -57,10 +65,11 @@ protected:
     float stall_alpha_deg{0.0f};         // JDYN champ 9
     float wing_incidence_deg{0.0f};      // JDYN champ 10
     float flap_lift_increment_deg{0.0f}; // JDYN champ 11
-    float pitch_rate_limit_dps{0.0f};    // JDYN champ 15 ("envelope_pitch_limit") : limite de vitesse
-                                          // de tangage dediee, distincte de pitch_rate_gain (champ 8,
-                                          // reutilise pour roulis/lacet, jamais remis en cause) -
-                                          // jamais chargee jusqu'ici, cf. RSEntity.h struct JDYN.
+    float ground_max_sink_ms{0.0f};
+    float ground_max_speed_ms{0.0f};
+    float ground_max_bank_deg{0.0f};
+    float ground_max_nose_up_deg{0.0f};
+    float ground_max_nose_down_deg{0.0f};
     float control_speed_ms{0.0f};        // JDYN champ 17
     float induced_drag_k{0.0f};          // JDYN champ 18
     float lift_gain{0.0f};               // JDYN champ 19
@@ -84,6 +93,8 @@ protected:
     float alpha_deg{0.0f};               // incidence (flux vertical corps)
     float alpha_command_deg{0.0f};
     float beta_deg{0.0f};                // derapage (flux lateral corps)
+    float alpha_total_deg{0.0f};
+    float normal_load_g{0.0f};
     float alpha_eff_deg{0.0f};           // incidence effective (calage aile + volets, bornee decrochage)
     float dynamic_pressure{0.0f};        // q = 1/2 . rho(altitude) . V^2
     Vector3D side_vector{0.0f, 0.0f, 0.0f}; // force laterale (derapage), absente de SCPlane
@@ -93,6 +104,7 @@ protected:
     // rotations incrementales EN PLACE sur ptw. pitch/yaw/roll (SCPlane) sont re-derives de ptw
     // chaque tic ; m_seed_* memorise la derniere valeur ecrite pour detecter une ecriture externe.
     bool orientation_seeded{false};
+    Matrix attitude;
     float m_seed_pitch{0.0f};
     float m_seed_yaw{0.0f};
     float m_seed_roll{0.0f};
@@ -106,9 +118,20 @@ protected:
     float m_seed_z{0.0f};
 
     void loadFromEntity();
+    void loadDynamics();
+    void readDynamics(RSEntity *entity);
+    std::string realisticFileName();
     float airDensity(float altitude_m) const;
     float throttleNotchToThrustFraction(float notch) const;
     float altitudeLapseFraction(float altitude_m) const;
+    static float signedDegrees(float tenths);
+    bool isPlayerPlane();
+    virtual void rotateAttitude(float pitch_rad, float yaw_rad, float roll_rad, float dt);
+    void followAttitude(float dt);
+    float bankDegrees();
+    float nosePitchDegrees();
+    virtual bool gearContactAllowed();
+    void printGearContact(const char *result);
 
     void computeLift() override;
     void computeDrag() override;
@@ -133,6 +156,8 @@ public:
     ~SCJetpPlane();
     void Simulate() override;
     float maxRollRate() override;
+    void cycleRollMode();
+    void refreshDynamics();
     Vector3D worldVelocity() override { return this->velocity; }
     float forwardSpeedPerTick() override { return this->tps > 0 ? this->vz / (float) this->tps : this->vz; }
 };

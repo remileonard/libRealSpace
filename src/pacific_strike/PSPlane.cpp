@@ -300,6 +300,14 @@ int PSPlane::isOnRunWay() {
     return SCPlane::isOnRunWay();
 }
 
+bool PSPlane::gearContactAllowed() {
+    float deck = 0.0f;
+    if (static_cast<PSArea *>(this->area)->carrierDeckAt(this->x, this->z, deck)) {
+        return true;
+    }
+    return SCJetpPlane::gearContactAllowed();
+}
+
 // DamageSys_PercentOfSystem_41595 : 100 * dégâts / points du système
 int PSPlane::systemDamagePercent(const std::string &name) {
     for (auto &system : this->object->entity->sysm) {

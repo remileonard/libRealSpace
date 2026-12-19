@@ -845,6 +845,43 @@ void WOGPlane::checkStatus() {
     }
 }
 
+void WOGPlane::updateVelocity() {
+    float dt = GameTimer::getInstance().getDeltaTime();
+    if (dt <= 0.0f) {
+        dt = 1.0f / 30.0f;
+    }
+    if (this->on_ground && this->status > MEXPLODE) {
+        this->acceleration.x = 0.0f;
+        float pitchRad = tenthOfDegreeToRad(this->pitch);
+        float cosPitch = cosf(pitchRad);
+        if (cosPitch == 0.0f) {
+            cosPitch = 0.0001f;
+        }
+        float floorVy = this->vz * sinf(pitchRad) / cosPitch;
+        if (this->vy + this->acceleration.y * dt < floorVy) {
+            this->acceleration.y = (floorVy - this->vy) / dt;
+        }
+    }
+    Matrix rot = this->ptw;
+    rot.v[3][0] = 0.0f;
+    rot.v[3][1] = 0.0f;
+    rot.v[3][2] = 0.0f;
+    this->velocity += this->acceleration.transformPoint(rot) * dt;
+}
+
+void WOGPlane::rotateAttitude(float pitch_rad, float yaw_rad, float roll_rad, float dt) {
+    if (pitch_rad != 0.0f) {
+        this->ptw.rotateM(pitch_rad, 1, 0, 0);
+    }
+    if (yaw_rad != 0.0f) {
+        this->ptw.rotateM(yaw_rad, 0, 1, 0);
+    }
+    if (roll_rad != 0.0f) {
+        this->ptw.rotateM(roll_rad, 0, 0, 1);
+    }
+    this->attitude = this->ptw;
+}
+
 void WOGPlane::burnFuelAndOil(float dt) {
     if (this->fuel_kg > 0.0f && this->oil > 0.0f) {
         float burn = 0.0f;

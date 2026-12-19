@@ -1868,7 +1868,7 @@ void SCCockpit::Update() {
         
     }
     oss.str("");
-    oss << std::setw(2) << std::fixed << std::setprecision(1) << this->g_load;
+    oss << std::setw(2) << std::fixed << std::setprecision(1) << (std::min)(this->g_load, 9.0f);
     this->hud_text_tags["GFRC"]= oss.str()+"G";
     oss.str("");
     oss << std::setw(2) << std::fixed << std::setprecision(1) << (float)this->player_plane->object->entity->jdyn->max_g;

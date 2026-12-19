@@ -1900,6 +1900,10 @@ void SCStrike::openFlightOptions() {
 void SCStrike::closeFlightOptions() {
     this->pause_simu = this->options_pause_before;
     Game->direct_mouse_control = this->options_mouse_before;
+    SCJetpPlane *jet = dynamic_cast<SCJetpPlane *>(this->player_plane);
+    if (jet != nullptr) {
+        jet->refreshDynamics();
+    }
 }
 
 void SCStrike::renderFlightOptions() {
