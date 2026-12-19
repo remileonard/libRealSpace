@@ -2498,13 +2498,19 @@ void SCCockpit::RenderTextTags(Point2D position, FrameBuffer *fb, CHUD *hud, RSF
     printTTAG(position, hud->TTAG->FLAP, "FLAP", fb, font);
     printTTAG(position, hud->TTAG->SPDB, "SPDB", fb, font);
     printTTAG(position, hud->TTAG->THRO, "THRO", fb, font);
-    printTTAG(position, hud->TTAG->CALA, "CALA", fb, font);
+    if (this->show_tapes) {
+        printTTAG(position, hud->TTAG->CALA, "CALA", fb, font);
+    }
     alti = {position.x+hud->ALTI->x, position.y+hud->ALTI->y};
     
-    this->RenderAltiBandRoll(alti, fb, font, hud->ALTI);
+    if (this->show_tapes) {
+        this->RenderAltiBandRoll(alti, fb, font, hud->ALTI);
+    }
     alti = {position.x+hud->ASPD->x, position.y+hud->ASPD->y};
     
-    this->RenderSpeedBandRoll(alti, fb, font, hud->ASPD);
+    if (this->show_tapes) {
+        this->RenderSpeedBandRoll(alti, fb, font, hud->ASPD);
+    }
     alti = {position.x-(hud->HEAD->width/2), position.y+hud->HEAD->y};
     this->RenderHeadingCompas(alti, fb, font,hud->HEAD);
     Point2D pitch_ladder_size = {
@@ -2516,7 +2522,7 @@ void SCCockpit::RenderTextTags(Point2D position, FrameBuffer *fb, CHUD *hud, RSF
     Vector3D up(this->player_plane->ptw.v[1][0], this->player_plane->ptw.v[1][1], this->player_plane->ptw.v[1][2]);
     Point2D nose_point;
     Point2D raised_point;
-    if (this->projectDirectionToHud(nose, position, hud, nose_point) && this->projectDirectionToHud(nose + up * calibration, position, hud, raised_point)) {
+    if (this->show_ladder && this->projectDirectionToHud(nose, position, hud, nose_point) && this->projectDirectionToHud(nose + up * calibration, position, hud, raised_point)) {
         float focal = (float)(nose_point.y - raised_point.y) / calibration;
         this->RenderPitchLadder(nose_point, position, pitch_ladder_size, focal, fb, hud->LADD, font);
     }
@@ -2885,6 +2891,108 @@ SCMissionActors *SCCockpit::targetActor() {
 
 // Cockpit_WarningsAndSeekerTone_15FD3 (SOUND_EFFECTS.md § 2.3) : la première alarme vraie parle, une fois tant qu'elle dure ;
 // puis la tonalité du missile IR choisi : accrochage (effet 7) ou recherche (effet 6).
+void SCCockpit::refreshOptions() {
+    Config &config = Config::getInstance();
+    this->show_ladder = config.getBool("Cockpit", "ladder", true);
+    this->show_tapes = config.getBool("Cockpit", "tapes", true);
+    this->g_effects = config.getBool("Cockpit", "g_effects", true);
+    this->sun_glare = config.getBool("Cockpit", "sun_glare", true);
+    printf("COCKPIT: echelle %d, bandes %d, effets de G %d, soleil %d\n", this->show_ladder, this->show_tapes, this->g_effects, this->sun_glare);
+}
+
+void SCCockpit::showBlackPhase() {
+    const RSCockpit::FadeSettings &fade = this->cockpit->fade_settings;
+    if (this->g_reserve >= fade.grey_end) {
+        this->screen_effect.saturation = 1.0f - (fade.reserve - this->g_reserve) / (fade.reserve - fade.grey_end);
+        return;
+    }
+    this->screen_effect.saturation = 0.0f;
+    this->screen_effect.fade = 1.0f - this->g_reserve / fade.grey_end;
+    this->screen_effect.color = {0.0f, 0.0f, 0.0f};
+}
+
+void SCCockpit::showRedPhase() {
+    const RSCockpit::FadeSettings &fade = this->cockpit->fade_settings;
+    this->screen_effect.fade = (fade.reserve - this->g_reserve) / fade.reserve;
+    this->screen_effect.color = fade.negative_color;
+}
+
+void SCCockpit::recoverReserve(float seconds) {
+    const RSCockpit::FadeSettings &fade = this->cockpit->fade_settings;
+    this->g_reserve = (std::min)(fade.reserve, this->g_reserve + fade.recovery_rate * seconds);
+}
+
+void SCCockpit::updateGEffect(float seconds) {
+    const RSCockpit::FadeSettings &fade = this->cockpit->fade_settings;
+    bool was_black = this->black_phase;
+    bool was_red = this->red_phase;
+    if (!this->black_phase && !this->red_phase) {
+        this->g_reserve = fade.reserve;
+    }
+    if (this->g_load > fade.positive_g && !this->red_phase) {
+        this->g_reserve = (std::max)(0.0f, this->g_reserve - fade.positive_rate * (this->g_load - fade.positive_g) * seconds);
+        this->black_phase = true;
+    } else if (this->g_load < fade.negative_g && !this->black_phase) {
+        this->g_reserve = (std::max)(0.0f, this->g_reserve - fade.negative_rate * (this->g_load - fade.negative_g) * seconds);
+        this->red_phase = true;
+    } else if (this->black_phase || this->red_phase) {
+        this->recoverReserve(seconds);
+        if (this->g_reserve >= fade.reserve) {
+            this->black_phase = false;
+            this->red_phase = false;
+        }
+    }
+    if (this->black_phase) {
+        this->showBlackPhase();
+    }
+    if (this->red_phase) {
+        this->showRedPhase();
+    }
+    if (was_black != this->black_phase) {
+        printf("COCKPIT: voile noir %s a %.1f g\n", this->black_phase ? "commence" : "termine", this->g_load);
+    }
+    if (was_red != this->red_phase) {
+        printf("COCKPIT: voile rouge %s a %.1f g\n", this->red_phase ? "commence" : "termine", this->g_load);
+    }
+}
+
+void SCCockpit::updateSunGlare(Vector3D look) {
+    const RSCockpit::FadeSettings &fade = this->cockpit->fade_settings;
+    Vector3D sun = this->current_mission->world->sun_position;
+    sun.Normalize();
+    look.Normalize();
+    float cosine = look.x * sun.x + look.y * sun.y + look.z * sun.z;
+    float angle = radToDegree(acosf((std::max)(-1.0f, (std::min)(1.0f, cosine))));
+    bool visible = angle <= fade.glare_angle;
+    if (visible) {
+        this->screen_effect.fade = fade.glare_level * (1.0f - angle / fade.glare_angle);
+        this->screen_effect.color = fade.glare_color;
+    }
+    if (visible != this->glare_visible) {
+        printf("COCKPIT: eblouissement %s, soleil a %.1f degres\n", visible ? "commence" : "termine", angle);
+    }
+    this->glare_visible = visible;
+}
+
+void SCCockpit::updateScreenEffect(Vector3D look, bool cockpit_view, float seconds) {
+    this->screen_effect = ScreenEffect();
+    if (!this->cockpit->has_fade || !cockpit_view) {
+        this->glare_visible = false;
+        return;
+    }
+    if (!this->g_effects) {
+        this->black_phase = false;
+        this->red_phase = false;
+    } else if (!this->glare_visible) {
+        this->updateGEffect(seconds);
+    }
+    if (this->sun_glare && this->current_mission->world->has_sun && !this->black_phase && !this->red_phase) {
+        this->updateSunGlare(look);
+    } else {
+        this->glare_visible = false;
+    }
+}
+
 void SCCockpit::updateWarnings() {
     if (this->warnings_mission != this->current_mission) {
         this->warnings_mission = this->current_mission;

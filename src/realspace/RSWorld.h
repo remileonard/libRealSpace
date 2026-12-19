@@ -7,6 +7,7 @@
 //
 #pragma once
 
+#include "../commons/Matrix.h"
 #include "../commons/IFFSaxLexer.h"
 #include "RSCameraCOMP.h"
 
@@ -95,6 +96,8 @@ public:
     uint16_t light_percent{0};
     uint16_t light_weight{0};
     int16_t light_direction[3]{0, 0, 0};
+    bool has_sun{false};
+    Vector3D sun_position{0.0f, 0.0f, 0.0f};
     std::vector<RSCameraDef> cameras;
     std::vector<RSCameraSequence> cameraSequences;
     RSWorld();

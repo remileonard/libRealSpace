@@ -158,6 +158,24 @@ protected:
     
     std::vector<uint8_t> FADE;
 
+public:
+    struct FadeSettings {
+        float positive_g{0.0f};
+        float positive_rate{0.0f};
+        float negative_g{0.0f};
+        float negative_rate{0.0f};
+        float recovery_rate{0.0f};
+        float reserve{0.0f};
+        float grey_end{0.0f};
+        Vector3D negative_color{0.0f, 0.0f, 0.0f};
+        float glare_level{0.0f};
+        float glare_angle{0.0f};
+        Vector3D glare_color{0.0f, 0.0f, 0.0f};
+    };
+    bool has_fade{false};
+    FadeSettings fade_settings;
+
+protected:
     // Chunks du FORM CKPT ; Pacific Strike a les siens (PSCockpitDef).
     virtual void parseCKPT(uint8_t* data, size_t size);
     void parseINFO(uint8_t* data, size_t size);

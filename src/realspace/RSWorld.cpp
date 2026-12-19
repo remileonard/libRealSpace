@@ -49,7 +49,21 @@ void RSWorld::parseWRLD_TERA(uint8_t *data, size_t size) {IFFSaxLexer lexer;
     this->tera = stream.ReadStringNoSize(size);
 }
 
-void RSWorld::parseWRLD_SKYS(uint8_t *data, size_t size) {}
+void RSWorld::parseWRLD_SKYS(uint8_t *data, size_t size) {
+    ByteStream stream(data, size);
+    size_t count = size / 20;
+    for (size_t i = 0; i < count; i++) {
+        std::string name = stream.ReadString(8);
+        float east = stream.ReadFixedFloatLE();
+        float north = stream.ReadFixedFloatLE();
+        float up = stream.ReadFixedFloatLE();
+        if (strcmp(name.c_str(), "SUN") == 0) {
+            this->sun_position = {east, up, -north};
+            this->has_sun = true;
+            printf("WORLD: soleil en (%.1f, %.1f, %.1f)\n", this->sun_position.x, this->sun_position.y, this->sun_position.z);
+        }
+    }
+}
 
 void RSWorld::parseWRLD_GLNT(uint8_t *data, size_t size) {}
 

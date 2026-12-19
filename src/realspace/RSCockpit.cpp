@@ -498,4 +498,25 @@ void RSCockpit::parseMONI_INST_MWRN_SHAP(uint8_t* data, size_t size) {
 }
 void RSCockpit::parseFADE(uint8_t* data, size_t size) {
     this->FADE = std::vector<uint8_t>(data, data + size);
+    ByteStream stream(data, size);
+    FadeSettings &fade = this->fade_settings;
+    fade.positive_g = stream.ReadFixedFloatLE();
+    float positive_reference = stream.ReadFixedFloatLE();
+    fade.negative_g = stream.ReadFixedFloatLE();
+    float negative_reference = stream.ReadFixedFloatLE();
+    float reference_rate = stream.ReadFixedFloatLE();
+    fade.recovery_rate = stream.ReadFixedFloatLE();
+    fade.reserve = stream.ReadFixedFloatLE();
+    fade.grey_end = stream.ReadFixedFloatLE();
+    fade.negative_color.x = stream.ReadByte() / 63.0f;
+    fade.negative_color.y = stream.ReadByte() / 63.0f;
+    fade.negative_color.z = stream.ReadByte() / 63.0f;
+    fade.glare_level = stream.ReadFixedFloatLE();
+    fade.glare_angle = stream.ReadFixedFloatLE();
+    fade.glare_color.x = stream.ReadByte() / 63.0f;
+    fade.glare_color.y = stream.ReadByte() / 63.0f;
+    fade.glare_color.z = stream.ReadByte() / 63.0f;
+    fade.positive_rate = reference_rate / (positive_reference - fade.positive_g);
+    fade.negative_rate = reference_rate / (negative_reference - fade.negative_g);
+    this->has_fade = true;
 }

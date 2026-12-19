@@ -37,6 +37,14 @@ protected:
     bool hud_pull_up{false};
     bool hud_stall{false};
     bool hud_fuel{false};
+    bool show_ladder{true};
+    bool show_tapes{true};
+    bool g_effects{true};
+    bool sun_glare{true};
+    bool black_phase{false};
+    bool red_phase{false};
+    bool glare_visible{false};
+    float g_reserve{0.0f};
     bool palette_lut_dirty = true;
 
     int warnings_frames{0};
@@ -76,12 +84,23 @@ protected:
     void RenderMFDSRadarSingleTargetImplementation(Point2D pmfd_left, float range, const char *mode_name, bool air_mode, FrameBuffer *fb);
     void BuildPaletteLUT();
     void updateWarnings();
+    void updateGEffect(float seconds);
+    void updateSunGlare(Vector3D look);
+    void showBlackPhase();
+    void showRedPhase();
+    void recoverReserve(float seconds);
     void sayBetty(size_t entry, const char *reason);
     float pullUpLoadFactor();
     SCMissionActors *targetActor();
     void printTTAG(Point2D pos, HUD_POS &tag, std::string name, FrameBuffer *fb, RSFont *font);
     
 public:
+    struct ScreenEffect {
+        float saturation{1.0f};
+        float fade{0.0f};
+        Vector3D color{0.0f, 0.0f, 0.0f};
+    };
+    ScreenEffect screen_effect;
     VGAPalette palette;
     RSCockpit* cockpit{nullptr};
     Vector3D eyePosition();
@@ -161,6 +180,8 @@ public:
     ~SCCockpit();
     virtual void init();
     void Update();
+    void refreshOptions();
+    void updateScreenEffect(Vector3D look, bool cockpit_view, float seconds);
     virtual void Render(CockpitFace face);
     void RenderHUD();
     void RenderHUD(Point2D position, FrameBuffer *fb);

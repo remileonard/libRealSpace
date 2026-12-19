@@ -1083,6 +1083,7 @@ void SCStrike::initCockpit() {
     this->cockpit = this->createCockpit();
     this->cockpit->player_plane = this->player_plane;
     this->cockpit->init();
+    this->cockpit->refreshOptions();
     this->cockpit->current_mission = this->current_mission;
     this->cockpit->nav_point_id = &this->nav_point_id;
     delete this->virtual_cockpit;
@@ -1618,6 +1619,7 @@ void SCStrike::runFrame(void) {
     } break;
     }
     this->afterCameraPlaced();
+    this->updateScreenEffect();
     if (this->virtual_cockpit != nullptr) {
         this->virtual_cockpit->beginFrame();
     }
@@ -1904,6 +1906,32 @@ void SCStrike::closeFlightOptions() {
     if (jet != nullptr) {
         jet->refreshDynamics();
     }
+    this->cockpit->refreshOptions();
+}
+
+void SCStrike::updateScreenEffect() {
+    bool options_open = this->flight_options != nullptr && this->flight_options->is_open;
+    bool cockpit_view = false;
+    switch (this->camera_mode) {
+    case View::FRONT:
+    case View::RIGHT:
+    case View::LEFT:
+    case View::REAR:
+    case View::REAL:
+    case View::EYE_ON_TARGET:
+    case View::CONTROLLER_LOOK:
+        cockpit_view = true;
+        break;
+    default:
+        break;
+    }
+    float seconds = 0.0f;
+    if (!this->pause_simu) {
+        seconds = GameTimer::getInstance().getDeltaTime();
+    }
+    this->cockpit->updateScreenEffect(camera->getForward(), cockpit_view && !options_open, seconds);
+    const SCCockpit::ScreenEffect &effect = this->cockpit->screen_effect;
+    Screen->setScreenEffect(effect.saturation, effect.fade, effect.color.x, effect.color.y, effect.color.z);
 }
 
 void SCStrike::renderFlightOptions() {

@@ -126,6 +126,7 @@ protected:
     void findTarget();
     void registerSimulatorInputs();
     void openFlightOptions();
+    void updateScreenEffect();
     void closeFlightOptions();
     void renderFlightOptions();
     void stopAllSounds(const char *reason);
