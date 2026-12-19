@@ -1254,11 +1254,8 @@ void SCCockpit::RenderRAWSBig(Point2D pmfd_left = {84, 112}, FrameBuffer *fb = n
     for (int y = pmfd_left.y; y < bottom_right.y; y++) {
         fb->line(pmfd_left.x, y, bottom_right.x, y, 0);
     }
-    
-    
-    int heading = (int)this->heading;
-    heading = (heading) % 360;
-    float headingRad = heading / 180.0f * (float)M_PI;
+
+    float headingRad = degreeToRad(this->heading);
     int rsize = this->cockpit->MONI.INST.RAWS.ZOOM.GetWidth() / 2;
     for (auto contact : this->current_mission->actors) {
         this->IdentifyRAWSContact(contact, fb, headingRad, pmfd_left, raws_size, true, rsize);
@@ -1353,16 +1350,15 @@ void SCCockpit::IdentifyRAWSContact(SCMissionActors *contact, FrameBuffer *fb = 
             }
         }
         if (distance < max_range) {
-            float scale = 10.0f;
-            scale = (distance / max_range) * rsize;
-            Point2D p = {(int)(roa_dir.x * scale), (int)(roa_dir.y * scale)};
-            Point2D rotatedPos = p.rotateAroundPoint({0, 0}, headingRad);
-            Point2D raw_pos = {
-                pmfd_left.x + (raws_size.x / 2) + rotatedPos.x,
-                pmfd_left.y + (raws_size.y / 2) + rotatedPos.y
-            };
-            this->cockpit->MONI.INST.RAWS.SYMB.GetShape(radar_index)->SetPosition(&raw_pos);
-            fb->drawShape(this->cockpit->MONI.INST.RAWS.SYMB.GetShape(radar_index));
+            float scale = (distance / max_range) * rsize;
+            float ahead = roa_dir.x * sinf(headingRad) - roa_dir.y * cosf(headingRad);
+            float right = roa_dir.x * cosf(headingRad) + roa_dir.y * sinf(headingRad);
+            RLEShape *symbol = this->cockpit->MONI.INST.RAWS.SYMB.GetShape(radar_index);
+            Point2D raw_pos;
+            raw_pos.x = pmfd_left.x + (raws_size.x / 2) + (int)lroundf(right * scale) - symbol->leftDist;
+            raw_pos.y = pmfd_left.y + (raws_size.y / 2) - (int)lroundf(ahead * scale) - symbol->topDist;
+            symbol->SetPosition(&raw_pos);
+            fb->drawShape(symbol);
         }
     }
     
@@ -1386,12 +1382,8 @@ void SCCockpit::RenderRAWS(Point2D pmfd_left = {84, 112}, FrameBuffer *fb = null
     for (int y = pmfd_left.y; y < bottom_right.y; y++) {
         fb->line(pmfd_left.x, y, bottom_right.x, y, 0);
     }
-    
-    int heading = (int)this->heading;
-    heading -= 360;
-    heading += 90;
-    heading = (heading + 360) % 360;
-    float headingRad = heading / 180.0f * (float)M_PI;
+
+    float headingRad = degreeToRad(this->heading);
     int rsize = this->cockpit->MONI.INST.RAWS.NORM.GetWidth() / 2;
     for (auto contact : this->current_mission->actors) {
         this->IdentifyRAWSContact(contact, fb, headingRad, pmfd_left, raws_size, false, rsize);
@@ -2375,6 +2367,9 @@ void SCCockpit::RenderHUD(Point2D position, FrameBuffer *fb) {
         default:
         break;
     }
+    if (hud != nullptr) {
+        this->RenderVelocityVector(position, fb, hud);
+    }
     if (this->player_plane->weaps_load.size() > 0 &&
         this->player_plane->weaps_load[this->player_plane->selected_weapon] != nullptr) {
         int weapon_id = this->player_plane->weaps_load[this->player_plane->selected_weapon]->objct->wdat->weapon_id;
@@ -2411,6 +2406,58 @@ void SCCockpit::RenderHUD(Point2D position, FrameBuffer *fb) {
         }
     }    
 }
+bool SCCockpit::projectDirectionToHud(Vector3D direction, Point2D position, CHUD *hud, Point2D &point) {
+    Vector3D origin = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+    if (!this->is_3d_cockpit) {
+        origin = this->eyePosition();
+    }
+    direction.Normalize();
+    int x = 0;
+    int y = 0;
+    if (!this->projectToScreenUnclamped(origin + direction * 5000.0f, x, y)) {
+        return false;
+    }
+    if (!this->is_3d_cockpit) {
+        x = x - hud->HINF->center_x + (hud->HINF->right - hud->HINF->left) / 2 + position.x + hud->HINF->left;
+        y = y - hud->HINF->center_y + (hud->HINF->bottom - hud->HINF->top) / 2 + position.y + hud->HINF->top;
+    }
+    point.x = x;
+    point.y = y;
+    return true;
+}
+
+void SCCockpit::RenderVelocityVector(Point2D position, FrameBuffer *fb, CHUD *hud) {
+    CHUD_SHAPE *vector = hud->LADD->VECT;
+    if (vector == nullptr || vector->SHAP == nullptr) {
+        return;
+    }
+    Vector3D direction = this->player_plane->worldVelocity();
+    if (direction.Length() < 1.0f) {
+        direction = this->player_plane->forward;
+    }
+    Point2D point;
+    if (!this->projectDirectionToHud(direction, position, hud, point)) {
+        return;
+    }
+    int left = 0;
+    int right = fb->width - 1;
+    int top = 0;
+    int bottom = fb->height - 1;
+    if (!this->is_3d_cockpit) {
+        left = position.x + hud->HINF->left;
+        right = position.x + hud->HINF->right;
+        top = position.y + hud->HINF->top;
+        bottom = position.y + hud->HINF->bottom;
+    }
+    if (point.x < left || point.x > right || point.y < top || point.y > bottom) {
+        return;
+    }
+    point.x -= vector->SHAP->leftDist;
+    point.y -= vector->SHAP->topDist;
+    vector->SHAP->SetPosition(&point);
+    fb->drawShapeWithBox(vector->SHAP, left, right, top, bottom);
+}
+
 void SCCockpit::RenderTextTags(Point2D position, FrameBuffer *fb, CHUD *hud, RSFont *font) {
     if (!fb) {
         fb = VGA.getFrameBuffer();
@@ -2444,7 +2491,15 @@ void SCCockpit::RenderTextTags(Point2D position, FrameBuffer *fb, CHUD *hud, RSF
         (hud->LADD->ladd_half_width + hud->LADD->ladd_text_spacer)*2+hud->LADD->ladd_space_in_line+20,
         hud->LADD->ladd_height * 5
     };
-    this->RenderPitchLadder(position, pitch_ladder_size, fb, hud->LADD, font);    
+    const float calibration = tanf(degreeToRad(20.0f));
+    Vector3D nose = this->player_plane->forward;
+    Vector3D up(this->player_plane->ptw.v[1][0], this->player_plane->ptw.v[1][1], this->player_plane->ptw.v[1][2]);
+    Point2D nose_point;
+    Point2D raised_point;
+    if (this->projectDirectionToHud(nose, position, hud, nose_point) && this->projectDirectionToHud(nose + up * calibration, position, hud, raised_point)) {
+        float focal = (float)(nose_point.y - raised_point.y) / calibration;
+        this->RenderPitchLadder(nose_point, position, pitch_ladder_size, focal, fb, hud->LADD, font);
+    }
 }
 
 void SCCockpit::RenderAltiBandRoll(Point2D alti_top_left, FrameBuffer *fb, RSFont *sfont, CHUD_SHAPE *alti_band) {
@@ -2575,24 +2630,27 @@ void SCCockpit::RenderHeadingCompas(Point2D heading_top_left, FrameBuffer *fb, R
     fb->drawShape(heading_band->SHP2);
     //fb->rect_slow(heading_top_left.x, heading_top_left.y, bottom_right.x, bottom_right.y, 223);
 }
-void SCCockpit::RenderPitchLadder(Point2D center, Point2D clip_size, FrameBuffer *fb, SLADD *ladd, RSFont *ft) {
+void SCCockpit::RenderPitchLadder(Point2D center, Point2D clip_center, Point2D clip_size, float focal, FrameBuffer *fb, SLADD *ladd, RSFont *ft) {
     if (!fb)   fb = VGA.getFrameBuffer();
     if (!ladd) return;
 
-    const int bx1 = center.x - clip_size.x / 2;
-    const int bx2 = center.x + clip_size.x / 2;
-    const int by1 = center.y - clip_size.y / 2;
-    const int by2 = center.y + clip_size.y / 2;
+    const int bx1 = clip_center.x - clip_size.x / 2;
+    const int bx2 = clip_center.x + clip_size.x / 2;
+    const int by1 = clip_center.y - clip_size.y / 2;
+    const int by2 = clip_center.y + clip_size.y / 2;
 
     const float rollRad   = this->roll * (float)M_PI / 180.0f;
-    const float pixPerDeg = (float)ladd->ladd_height / 5.0f;
     const int   halfGap   = ladd->ladd_space_in_line / 2;
     const int   color     = 223;
 
     std::string txt;
 
     for (int angle = 90; angle >= -90; angle -= 5) {
-        const int lineY = center.y + (int)((this->pitch - (float)angle) * pixPerDeg);
+        const float offset = this->pitch - (float)angle;
+        if (fabsf(offset) > 45.0f) {
+            continue;
+        }
+        const int lineY = center.y + (int)lroundf(focal * tanf(degreeToRad(offset)));
 
         if (angle == 0) {
             // Horizon line: solid, slightly wider than the other bars

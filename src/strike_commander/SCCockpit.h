@@ -178,10 +178,12 @@ public:
     virtual void SetCommActorTarget(int target);
     virtual int CommMessageId(int line);
     void RenderTextTags(Point2D position, FrameBuffer *fb, CHUD *hud, RSFont *font);
+    bool projectDirectionToHud(Vector3D direction, Point2D position, CHUD *hud, Point2D &point);
+    void RenderVelocityVector(Point2D position, FrameBuffer *fb, CHUD *hud);
     void RenderAltiBandRoll(Point2D alti_top_left, FrameBuffer *fb, RSFont *font, CHUD_SHAPE *alti_band_roll);
     void RenderSpeedBandRoll(Point2D speed_top_left, FrameBuffer *fb, RSFont *sfont, CHUD_SHAPE *speed_band);
     void RenderHeadingCompas(Point2D heading_top_left, FrameBuffer *fb, RSFont *sfont, CHUD_SHAPE *heading_compas);
-    void RenderPitchLadder(Point2D center, Point2D clip_size, FrameBuffer *fb, SLADD *ladd, RSFont *ft);
+    void RenderPitchLadder(Point2D center, Point2D clip_center, Point2D clip_size, float focal, FrameBuffer *fb, SLADD *ladd, RSFont *ft);
     bool RenderOverlayAnimation(RSImageSet *overlay_animation);
     bool RenderEjectionAnimation();
     bool RenderCrashAnimationP1();
