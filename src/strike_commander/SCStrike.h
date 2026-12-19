@@ -147,6 +147,7 @@ protected:
     void checkPadlockView();
     bool isChaseView() const;
     bool isExternalView() const;
+    bool isOutsideCockpit() const;
     bool isActorGone(SCMissionActors *actor) const;
     void updateCameraDistance();
     void updateExternalOrbit(float stick_x, float stick_y);

@@ -767,6 +767,23 @@ bool SCStrike::isExternalView() const {
     return this->camera_mode == View::CAM_DIRECTOR && director->hasStrikeCameras() && director->activeCameraType() == RSCameraType::RSCAM_ROTA;
 }
 
+bool SCStrike::isOutsideCockpit() const {
+    switch (this->camera_mode) {
+    case View::CAM_DIRECTOR:
+    case View::MISSILE_CAM:
+    case View::TARGET:
+    case View::OBJECT:
+    case View::AUTO_PILOT:
+    case View::FOLLOW:
+    case View::CRASH_VIEW_P3:
+    case View::EJECT_VIEW_P2:
+    case View::EJECT_VIEW_P3:
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool SCStrike::isActorGone(SCMissionActors *actor) const {
     if (actor == this->current_mission->player) {
         return false;
@@ -2005,7 +2022,11 @@ void SCStrike::runFrame(void) {
         return;
     }
 
-    renderScene(Renderer.width, Renderer.height, verticalOffset, false);
+    float vertical_offset = this->verticalOffset;
+    if (this->isOutsideCockpit() && this->current_mission->camera_director->hasStrikeCameras()) {
+        vertical_offset = 0.0f;
+    }
+    renderScene(Renderer.width, Renderer.height, vertical_offset, false);
     this->afterFrameRendered();
     if (this->flight_options != nullptr && this->flight_options->is_open) {
         this->renderFlightOptions();
