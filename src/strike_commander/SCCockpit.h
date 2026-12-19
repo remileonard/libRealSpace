@@ -34,6 +34,9 @@ protected:
     bool betty_pull_up{false};
     bool betty_stall{false};
     bool betty_fuel{false};
+    bool hud_pull_up{false};
+    bool hud_stall{false};
+    bool hud_fuel{false};
     bool palette_lut_dirty = true;
 
     int warnings_frames{0};
@@ -180,6 +183,7 @@ public:
     void RenderTextTags(Point2D position, FrameBuffer *fb, CHUD *hud, RSFont *font);
     bool projectDirectionToHud(Vector3D direction, Point2D position, CHUD *hud, Point2D &point);
     void RenderVelocityVector(Point2D position, FrameBuffer *fb, CHUD *hud);
+    void RenderHudWarning(Point2D position, FrameBuffer *fb, CHUD *hud, CHUD_SHAPE *warning);
     void RenderAltiBandRoll(Point2D alti_top_left, FrameBuffer *fb, RSFont *font, CHUD_SHAPE *alti_band_roll);
     void RenderSpeedBandRoll(Point2D speed_top_left, FrameBuffer *fb, RSFont *sfont, CHUD_SHAPE *speed_band);
     void RenderHeadingCompas(Point2D heading_top_left, FrameBuffer *fb, RSFont *sfont, CHUD_SHAPE *heading_compas);

@@ -2369,6 +2369,15 @@ void SCCockpit::RenderHUD(Point2D position, FrameBuffer *fb) {
     }
     if (hud != nullptr) {
         this->RenderVelocityVector(position, fb, hud);
+        if (this->hud_pull_up) {
+            this->RenderHudWarning(position, fb, hud, hud->COLL);
+        }
+        if (this->hud_stall) {
+            this->RenderHudWarning(position, fb, hud, hud->STAL);
+        }
+        if (this->hud_fuel) {
+            this->RenderHudWarning(position, fb, hud, hud->FUEL);
+        }
     }
     if (this->player_plane->weaps_load.size() > 0 &&
         this->player_plane->weaps_load[this->player_plane->selected_weapon] != nullptr) {
@@ -2424,6 +2433,17 @@ bool SCCockpit::projectDirectionToHud(Vector3D direction, Point2D position, CHUD
     point.x = x;
     point.y = y;
     return true;
+}
+
+void SCCockpit::RenderHudWarning(Point2D position, FrameBuffer *fb, CHUD *hud, CHUD_SHAPE *warning) {
+    if (warning == nullptr || warning->SHAP == nullptr) {
+        return;
+    }
+    Point2D corner;
+    corner.x = position.x - warning->SHAP->leftDist;
+    corner.y = position.y - warning->SHAP->topDist;
+    warning->SHAP->SetPosition(&corner);
+    fb->drawShapeWithBox(warning->SHAP, position.x + hud->HINF->left, position.x + hud->HINF->right, position.y + hud->HINF->top, position.y + hud->HINF->bottom);
 }
 
 void SCCockpit::RenderVelocityVector(Point2D position, FrameBuffer *fb, CHUD *hud) {
@@ -2876,6 +2896,12 @@ void SCCockpit::updateWarnings() {
         this->seeker_tone = -1;
     }
     this->warnings_frames++;
+    RSEntity *entity = this->player_plane->object->entity;
+    float load_factor = this->pullUpLoadFactor();
+    this->hud_pull_up = load_factor > 4.0f && this->warnings_frames > 2;
+    this->hud_stall = this->player_plane->wing_stall != 0;
+    bool low_fuel = entity->jdyn != nullptr && (float)this->player_plane->GetFuel() < (float)entity->jdyn->fuel_capacity / 8.0f;
+    this->hud_fuel = low_fuel && !this->hud_stall;
     SCMissionActors *player = this->current_mission->player;
     bool missile_on_player = false;
     for (auto actor : this->current_mission->actors) {
@@ -2899,8 +2925,7 @@ void SCCockpit::updateWarnings() {
         }
     } else {
         this->betty_missile = false;
-        float load_factor = this->pullUpLoadFactor();
-        if (load_factor > 4.0f && this->warnings_frames > 2) {
+        if (this->hud_pull_up) {
             if (!this->betty_pull_up) {
                 this->betty_pull_up = true;
                 printf("COCKPIT: sortie de piqué à %.1f g\n", load_factor);
@@ -2908,15 +2933,13 @@ void SCCockpit::updateWarnings() {
             }
         } else {
             this->betty_pull_up = false;
-            if (this->player_plane->wing_stall != 0) {
+            if (this->hud_stall) {
                 if (!this->betty_stall) {
                     this->betty_stall = true;
                     this->sayBetty(0, "decrochage");
                 }
             } else {
                 this->betty_stall = false;
-                RSEntity *entity = this->player_plane->object->entity;
-                bool low_fuel = entity->jdyn != nullptr && (float)this->player_plane->GetFuel() < (float)entity->jdyn->fuel_capacity / 8.0f;
                 if (low_fuel) {
                     if (!this->betty_fuel) {
                         this->betty_fuel = true;
