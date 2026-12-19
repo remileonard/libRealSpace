@@ -201,3 +201,38 @@ void SCOrbitCamera::tick(float dt, Vector3D &out_pos, Vector3D &out_aim, Vector3
                out_aim.x, out_aim.y, out_aim.z);
     }
 }
+
+float SCOrbitCamera::actorRadius(SCMissionActors *actor) {
+    return SCOrbitCamera::actorEntity(actor)->model_radius;
+}
+
+float SCOrbitCamera::verticalFov(float corner_angle) {
+    const float half_width = 160.0f;
+    const float half_height = 100.0f;
+    const float pixel_aspect = 213.0f / 256.0f;
+    float focal = sqrtf(half_width * half_width + half_height * half_height) / tanf(degreeToRad(corner_angle));
+    return 2.0f * radToDegree(atanf(half_height / (focal * pixel_aspect)));
+}
+
+Vector3D SCOrbitCamera::aboveGround(RSArea *area, const Vector3D &subject_pos, const Vector3D &camera_pos, Vector3D offset, float margin) {
+    const float min_elevation = sinf(degreeToRad(20.0f));
+    const float short_offset = 20.0f;
+    const float max_stretch = 3.0f;
+    float floor = area->getY(camera_pos.x, camera_pos.z) + margin - subject_pos.y;
+    if (floor <= offset.y) {
+        return offset;
+    }
+    float length = offset.Length();
+    bool below = offset.y < 0.0f && floor < 0.0f;
+    bool above = offset.y > 0.0f && floor <= offset.y * max_stretch;
+    if (length >= short_offset && (below || above)) {
+        return offset * (floor / offset.y);
+    }
+    float height = length * min_elevation;
+    if (floor <= height) {
+        offset.y = floor;
+        return offset;
+    }
+    offset.y = height;
+    return offset * (floor / height);
+}

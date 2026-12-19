@@ -28,3 +28,25 @@ protected:
     const char *debugLabel() const override;
     bool debugEnabled() const override;
 };
+
+class SCExternalCamera : public SCRotaCamera {
+public:
+    SCExternalCamera(const RSCameraDef *def, RSArea *area) : SCRotaCamera(def), area(area) {}
+
+    float fov() const override;
+    void activate(SCMissionActors *subject, SCMissionActors *target) override;
+    void tick(float dt, Vector3D &out_pos, Vector3D &out_aim, Vector3D &out_up) override;
+    void changeDistance(float meters) override;
+    void turn(float heading, float pitch) override;
+    void follow(SCMissionActors *actor) override;
+
+private:
+    Vector3D lookDirection() const;
+    void stayAboveGround();
+
+    RSArea *area;
+    float heading{0.0f};
+    float pitch{0.0f};
+    float min_distance{0.0f};
+    float max_distance{0.0f};
+};

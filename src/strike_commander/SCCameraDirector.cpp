@@ -86,12 +86,21 @@ void SCCameraDirector::init(RSWorld *w, SCMissionActors *player) {
 SCProceduralCamera *SCCameraDirector::createProceduralCamera(const RSCameraDef *def) const {
     switch (def->typeCode) {
         case RSCAM_CHAS: {
+            if (this->strike_area != nullptr) {
+                return new SCPursuitCamera(def, this->strike_area);
+            }
             return new SCChaseCamera(def);
         }
         case RSCAM_TARG: {
+            if (this->strike_area != nullptr) {
+                return new SCPadlockCamera(def, this->strike_area);
+            }
             return new SCTargetCamera(def);
         }
         case RSCAM_ROTA: {
+            if (this->strike_area != nullptr) {
+                return new SCExternalCamera(def, this->strike_area);
+            }
             return new SCRotaCamera(def);
         }
         default: {
@@ -127,7 +136,7 @@ void SCCameraDirector::onViewRequest(const CameraViewRequest &request) {
         if (subject == nullptr) {
             subject = this->resolveEntity("PLAYER");
         }
-        this->activateCamera(cam, subject, request.target);
+        this->activateCamera(cam, subject, request.target, request.restart);
         return;
     }
 
@@ -143,7 +152,7 @@ void SCCameraDirector::onViewRequest(const CameraViewRequest &request) {
             if (subject == nullptr) {
                 subject = this->resolveEntity(cam->subjectName());
             }
-            this->activateCamera(cam, subject, request.target);
+            this->activateCamera(cam, subject, request.target, request.restart);
             return;
         }
     }
@@ -169,7 +178,7 @@ SCProceduralCamera *SCCameraDirector::findCameraByName(const std::string &name) 
     return nullptr;
 }
 
-void SCCameraDirector::activateCamera(SCProceduralCamera *cam, SCMissionActors *subject, SCMissionActors *target) {
+void SCCameraDirector::activateCamera(SCProceduralCamera *cam, SCMissionActors *subject, SCMissionActors *target, bool restart) {
     // activate() à la transition VERS cette caméra (pas à chaque appui
     // répété sur la même touche, sinon on perdrait le lissage en repartant
     // de zéro à chaque frame où la même vue est redemandée) — MAIS AUSSI
@@ -178,7 +187,7 @@ void SCCameraDirector::activateCamera(SCProceduralCamera *cam, SCMissionActors *
     // typeCode ; reverrouiller une autre cible, ou inverser subject/target
     // d'un appui F7 à l'autre, doit réinitialiser cam_pos/dist, pas être
     // ignoré parce que c'est "la même caméra").
-    if (this->active_camera != cam || subject != this->active_subject || target != this->active_target) {
+    if (restart || this->active_camera != cam || subject != this->active_subject || target != this->active_target) {
         if (SCCameraDirector::s_debug) {
             printf("[DIRECTOR] activateCamera typeCode=%d name='%s' subject %p -> %p target %p -> %p (camChanged=%d subjectChanged=%d targetChanged=%d)\n",
                    (int)cam->typeCode(), cam->name().c_str(),
@@ -281,6 +290,31 @@ View SCCameraDirector::currentView() const {
 
 RSCameraType SCCameraDirector::activeCameraType() const {
     return this->active_camera->typeCode();
+}
+
+SCMissionActors *SCCameraDirector::activeTarget() const {
+    return this->active_target;
+}
+
+void SCCameraDirector::useStrikeCameras(RSArea *area) {
+    this->strike_area = area;
+}
+
+bool SCCameraDirector::hasStrikeCameras() const {
+    return this->strike_area != nullptr;
+}
+
+void SCCameraDirector::changeDistance(float meters) {
+    this->active_camera->changeDistance(meters);
+}
+
+void SCCameraDirector::turn(float heading, float pitch) {
+    this->active_camera->turn(heading, pitch);
+}
+
+void SCCameraDirector::follow(SCMissionActors *actor) {
+    this->active_subject = actor;
+    this->active_camera->follow(actor);
 }
 
 SCMissionActors *SCCameraDirector::activeSubject() const {

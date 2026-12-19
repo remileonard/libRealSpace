@@ -46,19 +46,12 @@ struct RSCameraDef {
     std::string          subject;      // entité porteuse, ex. "PLAYER"
     std::string          cockpitArt;   // CKPT seul, ex. "F16-CKPT"
     float              farClip  = 0; // 50000
-    float                fov      = 0; // 40.0 (converti 8.8 -> degrés au décodage, cf. ByteStream::ReadFixedFloat16LE)
-    float                nearClip = 0; // dword ; contient ~10
+    float                fov      = 0;
+    float                nearClip = 0;
     uint16_t             viewX = 0;
     uint16_t             viewY = 0;
     uint16_t             viewW = 0;
     uint16_t             viewH = 0;  // rect de rendu (0, 0, 319, 199)
-    // VICT/WEAP : queue étendue après l'en-tête commun (CAMERA_SYSTEM.md
-    // §2.4). Chaque i32 brut est soit un offset 24.8 relatif au sujet
-    // (converti /256 au décodage), soit un petit param séparé (angle /
-    // marqueur, repéré par un octet bas non nul dans le fichier — PAS du
-    // 24.8, gardé tel quel). Les deux cas sont résolus ici, au décodage
-    // (cf. readSimpleCamera dans RSWorld.cpp) : `params` ne contient plus
-    // que des valeurs directement utilisables, jamais de brut 24.8.
     std::vector<float>   params;
 };
 

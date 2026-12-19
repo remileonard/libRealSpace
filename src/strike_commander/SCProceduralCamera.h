@@ -40,11 +40,6 @@ public:
     // script/de la requête, pas d'un champ de définition).
     virtual const std::string &subjectName() const;
 
-    // FOV vertical en degrés TEL QUE DÉCLARÉ DANS LE FICHIER
-    // (RSCameraDef::fov, ex. 40 pour CHASECAM) — le champ est utilisable
-    // directement, sans transformation (contrairement à viewX/Y/W/H : voir
-    // le commentaire de RSCameraDef). Défaut : 45.0f (valeur non-zoom déjà
-    // utilisée par SCStrike pour les vues sans backing fichier).
     virtual float fov() const;
 
     // Appelé UNE SEULE FOIS, au moment où l'on bascule SUR cette caméra
@@ -60,4 +55,8 @@ public:
     // Appelé à chaque frame tant que cette caméra est active ; écrit la
     // pose caméra dans les sorties du directeur.
     virtual void tick(float dt, Vector3D &out_pos, Vector3D &out_aim, Vector3D &out_up) = 0;
+
+    virtual void changeDistance(float meters);
+    virtual void turn(float heading, float pitch);
+    virtual void follow(SCMissionActors *actor);
 };

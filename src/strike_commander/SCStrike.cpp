@@ -12,6 +12,7 @@
 #include <optional>
 #include <algorithm>
 #include <cmath>
+#include "../engine/EventManager.h"
 #include "SCStrike.h"
 #include "../realspace/block_def.h"
 #include "../engine/gametimer.h"
@@ -466,7 +467,7 @@ std::map<int, SCStrike::KeyCommand> SCStrike::buildKeyCommandTable() {
     table[SimActionOfst::COMM_RADIO_M5] = { &SCStrike::keyCommRadioM5 };
     table[SimActionOfst::VIEW_TARGET] = { &SCStrike::keyViewTarget };
     table[SimActionOfst::VIEW_BEHIND] = { &SCStrike::keyViewBehind };
-    table[SimActionOfst::VIEW_COCKPIT] = { &SCStrike::keyViewCockpit };
+    table[SimActionOfst::VIEW_COCKPIT] = { &SCStrike::keyViewExternal };
     table[SimActionOfst::VIEW_WEAPONS] = { &SCStrike::keyViewWeapons };
     table[SimActionOfst::MDFS_TARGET_CAMERA] = { &SCStrike::keyMfdTargetCamera };
     table[SimActionOfst::PAUSE] = { &SCStrike::keyPause };
@@ -541,6 +542,7 @@ void SCStrike::checkKeyboard(void) {
             (this->*(command.handler))();
         }
     }
+    this->updateCameraDistance();
     if (disabled) {
         return;
     }
@@ -576,6 +578,11 @@ void SCStrike::checkKeyboard(void) {
             this->player_plane->SetThrottle(static_cast<int>(std::lround((1.0f - gas) * 50.0f)));
         }
         this->throttle_axis = gas;
+    }
+    if (this->isExternalView()) {
+        this->updateExternalOrbit(rx, ry);
+        rx = 0.0f;
+        ry = 0.0f;
     }
     if (fabs(rx) > 0.1f) {
         this->pilote_lookat.x = static_cast<int>((rx * Screen->width) / 6);
@@ -718,6 +725,9 @@ void SCStrike::keyFlare() {
 }
 
 void SCStrike::keyRadarZoomIn() {
+    if (this->isChaseView() || this->isExternalView()) {
+        return;
+    }
     this->cockpit->radar_zoom -= 1;
     if (this->cockpit->radar_zoom < 1) {
         this->cockpit->radar_zoom = 1;
@@ -725,6 +735,9 @@ void SCStrike::keyRadarZoomIn() {
 }
 
 void SCStrike::keyRadarZoomOut() {
+    if (this->isChaseView() || this->isExternalView()) {
+        return;
+    }
     this->cockpit->radar_zoom += 1;
     if (this->cockpit->radar_zoom > 4) {
         this->cockpit->radar_zoom = 4;
@@ -744,7 +757,166 @@ void SCStrike::keyEject() {
     this->player_plane->ejected = true;
 }
 
+bool SCStrike::isChaseView() const {
+    SCCameraDirector *director = this->current_mission->camera_director;
+    return this->camera_mode == View::CAM_DIRECTOR && director->hasStrikeCameras() && director->activeCameraType() == RSCameraType::RSCAM_CHAS;
+}
+
+bool SCStrike::isExternalView() const {
+    SCCameraDirector *director = this->current_mission->camera_director;
+    return this->camera_mode == View::CAM_DIRECTOR && director->hasStrikeCameras() && director->activeCameraType() == RSCameraType::RSCAM_ROTA;
+}
+
+bool SCStrike::isActorGone(SCMissionActors *actor) const {
+    if (actor == this->current_mission->player) {
+        return false;
+    }
+    return !actor->is_active || (actor->plane == nullptr && actor->is_destroyed);
+}
+
+void SCStrike::updateExternalOrbit(float stick_x, float stick_y) {
+    const float degrees_per_second = 90.0f;
+    const float degrees_per_screen = 360.0f;
+    float heading = 0.0f;
+    float pitch = 0.0f;
+    if (m_keyboard->isActionPressed(InputAction::MOUSE_RIGHT)) {
+        int dx = 0;
+        int dy = 0;
+        EventManager::getInstance().getMouseMotion(dx, dy);
+        heading -= (float)dx * degrees_per_screen / (float)Screen->logical_width;
+        pitch += (float)dy * degrees_per_screen / (float)Screen->logical_width;
+        if (this->mouse_control) {
+            this->player_plane->control_stick_x = 0;
+            this->player_plane->control_stick_y = 0;
+        }
+    }
+    float step = degrees_per_second * GameTimer::getInstance().getDeltaTime();
+    if (fabs(stick_x) > 0.1f) {
+        heading -= stick_x * step;
+    }
+    if (fabs(stick_y) > 0.1f) {
+        pitch += stick_y * step;
+    }
+    this->current_mission->camera_director->turn(heading, pitch);
+}
+
+void SCStrike::viewNextActor(bool on_ground) {
+    const uint8_t air_target = 1;
+    const uint8_t ground_target = 2;
+    const float max_distance = 40000.0f;
+    uint8_t wanted = on_ground ? ground_target : air_target;
+    SCCameraDirector *director = this->current_mission->camera_director;
+    SCMissionActors *player = this->current_mission->player;
+    const std::vector<SCMissionActors *> &actors = this->current_mission->actors;
+    size_t current = std::find(actors.begin(), actors.end(), director->activeSubject()) - actors.begin();
+    for (size_t i = 1; i < actors.size(); i++) {
+        SCMissionActors *actor = actors[(current + i) % actors.size()];
+        if (this->isActorGone(actor) || actor->object->entity == nullptr || actor->object->entity->target_type != wanted) {
+            continue;
+        }
+        if (actor != player && actor->is_hidden) {
+            continue;
+        }
+        Vector3D position = actor->object->position;
+        if (actor->plane != nullptr) {
+            position = Vector3D(actor->plane->x, actor->plane->y, actor->plane->z);
+        }
+        Vector3D delta(position.x - this->player_plane->x, position.y - this->player_plane->y, position.z - this->player_plane->z);
+        if (delta.Length() < max_distance) {
+            director->follow(actor);
+            return;
+        }
+    }
+    printf("CAMERA: aucun autre objet %s a moins de 40 km\n", on_ground ? "au sol" : "en vol");
+}
+
+void SCStrike::checkExternalView() {
+    if (!this->isExternalView() || !this->isActorGone(this->current_mission->camera_director->activeSubject())) {
+        return;
+    }
+    this->external_linger -= GameTimer::getInstance().getDeltaTime();
+    if (this->external_linger > 0.0f) {
+        return;
+    }
+    printf("CAMERA: l'objet suivi a disparu, retour au cockpit\n");
+    this->camera_mode = View::FRONT;
+    this->cockpit->is_3d_cockpit = false;
+    this->pilote_lookat.x = 0;
+}
+
+void SCStrike::keyViewExternal() {
+    const float linger_seconds = 2.0f;
+    int modifiers = EventManager::getInstance().getKeyModifiers();
+    if (!this->current_mission->camera_director->hasStrikeCameras() || (modifiers & KEY_MOD_SHIFT) != 0) {
+        this->keyViewCockpit();
+        return;
+    }
+    if (this->isExternalView()) {
+        this->viewNextActor((modifiers & KEY_MOD_CTRL) != 0);
+        return;
+    }
+    this->external_linger = linger_seconds;
+    this->camera_mode = View::CAM_DIRECTOR;
+    CameraViewRequest request;
+    request.camera_type = RSCameraType::RSCAM_ROTA;
+    request.subject = this->current_mission->player;
+    request.restart = true;
+    MessageBus::getInstance().publish(std::make_unique<CameraViewRequest>(request));
+}
+
+void SCStrike::updateCameraDistance() {
+    if (!this->isChaseView() && !this->isExternalView()) {
+        return;
+    }
+    const float meters_per_second = 25.0f;
+    float step = meters_per_second * GameTimer::getInstance().getDeltaTime();
+    if (m_keyboard->isActionPressed(CreateAction(InputAction::SIM_START, SimActionOfst::RADAR_ZOOM_OUT))) {
+        this->current_mission->camera_director->changeDistance(step);
+    } else if (m_keyboard->isActionPressed(CreateAction(InputAction::SIM_START, SimActionOfst::RADAR_ZOOM_IN))) {
+        this->current_mission->camera_director->changeDistance(-step);
+    }
+}
+
+void SCStrike::viewPadlock() {
+    SCCameraDirector *director = this->current_mission->camera_director;
+    CameraViewRequest request;
+    request.camera_type = RSCameraType::RSCAM_TARG;
+    request.restart = true;
+    if (this->camera_mode == View::CAM_DIRECTOR && director->activeCameraType() == RSCameraType::RSCAM_TARG) {
+        request.subject = director->activeTarget();
+        request.target = director->activeSubject();
+    } else {
+        request.subject = this->current_mission->player;
+        request.target = this->current_mission->player->target;
+    }
+    if (request.target == nullptr) {
+        printf("CAMERA: pas de cible, vue cible refusee\n");
+        return;
+    }
+    this->camera_mode = View::CAM_DIRECTOR;
+    MessageBus::getInstance().publish(std::make_unique<CameraViewRequest>(request));
+}
+
+void SCStrike::checkPadlockView() {
+    SCCameraDirector *director = this->current_mission->camera_director;
+    if (!director->hasStrikeCameras() || this->camera_mode != View::CAM_DIRECTOR || director->activeCameraType() != RSCameraType::RSCAM_TARG) {
+        return;
+    }
+    SCMissionActors *player = this->current_mission->player;
+    SCMissionActors *other = director->activeSubject() == player ? director->activeTarget() : director->activeSubject();
+    if (this->isActorGone(other)) {
+        printf("CAMERA: %s a disparu, retour au cockpit\n", other->actor_name.c_str());
+        this->camera_mode = View::FRONT;
+        this->cockpit->is_3d_cockpit = false;
+        this->pilote_lookat.x = 0;
+    }
+}
+
 void SCStrike::keyViewTarget() {
+    if (this->current_mission->camera_director->hasStrikeCameras()) {
+        this->viewPadlock();
+        return;
+    }
     CameraViewRequest target_req;
     this->camera_mode = View::CAM_DIRECTOR;
     target_req.camera_type = RSCameraType::RSCAM_TARG;
@@ -766,6 +938,7 @@ void SCStrike::keyViewTarget() {
 
 void SCStrike::keyViewBehind() {
     CameraViewRequest chase;
+    chase.restart = this->current_mission->camera_director->hasStrikeCameras() && !this->isChaseView();
     this->camera_mode = View::CAM_DIRECTOR;
     chase.camera_type = RSCameraType::RSCAM_CHAS;   // = 3, défini dans RSWorld.h
     chase.subject = this->current_mission->player;
@@ -1495,6 +1668,8 @@ void SCStrike::runFrame(void) {
         }
         this->checkPlayerKilled();
         this->updateTargetLock();
+        this->checkPadlockView();
+        this->checkExternalView();
     }
     if (this->camera_mode == View::CAM_DIRECTOR) {
         Renderer.camera.fovy = this->current_mission->camera_director->fov();

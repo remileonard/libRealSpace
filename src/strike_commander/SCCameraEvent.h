@@ -42,6 +42,7 @@ public:
     // qui.
     SCMissionActors *subject{nullptr};
     SCMissionActors *target{nullptr};
+    bool restart{false};
 };
 
 //

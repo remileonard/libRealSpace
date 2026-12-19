@@ -17,3 +17,19 @@ protected:
     const char *debugLabel() const override;
     bool debugEnabled() const override;
 };
+
+class SCPursuitCamera : public SCChaseCamera {
+public:
+    SCPursuitCamera(const RSCameraDef *def, RSArea *area) : SCChaseCamera(def), area(area) {}
+
+    float fov() const override;
+    void activate(SCMissionActors *subject, SCMissionActors *target) override;
+    void tick(float dt, Vector3D &out_pos, Vector3D &out_aim, Vector3D &out_up) override;
+    void changeDistance(float meters) override;
+
+private:
+    Vector3D offsetBehind(float distance) const;
+
+    RSArea *area;
+    Vector3D look{0.0f, 0.0f, -1.0f};
+};

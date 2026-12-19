@@ -143,6 +143,16 @@ protected:
     std::vector<SCMissionActors *> lockCandidates();
     void setTarget(SCMissionActors *actor);
     void updateTargetLock();
+    void viewPadlock();
+    void checkPadlockView();
+    bool isChaseView() const;
+    bool isExternalView() const;
+    bool isActorGone(SCMissionActors *actor) const;
+    void updateCameraDistance();
+    void updateExternalOrbit(float stick_x, float stick_y);
+    void viewNextActor(bool on_ground);
+    void checkExternalView();
+    float external_linger{0.0f};
     void registerSimulatorInputs();
     void openFlightOptions();
     void updateScreenEffect();
@@ -189,6 +199,7 @@ protected:
     virtual void keyViewTarget();
     virtual void keyViewBehind();
     virtual void keyViewCockpit();
+    void keyViewExternal();
     virtual void keyRadarModeToggle();
     virtual void keyViewWeapons();
     virtual void keyLookForward();

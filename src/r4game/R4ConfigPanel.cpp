@@ -209,7 +209,7 @@ const std::vector<ActionName> &actionNames() {
         {LOOK_LEFT, "Look Left"},
         {LOOK_RIGHT, "Look Right"},
         {LOOK_BEHIND, "Look Behind"},
-        {VIEW_COCKPIT, "View: Cockpit"},
+        {VIEW_COCKPIT, "View: External (Ctrl: Ground, Shift: Cockpit)"},
         {VIEW_TARGET, "View: Target"},
         {VIEW_BEHIND, "View: Behind"},
         {VIEW_WEAPONS, "View: Weapons"},

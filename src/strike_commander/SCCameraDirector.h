@@ -8,6 +8,7 @@
 #include "SCProceduralCamera.h"
 
 class RSWorld;
+class RSArea;
 class SCMissionActors;
 class SCMission;
 
@@ -55,6 +56,11 @@ public:
     ~SCCameraDirector();
 
     void init(RSWorld *world, SCMissionActors *player_entity);
+    void useStrikeCameras(RSArea *area);
+    bool hasStrikeCameras() const;
+    void changeDistance(float meters);
+    void turn(float heading, float pitch);
+    void follow(SCMissionActors *actor);
 
     // Appelé par onEvent() sur chaque MissionUpdateEvent (dt réel) ; simple
     // délégation polymorphe à la caméra active (jamais nullptr).
@@ -84,6 +90,7 @@ public:
     // désynchroniser : le directeur reste la seule source de vérité.
     RSCameraType     activeCameraType() const;
     SCMissionActors *activeSubject() const;
+    SCMissionActors *activeTarget() const;
 
 private:
     void onEvent(const EventMessage &event);
@@ -106,7 +113,7 @@ private:
 
     // Bascule sur `cam` (jamais nullptr) : activate() seulement si on
     // change réellement de caméra, publie le changement de vue.
-    void activateCamera(SCProceduralCamera *cam, SCMissionActors *subject, SCMissionActors *target);
+    void activateCamera(SCProceduralCamera *cam, SCMissionActors *subject, SCMissionActors *target, bool restart);
     void activateSimpleView(View view);
 
     // Résout une entité par nom ASCII ("PLAYER" ...) pour OP_IA_BIND_ENTITY /
@@ -118,6 +125,7 @@ private:
     long long subscription_id{-1};   // MessageBus::SubscriptionId
 
     RSWorld  *world{nullptr};
+    RSArea *strike_area{nullptr};
     SCMissionActors *player_entity{nullptr};
 
     View            current_view{View::FRONT};

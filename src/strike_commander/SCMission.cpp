@@ -477,6 +477,7 @@ void SCMission::loadMission() {
     }
 
     if (this->player != nullptr && this->player->plane != nullptr) {
+        this->camera_director->useStrikeCameras(this->area);
         this->camera_director->init(this->world, this->player);
     }
     this->startScenes();

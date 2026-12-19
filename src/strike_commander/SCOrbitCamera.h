@@ -65,6 +65,9 @@ protected:
     static RSEntity *actorEntity(SCMissionActors *actor);
     static Vector3D  actorPosition(SCMissionActors *actor);
     static Vector3D  actorForward(SCMissionActors *actor);
+    static float     actorRadius(SCMissionActors *actor);
+    static float     verticalFov(float corner_angle);
+    static Vector3D  aboveGround(RSArea *area, const Vector3D &subject_pos, const Vector3D &camera_pos, Vector3D offset, float margin);
 
     const RSCameraDef *def;   // dans world->cameras ; durée de vie = le monde
 

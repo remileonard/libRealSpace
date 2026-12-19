@@ -14,3 +14,16 @@ const std::string &SCProceduralCamera::subjectName() const {
 float SCProceduralCamera::fov() const {
     return 45.0f;
 }
+
+void SCProceduralCamera::changeDistance(float meters) {
+    (void)meters;
+}
+
+void SCProceduralCamera::turn(float heading, float pitch) {
+    (void)heading;
+    (void)pitch;
+}
+
+void SCProceduralCamera::follow(SCMissionActors *actor) {
+    (void)actor;
+}
