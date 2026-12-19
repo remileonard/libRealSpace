@@ -353,6 +353,11 @@ private:
     void onRealistic();
     void onEasyGunHits();
     void onUnlimitedAmmo();
+    void onVictimView();
+    void onWeaponCamera();
+    void switchCamera(const char *key, SCToggleButton *button);
+    SCToggleButton *victim_view_button{ nullptr };
+    SCToggleButton *weapon_camera_button{ nullptr };
     void onEnemyIntelligence(SCMission::EnemyIntelligence level);
     void refreshGameplay();
     SCToggleButton *unlimited_ammo_button{ nullptr };

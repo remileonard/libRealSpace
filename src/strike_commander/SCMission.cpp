@@ -585,6 +585,10 @@ void SCMission::onWeaponSpawned(SCSimulatedObject *weapon) {
     }
     if (weapon->shooter != nullptr && weapon->shooter == this->player) {
         this->radio_events.player_fired = true;
+        bool followed = weapon->obj->entity_type == EntityType::missiles || weapon->obj->entity_type == EntityType::bomb;
+        if (followed && this->launched_weapon == nullptr) {
+            this->launched_weapon = weapon;
+        }
     }
 }
 
@@ -593,6 +597,10 @@ void SCMission::onWeaponSpawned(SCSimulatedObject *weapon) {
 void SCMission::noteDestroyed(SCMissionActors *victim, SCSimulatedObject *weapon, SCMissionActors *attacker) {
     if (attacker == nullptr || victim == this->player) {
         return;
+    }
+    if (weapon != nullptr && attacker == this->player) {
+        this->player_victim = victim;
+        this->player_victim_direction = Vector3D(weapon->vx, weapon->vy, weapon->vz);
     }
     this->friend_kill_pending = false;
     if (weapon == nullptr && attacker == this->player) {

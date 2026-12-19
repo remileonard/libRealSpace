@@ -3,6 +3,8 @@
 #include "SCChaseCamera.h"
 #include "SCTargetCamera.h"
 #include "SCRotaCamera.h"
+#include "SCVictimCamera.h"
+#include "SCWeaponCamera.h"
 #include "SCSequenceCamera.h"
 #include "../realspace/RSWorld.h"
 #include <functional>
@@ -69,6 +71,18 @@ void SCCameraDirector::init(RSWorld *w, SCMissionActors *player) {
         SCProceduralCamera *cam = this->createProceduralCamera(&this->world->cameras[i]);
         if (cam != nullptr) {
             this->procedural_cameras.push_back(cam);
+        }
+    }
+
+    for (size_t i = 0; i < this->world->cameras.size() && this->strike_area != nullptr; i++) {
+        const RSCameraDef *def = &this->world->cameras[i];
+        if (def->typeCode == RSCAM_VICT && def->params.size() >= 4) {
+            this->victim_camera = new SCVictimCamera(def, this->strike_area);
+            this->procedural_cameras.push_back(this->victim_camera);
+        }
+        if (def->typeCode == RSCAM_WEAP && def->params.size() >= SCWeaponCamera::PARAM_TOTAL) {
+            this->weapon_camera = new SCWeaponCamera(def, this->strike_area);
+            this->procedural_cameras.push_back(this->weapon_camera);
         }
     }
 
@@ -315,6 +329,38 @@ void SCCameraDirector::turn(float heading, float pitch) {
 void SCCameraDirector::follow(SCMissionActors *actor) {
     this->active_subject = actor;
     this->active_camera->follow(actor);
+}
+
+bool SCCameraDirector::startVictimCamera(SCMissionActors *victim, Vector3D direction) {
+    if (this->victim_camera == nullptr) {
+        return false;
+    }
+    this->victim_camera->start(victim, this->player_entity, direction);
+    this->activateCamera(this->victim_camera, victim, this->player_entity, false);
+    this->tick(0.0f);
+    return true;
+}
+
+bool SCCameraDirector::startWeaponCamera(SCSimulatedObject *weapon, bool from_outside) {
+    if (this->weapon_camera == nullptr) {
+        return false;
+    }
+    if (from_outside) {
+        this->weapon_camera->startFrom(weapon, this->player_entity, this->out_pos, this->out_aim - this->out_pos);
+    } else {
+        this->weapon_camera->start(weapon, this->player_entity);
+    }
+    this->activateCamera(this->weapon_camera, this->player_entity, nullptr, false);
+    this->tick(0.0f);
+    return true;
+}
+
+bool SCCameraDirector::isActiveFinished() const {
+    return this->active_camera->isFinished();
+}
+
+bool SCCameraDirector::isActiveSlowMotion() const {
+    return this->active_camera->isSlowMotion();
 }
 
 SCMissionActors *SCCameraDirector::activeSubject() const {

@@ -154,6 +154,17 @@ protected:
     void viewNextActor(bool on_ground);
     void checkExternalView();
     float external_linger{0.0f};
+    bool victim_view{false};
+    bool weapon_camera{false};
+    int view_before_action{0};
+    RSCameraType camera_before_action{RSCameraType::RSCAM_NONE};
+    bool isActionView() const;
+    void updateActionCameras();
+    void rememberView();
+    void restoreView();
+    void startExternalView();
+    void updateTimeScale();
+    void setTimeScale(float scale);
     void registerSimulatorInputs();
     void openFlightOptions();
     void updateScreenEffect();

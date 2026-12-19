@@ -145,6 +145,9 @@ public:
         ENEMY_ROOKIE = 2
     };
     int32_t difficulty{ENEMY_ACE};
+    SCSimulatedObject *launched_weapon{nullptr};
+    SCMissionActors *player_victim{nullptr};
+    Vector3D player_victim_direction{0.0f, 0.0f, 0.0f};
     void applyDifficulty();
     bool easy_gun_hits{true};
     bool show_weapons{true};

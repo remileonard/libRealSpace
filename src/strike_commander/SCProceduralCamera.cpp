@@ -27,3 +27,11 @@ void SCProceduralCamera::turn(float heading, float pitch) {
 void SCProceduralCamera::follow(SCMissionActors *actor) {
     (void)actor;
 }
+
+bool SCProceduralCamera::isFinished() const {
+    return false;
+}
+
+bool SCProceduralCamera::isSlowMotion() const {
+    return false;
+}

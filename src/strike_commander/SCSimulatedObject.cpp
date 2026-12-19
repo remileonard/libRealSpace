@@ -1343,3 +1343,25 @@ void EjectedPilotSimulatedObject::Render() {
     Vector3D orientation = { 0.0f, -1.5f, 0.0f };
     Renderer.drawModel(this->ejected_pilot_obj, position, orientation);
 }
+
+void SCSimulatedObject::timeScaleChanged(float ratio) {
+    this->vx *= ratio;
+    this->vy *= ratio;
+    this->vz *= ratio;
+}
+
+void GunSimulatedObject::timeScaleChanged(float ratio) {
+    (void)ratio;
+}
+
+void EjectionSeatSimulatedObject::timeScaleChanged(float ratio) {
+    (void)ratio;
+}
+
+void AIEjectedPilotSimulatedObject::timeScaleChanged(float ratio) {
+    (void)ratio;
+}
+
+void EjectedPilotSimulatedObject::timeScaleChanged(float ratio) {
+    (void)ratio;
+}

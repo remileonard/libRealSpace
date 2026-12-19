@@ -9,6 +9,9 @@
 
 class RSWorld;
 class RSArea;
+class SCSimulatedObject;
+class SCVictimCamera;
+class SCWeaponCamera;
 class SCMissionActors;
 class SCMission;
 
@@ -61,6 +64,10 @@ public:
     void changeDistance(float meters);
     void turn(float heading, float pitch);
     void follow(SCMissionActors *actor);
+    bool startVictimCamera(SCMissionActors *victim, Vector3D direction);
+    bool startWeaponCamera(SCSimulatedObject *weapon, bool from_outside);
+    bool isActiveFinished() const;
+    bool isActiveSlowMotion() const;
 
     // Appelé par onEvent() sur chaque MissionUpdateEvent (dt réel) ; simple
     // délégation polymorphe à la caméra active (jamais nullptr).
@@ -126,6 +133,8 @@ private:
 
     RSWorld  *world{nullptr};
     RSArea *strike_area{nullptr};
+    SCVictimCamera *victim_camera{nullptr};
+    SCWeaponCamera *weapon_camera{nullptr};
     SCMissionActors *player_entity{nullptr};
 
     View            current_view{View::FRONT};

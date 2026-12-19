@@ -63,12 +63,14 @@ public:
     bool usesHitBoxes(SCMissionActors *entity);
     bool touchesHitBoxes(SCMissionActors *entity);
     bool isBlastWeapon();
+    virtual void timeScaleChanged(float ratio);
     void blast();
 };
 
 class GunSimulatedObject : public SCSimulatedObject {
 
 public:
+    void timeScaleChanged(float ratio) override;
     void Simulate(int tps);
     void Render();
     std::tuple<Vector3D, Vector3D> ComputeTrajectory(int tps);
@@ -121,6 +123,7 @@ class EjectionSeatSimulatedObject : public SCSimulatedObject {
 public:
     EjectionSeatSimulatedObject();
     ~EjectionSeatSimulatedObject();
+    void timeScaleChanged(float ratio) override;
     void Simulate(int tps);
     void Render();
 };
@@ -131,6 +134,7 @@ class AIEjectedPilotSimulatedObject : public SCSimulatedObject {
 
 public:
     RSEntity *released_obj{nullptr};
+    void timeScaleChanged(float ratio) override;
     void Simulate(int tps);
 };
 
@@ -139,6 +143,7 @@ class EjectedPilotSimulatedObject : public SCSimulatedObject {
 public:
     EjectedPilotSimulatedObject();
     ~EjectedPilotSimulatedObject();
+    void timeScaleChanged(float ratio) override;
     void Simulate(int tps);
     void Render();
 };

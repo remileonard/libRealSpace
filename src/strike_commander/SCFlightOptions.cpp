@@ -204,8 +204,10 @@ void SCFlightOptions::init() {
 
     // CAMERAS (CAMROPT.SHP) : TERRAIN IN GUN CAMERA prend sa paire par défaut.
     this->addButton(SCREEN_CAMERAS, 22, 60, 136, 11, CAMERAS_AUTO_SWITCHING_UP, CAMERAS_AUTO_SWITCHING_DOWN, none);
-    this->addButton(SCREEN_CAMERAS, 164, 60, 136, 11, CAMERAS_VICTIM_VIEW_UP, CAMERAS_VICTIM_VIEW_DOWN, none);
-    this->addButton(SCREEN_CAMERAS, 22, 73, 136, 11, CAMERAS_WEAPON_CAMERA_UP, CAMERAS_WEAPON_CAMERA_DOWN, none);
+    this->victim_view_button = this->addToggleButton(SCREEN_CAMERAS, 164, 60, 136, 11, CAMERAS_VICTIM_VIEW_UP, CAMERAS_VICTIM_VIEW_DOWN, std::bind(&SCFlightOptions::onVictimView, this));
+    this->weapon_camera_button = this->addToggleButton(SCREEN_CAMERAS, 22, 73, 136, 11, CAMERAS_WEAPON_CAMERA_UP, CAMERAS_WEAPON_CAMERA_DOWN, std::bind(&SCFlightOptions::onWeaponCamera, this));
+    this->showState(this->victim_view_button, config.getBool("Cameras", "victim_view", false));
+    this->showState(this->weapon_camera_button, config.getBool("Cameras", "weapon_camera", false));
     this->addButton(SCREEN_CAMERAS, 164, 73, 136, 11, CAMERAS_TERRAIN_IN_GUN_CAMERA_UP,
                     CAMERAS_TERRAIN_IN_GUN_CAMERA_DOWN, none);
     this->addButton(SCREEN_CAMERAS, 129, 124, 59, 11, CAMERAS_EXIT_UP, CAMERAS_EXIT_DOWN, back);
@@ -391,6 +393,22 @@ void SCFlightOptions::refreshGameplay() {
     this->showState(this->veteran_button, level == SCMission::ENEMY_VETERAN);
     this->showState(this->ace_button, level == SCMission::ENEMY_ACE);
     this->showState(this->unlimited_ammo_button, config.getBool("Gameplay", "unlimited_ammo", false));
+}
+
+void SCFlightOptions::switchCamera(const char *key, SCToggleButton *button) {
+    bool active = !config.getBool("Cameras", key, false);
+    config.setBool("Cameras", key, active);
+    config.save("./assets/config.ini");
+    this->showState(button, active);
+    printf("OPTIONS: %s %s, enregistre dans ./assets/config.ini\n", key, active ? "oui" : "non");
+}
+
+void SCFlightOptions::onVictimView() {
+    this->switchCamera("victim_view", this->victim_view_button);
+}
+
+void SCFlightOptions::onWeaponCamera() {
+    this->switchCamera("weapon_camera", this->weapon_camera_button);
 }
 
 void SCFlightOptions::onUnlimitedAmmo() {

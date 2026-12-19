@@ -1,5 +1,6 @@
 #include "precomp.h"
 #include "SCOrbitCamera.h"
+#include "../engine/gametimer.h"
 
 // ASM (CAMERA_SYSTEM.md §4bis) : Camera_OrbitReset_85878 pose la distance
 // d'orbite depuis la taille du sujet (recul = taille*2, bornes taille*1..*4,
@@ -235,4 +236,28 @@ Vector3D SCOrbitCamera::aboveGround(RSArea *area, const Vector3D &subject_pos, c
     }
     offset.y = height;
     return offset * (floor / height);
+}
+
+float SCOrbitCamera::originalFrames(float dt) {
+    const float original_rate = 25.0f;
+    return dt * original_rate / GameTimer::getInstance().getTimeScale();
+}
+
+float SCOrbitCamera::catchUp(float fraction, float frames) {
+    return 1.0f - powf(1.0f - fraction, frames);
+}
+
+Vector3D SCOrbitCamera::chasePoint(const Vector3D &from, const Vector3D &wanted, float max_lag, float fraction, float frames) {
+    Vector3D lag = wanted - from;
+    if (lag.Length() > max_lag) {
+        return wanted - lag * (max_lag / lag.Length());
+    }
+    return from + lag * SCOrbitCamera::catchUp(fraction, frames);
+}
+
+Vector3D SCOrbitCamera::alongDirection(const Vector3D &direction, const Vector3D &local) {
+    Vector3D right(-direction.z, 0.0f, direction.x);
+    right.Normalize();
+    Vector3D up = right.CrossProduct(&direction);
+    return right * local.x + direction * local.y + up * local.z;
 }

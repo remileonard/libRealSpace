@@ -67,6 +67,10 @@ protected:
     static Vector3D  actorForward(SCMissionActors *actor);
     static float     actorRadius(SCMissionActors *actor);
     static float     verticalFov(float corner_angle);
+    static float     originalFrames(float dt);
+    static float     catchUp(float fraction, float frames);
+    static Vector3D  chasePoint(const Vector3D &from, const Vector3D &wanted, float max_lag, float fraction, float frames);
+    static Vector3D  alongDirection(const Vector3D &direction, const Vector3D &local);
     static Vector3D  aboveGround(RSArea *area, const Vector3D &subject_pos, const Vector3D &camera_pos, Vector3D offset, float margin);
 
     const RSCameraDef *def;   // dans world->cameras ; durée de vie = le monde

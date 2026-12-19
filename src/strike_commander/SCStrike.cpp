@@ -861,8 +861,94 @@ void SCStrike::checkExternalView() {
     this->pilote_lookat.x = 0;
 }
 
+bool SCStrike::isActionView() const {
+    SCCameraDirector *director = this->current_mission->camera_director;
+    RSCameraType type = director->activeCameraType();
+    return this->camera_mode == View::CAM_DIRECTOR && (type == RSCameraType::RSCAM_VICT || type == RSCameraType::RSCAM_WEAP);
+}
+
+void SCStrike::rememberView() {
+    this->view_before_action = this->camera_mode;
+    this->camera_before_action = this->current_mission->camera_director->activeCameraType();
+}
+
+void SCStrike::restoreView() {
+    printf("CAMERA: retour a la vue precedente\n");
+    if (this->view_before_action != View::CAM_DIRECTOR) {
+        this->camera_mode = this->view_before_action;
+        return;
+    }
+    this->camera_mode = View::FRONT;
+    switch (this->camera_before_action) {
+    case RSCameraType::RSCAM_CHAS:
+        this->keyViewBehind();
+        break;
+    case RSCameraType::RSCAM_ROTA:
+        this->startExternalView();
+        break;
+    case RSCameraType::RSCAM_TARG:
+        this->viewPadlock();
+        break;
+    default:
+        break;
+    }
+}
+
+void SCStrike::updateActionCameras() {
+    SCCameraDirector *director = this->current_mission->camera_director;
+    SCSimulatedObject *weapon = this->current_mission->launched_weapon;
+    SCMissionActors *victim = this->current_mission->player_victim;
+    this->current_mission->launched_weapon = nullptr;
+    this->current_mission->player_victim = nullptr;
+    if (this->isActionView() && director->isActiveFinished()) {
+        this->restoreView();
+    }
+    bool player_out = this->isPlayerKilled() || this->player_plane->ejected;
+    if (player_out || this->isActionView() || !director->hasStrikeCameras()) {
+        return;
+    }
+    RSCameraType type = director->activeCameraType();
+    bool from_outside = this->camera_mode == View::CAM_DIRECTOR && (type == RSCameraType::RSCAM_CHAS || type == RSCameraType::RSCAM_ROTA);
+    if (this->victim_view && victim != nullptr) {
+        this->rememberView();
+        if (director->startVictimCamera(victim, this->current_mission->player_victim_direction)) {
+            this->camera_mode = View::CAM_DIRECTOR;
+        }
+    } else if (this->weapon_camera && weapon != nullptr && weapon->alive) {
+        this->rememberView();
+        if (director->startWeaponCamera(weapon, from_outside)) {
+            this->camera_mode = View::CAM_DIRECTOR;
+        }
+    }
+}
+
+void SCStrike::updateTimeScale() {
+    const float slow_motion = 0.5f;
+    bool slow = this->isActionView() && this->current_mission->camera_director->isActiveSlowMotion();
+    this->setTimeScale(slow ? slow_motion : 1.0f);
+}
+
+void SCStrike::setTimeScale(float scale) {
+    GameTimer &timer = GameTimer::getInstance();
+    float ratio = scale / timer.getTimeScale();
+    if (ratio == 1.0f) {
+        return;
+    }
+    for (auto actor : this->current_mission->actors) {
+        if (actor->plane != nullptr) {
+            for (auto weapon : actor->plane->weaps_object) {
+                weapon->timeScaleChanged(ratio);
+            }
+        }
+        for (auto weapon : actor->weapons_shooted) {
+            weapon->timeScaleChanged(ratio);
+        }
+    }
+    timer.setTimeScale(scale);
+    printf("CAMERA: vitesse du temps x %.1f\n", scale);
+}
+
 void SCStrike::keyViewExternal() {
-    const float linger_seconds = 2.0f;
     int modifiers = EventManager::getInstance().getKeyModifiers();
     if (!this->current_mission->camera_director->hasStrikeCameras() || (modifiers & KEY_MOD_SHIFT) != 0) {
         this->keyViewCockpit();
@@ -872,6 +958,11 @@ void SCStrike::keyViewExternal() {
         this->viewNextActor((modifiers & KEY_MOD_CTRL) != 0);
         return;
     }
+    this->startExternalView();
+}
+
+void SCStrike::startExternalView() {
+    const float linger_seconds = 2.0f;
     this->external_linger = linger_seconds;
     this->camera_mode = View::CAM_DIRECTOR;
     CameraViewRequest request;
@@ -1215,6 +1306,9 @@ void SCStrike::refreshFlightSettings() {
     if (jet != nullptr) {
         jet->setFlightOptions(stalls, easy_landings);
     }
+    this->victim_view = config.getBool("Cameras", "victim_view", false);
+    this->weapon_camera = config.getBool("Cameras", "weapon_camera", false);
+    printf("CAMERA: vue de la victime %d, camera d'arme %d\n", this->victim_view, this->weapon_camera);
     printf("VOL: decrochage %d, atterrissage facile %d, armes visibles %d, collisions %d\n", stalls, easy_landings, this->current_mission->show_weapons, this->current_mission->midair_collisions);
 }
 
@@ -1435,6 +1529,7 @@ SCMission *SCStrike::createMission(char const *missionName) {
     return new SCMission(missionName, &object_cache);
 }
 void SCStrike::setMission(char const *missionName) {
+    GameTimer::getInstance().setTimeScale(1.0f);
     if (this->current_mission != nullptr) {
         this->current_mission->cleanup();
         delete this->current_mission;
@@ -1672,6 +1767,7 @@ void SCStrike::runFrame(void) {
         this->simulated_objects.insert(this->simulated_objects.end(), this->current_mission->ejected_pilots.begin(), this->current_mission->ejected_pilots.end());
         this->current_mission->ejected_pilots.clear();
         if (this->current_mission->mission_ended) {
+            this->setTimeScale(1.0f);
             GameState.mission_report = this->current_mission->buildReport(this->miss_file_name);
             Renderer.clear();
             Screen->refresh();
@@ -1687,6 +1783,8 @@ void SCStrike::runFrame(void) {
         this->updateTargetLock();
         this->checkPadlockView();
         this->checkExternalView();
+        this->updateActionCameras();
+        this->updateTimeScale();
     }
     if (this->camera_mode == View::CAM_DIRECTOR) {
         Renderer.camera.fovy = this->current_mission->camera_director->fov();

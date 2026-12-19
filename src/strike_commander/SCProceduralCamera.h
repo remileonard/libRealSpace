@@ -59,4 +59,6 @@ public:
     virtual void changeDistance(float meters);
     virtual void turn(float heading, float pitch);
     virtual void follow(SCMissionActors *actor);
+    virtual bool isFinished() const;
+    virtual bool isSlowMotion() const;
 };
