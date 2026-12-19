@@ -336,6 +336,15 @@ public:
     uint16_t life{0};
     float lock_range{20000.0f};
     float lock_cone{60.0f};
+    struct HitBox {
+        std::string zone;
+        float minimum[3]{0.0f, 0.0f, 0.0f};
+        float maximum[3]{0.0f, 0.0f, 0.0f};
+    };
+    float extent_radius{0.0f};
+    std::vector<HitBox> hit_boxes;
+    bool indestructible{false};
+    uint16_t contact_damage{0};
     std::string eject_seat;
     float eject_speed{0.0f};
     float release_delay{0.0f};
@@ -429,6 +438,7 @@ protected:
     void parseREAL_OBJT_JETP_CHLD(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_JINF(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_DAMG(uint8_t *data, size_t size);
+    virtual void readDamagePoints(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_WEAP_DAMG_SYSM(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_EJEC(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_SIGN(uint8_t *data, size_t size);

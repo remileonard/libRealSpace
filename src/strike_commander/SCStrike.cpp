@@ -988,6 +988,7 @@ void SCStrike::refreshTargetOptions() {
     this->auto_target = config.getBool("Cockpit", "auto_target", false);
     this->target_lock_360 = config.getBool("Cockpit", "target_lock_360", true);
     this->smart_targeting = config.getBool("Cockpit", "smart_targeting", true);
+    this->current_mission->easy_gun_hits = config.getBool("Gameplay", "easy_gun_hits", true);
     printf("CIBLE: automatique %d, verrouillage 360 %d, allies ignores %d\n", this->auto_target, this->target_lock_360, this->smart_targeting);
 }
 

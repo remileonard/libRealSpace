@@ -32,6 +32,7 @@ protected:
     void applyIntel();
     void onMusicUpdate() override;
     void onActorDestroyed(SCMissionActors *actor) override;
+    bool usesComponentDamage() override { return false; }
 
 public:
     static std::string playerPlaneName(const std::string &name);

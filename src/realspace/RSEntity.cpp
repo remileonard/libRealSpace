@@ -390,7 +390,13 @@ void RSEntity::parseREAL_OBJT_MISS_TRGT(uint8_t *data, size_t size){}
 void RSEntity::parseREAL_OBJT_MISS_SMOK(uint8_t *data, size_t size) {
     this->smoke = readObjectSmoke(data, size);
 }
-void RSEntity::parseREAL_OBJT_MISS_DAMG(uint8_t *data, size_t size){}
+void RSEntity::parseREAL_OBJT_MISS_DAMG(uint8_t *data, size_t size){
+    if (size < 2) {
+        return;
+    }
+    ByteStream stream(data, size);
+    this->contact_damage = stream.ReadUShort();
+}
 void RSEntity::parseREAL_OBJT_MISS_WDAT(uint8_t *data, size_t size){
     WDAT *wdat = new WDAT();
     ByteStream bs(data, size);
@@ -695,9 +701,16 @@ void RSEntity::parseREAL_OBJT_JETP_DAMG(uint8_t *data, size_t size) {
 
         lexer.InitFromRAM(data, size, handlers);
     } else {
-        ByteStream bs(data, size);
-        this->health = bs.ReadByte();
+        this->readDamagePoints(data, size);
     }
+}
+void RSEntity::readDamagePoints(uint8_t *data, size_t size) {
+    if (size < 2) {
+        return;
+    }
+    ByteStream stream(data, size);
+    this->health = stream.ReadUShort();
+    this->indestructible = this->health == 65535;
 }
 void RSEntity::parseREAL_OBJT_JETP_EJEC(uint8_t *data, size_t size) {
     this->eject_seat.assign((const char *)data, strnlen((const char *)data, size));
@@ -923,7 +936,30 @@ void RSEntity::parseREAL_OBJT_JETP_WEAP_DAMG_SYSM(uint8_t *data, size_t size) {
     }
 }
 void RSEntity::parseREAL_OBJT_EXTE(uint8_t *data, size_t size) {
-    
+    if (size < 7) {
+        return;
+    }
+    ByteStream stream(data, size);
+    this->extent_radius = stream.ReadFixedFloatLE();
+    int count = stream.ReadUShort();
+    stream.ReadByte();
+    size_t offset = 7;
+    for (int i = 0; i < count && offset + 33 <= size; i++) {
+        if (stream.ReadByte() != 'B') {
+            return;
+        }
+        HitBox box;
+        std::string name = stream.ReadString(8);
+        box.zone = name.c_str();
+        for (int axis = 0; axis < 3; axis++) {
+            float first = stream.ReadFixedFloatLE();
+            float second = stream.ReadFixedFloatLE();
+            box.minimum[axis] = (std::min)(first, second);
+            box.maximum[axis] = (std::max)(first, second);
+        }
+        this->hit_boxes.push_back(box);
+        offset += 33;
+    }
 }
 void RSEntity::parseREAL_OBJT_RNWY(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;

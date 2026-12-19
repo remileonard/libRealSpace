@@ -58,6 +58,12 @@ public:
     virtual void Render();
     virtual std::tuple<Vector3D, Vector3D> ComputeTrajectory(int tps);
     bool CheckCollision(SCMissionActors *entity);
+    std::string hit_zone{"BIGSPHER"};
+    float flightTime() { return this->elapsed; }
+    bool usesHitBoxes(SCMissionActors *entity);
+    bool touchesHitBoxes(SCMissionActors *entity);
+    bool isBlastWeapon();
+    void blast();
 };
 
 class GunSimulatedObject : public SCSimulatedObject {

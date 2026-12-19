@@ -139,6 +139,8 @@ public:
     void onWeaponRemoved(SCSimulatedObject *weapon);
     RSWorld *world{nullptr};
     RSEntity *sun{nullptr};
+    bool easy_gun_hits{true};
+    virtual bool usesComponentDamage() { return true; }
     std::unordered_map<std::string, RSEntity *> ejection_entities;
     std::vector<SCSimulatedObject *> ejected_pilots;
     RSEntity *ejectionEntity(std::string name);

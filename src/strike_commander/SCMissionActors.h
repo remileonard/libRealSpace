@@ -64,6 +64,9 @@ public:
     virtual int getDistanceToTarget(uint8_t arg);
     virtual int getDistanceToSpot(uint8_t arg);
     virtual void hasBeenHit(SCSimulatedObject *weapon, SCMissionActors *attacker);
+    int weaponDamage(SCSimulatedObject *weapon);
+    void damageZone(std::string zone, int points);
+    bool takeDamage(SCSimulatedObject *weapon);
     SCMissionActors();
     ~SCMissionActors();
 private:

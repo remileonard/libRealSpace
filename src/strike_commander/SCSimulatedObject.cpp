@@ -206,6 +206,95 @@ std::tuple<Vector3D, Vector3D> SCSimulatedObject::ComputeTrajectory(int tps) {
     return {position, step};
 }
 
+bool SCSimulatedObject::usesHitBoxes(SCMissionActors *entity) {
+    return this->mission->usesComponentDamage() && this->obj->entity_type == EntityType::tracer && entity->plane != nullptr && entity->object->entity->extent_radius > 0.0f;
+}
+
+bool SCSimulatedObject::touchesHitBoxes(SCMissionActors *entity) {
+    RSEntity *target_entity = entity->object->entity;
+    SCPlane *plane = entity->plane;
+    float seconds = 1.0f / (float)(std::max)(this->tps, 1);
+    Vector3D target_step = plane->worldVelocity() * seconds;
+    Vector3D end(this->x - plane->x, this->y - plane->y, this->z - plane->z);
+    Vector3D start(this->last_px - plane->x + target_step.x, this->last_py - plane->y + target_step.y, this->last_pz - plane->z + target_step.z);
+    Vector3D path = end - start;
+    float length_squared = path.x * path.x + path.y * path.y + path.z * path.z;
+    float along = 0.0f;
+    if (length_squared > 0.0f) {
+        along = -(start.x * path.x + start.y * path.y + start.z * path.z) / length_squared;
+        along = (std::max)(0.0f, (std::min)(1.0f, along));
+    }
+    if ((start + path * along).Length() > target_entity->extent_radius) {
+        return false;
+    }
+    SCMissionActors *player = this->mission->player;
+    bool easy = false;
+    if (this->mission->easy_gun_hits && this->shooter == player && player->target == entity) {
+        Vector3D range(plane->x - player->plane->x, plane->y - player->plane->y, plane->z - player->plane->z);
+        easy = range.Length() >= 500.0f * target_entity->extent_radius / 16.0f;
+    }
+    if (easy || target_entity->hit_boxes.empty()) {
+        this->hit_zone = "BIGSPHER";
+        return true;
+    }
+    Vector3D right(plane->ptw.v[0][0], plane->ptw.v[0][1], plane->ptw.v[0][2]);
+    Vector3D up(plane->ptw.v[1][0], plane->ptw.v[1][1], plane->ptw.v[1][2]);
+    Vector3D back(plane->ptw.v[2][0], plane->ptw.v[2][1], plane->ptw.v[2][2]);
+    float from[3];
+    from[0] = start.DotProduct(&right);
+    from[1] = -start.DotProduct(&back);
+    from[2] = start.DotProduct(&up);
+    float step[3];
+    step[0] = path.DotProduct(&right);
+    step[1] = -path.DotProduct(&back);
+    step[2] = path.DotProduct(&up);
+    for (auto &box : target_entity->hit_boxes) {
+        float enter = 0.0f;
+        float leave = 1.0f;
+        for (int axis = 0; axis < 3; axis++) {
+            if (fabsf(step[axis]) < 0.0001f) {
+                if (from[axis] < box.minimum[axis] || from[axis] > box.maximum[axis]) {
+                    leave = -1.0f;
+                }
+                continue;
+            }
+            float first = (box.minimum[axis] - from[axis]) / step[axis];
+            float second = (box.maximum[axis] - from[axis]) / step[axis];
+            enter = (std::max)(enter, (std::min)(first, second));
+            leave = (std::min)(leave, (std::max)(first, second));
+        }
+        if (enter <= leave) {
+            this->hit_zone = box.zone;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool SCSimulatedObject::isBlastWeapon() {
+    return this->mission->usesComponentDamage() && this->obj->entity_type == EntityType::bomb && this->obj->explos != nullptr && this->obj->explos->x > 0;
+}
+
+void SCSimulatedObject::blast() {
+    float radius = (float)this->obj->explos->x;
+    for (auto entity : this->mission->actors) {
+        if (entity->is_destroyed || !entity->object->alive || entity->object->entity == nullptr) {
+            continue;
+        }
+        Vector3D delta(this->x - entity->object->position.x, this->y - entity->object->position.y, this->z - entity->object->position.z);
+        if (delta.Length() - entity->object->entity->extent_radius >= radius) {
+            continue;
+        }
+        auto hit_event = std::make_unique<MissionEventActorHit>();
+        hit_event->attacker = this->shooter;
+        hit_event->target = entity;
+        hit_event->weapon = this;
+        hit_event->mission = this->mission;
+        MessageBus::getInstance().publish(std::move(hit_event));
+    }
+    this->alive = false;
+}
+
 bool SCSimulatedObject::CheckCollision(SCMissionActors *entity) { 
     BoudingBox *bb{nullptr};
     Vector3D position = { this->x, this->y, this->z };
@@ -226,6 +315,9 @@ bool SCSimulatedObject::CheckCollision(SCMissionActors *entity) {
     }
     if (entity->object->alive == false) {
         return false;
+    }
+    if (this->usesHitBoxes(entity)) {
+        return this->touchesHitBoxes(entity);
     }
     bb = entity->object->entity->GetBoudingBpx();
     if (bb != nullptr) {
@@ -318,6 +410,10 @@ void SCSimulatedObject::Simulate(int tps) {
     if (this->target != nullptr && !this->is_simulated) {
         if (this->CheckCollision(this->target)) {
             this->craterOnGroundTarget(this->target, position);
+            if (this->isBlastWeapon()) {
+                this->blast();
+                return;
+            }
             auto hit_event = std::make_unique<MissionEventActorHit>();
             hit_event->attacker = this->shooter;
             hit_event->target = this->target;
@@ -330,6 +426,10 @@ void SCSimulatedObject::Simulate(int tps) {
         for (auto entity: this->mission->actors) {
             if (this->CheckCollision(entity)) {
                 this->craterOnGroundTarget(entity, position);
+                if (this->isBlastWeapon()) {
+                    this->blast();
+                    return;
+                }
                 auto hit_event = std::make_unique<MissionEventActorHit>();
                 hit_event->attacker = this->shooter;
                 hit_event->target = entity;
@@ -405,6 +505,10 @@ void SCSimulatedObject::Simulate(int tps) {
             this->makeCrater(position);
             this->mission->explosions.push_back(new SCExplosion(this->obj->explos->objct, position));
             this->mission->playEffect(SoundEffectIds::EXPLOSION_1, position);
+            if (this->isBlastWeapon()) {
+                this->blast();
+                return;
+            }
             for (auto entity: this->mission->actors) {
                 if (this->CheckCollision(entity)) {
                     auto hit_event = std::make_unique<MissionEventActorHit>();
@@ -483,6 +587,7 @@ void GunSimulatedObject::Simulate(int tps) {
         return;
     }
     // Actualisation des attributs de l'objet
+    this->tps = tps;
     Vector3D position;
     Vector3D velocity;
     std::tie(position, velocity) = this->ComputeTrajectory(tps);
@@ -509,6 +614,13 @@ void GunSimulatedObject::Simulate(int tps) {
     if (!this->is_simulated) {
         for (auto entity: this->mission->actors) {
             if (this->CheckCollision(entity)) {
+                if (this->isBlastWeapon()) {
+                    if (entity->plane == nullptr) {
+                        this->makeCrater(position);
+                    }
+                    this->blast();
+                    return;
+                }
                 auto hit_event = std::make_unique<MissionEventActorHit>();
                 hit_event->attacker = this->shooter;
                 hit_event->target = entity;
@@ -525,7 +637,9 @@ void GunSimulatedObject::Simulate(int tps) {
         }
         if (this->y < this->mission->area->getY(this->x, this->z)) {
             this->makeCrater(position);
-            if (this->obj->wdat->radius > 5 && (this->obj->entity_type == EntityType::bomb ||
+            if (this->isBlastWeapon()) {
+                this->blast();
+            } else if (this->obj->wdat->radius > 5 && (this->obj->entity_type == EntityType::bomb ||
                                                 this->obj->entity_type == EntityType::torp ||
                                                 this->obj->entity_type == EntityType::nplm)) {
                 bool has_hit = false;

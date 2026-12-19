@@ -183,7 +183,8 @@ void SCFlightOptions::init() {
 
     // GAMEPLAY (GAMEOPT.SHP)
     this->addButton(SCREEN_GAMEPLAY, 48, 70, 73, 17, GAMEPLAY_UNLIMITED_AMMO_UP, GAMEPLAY_UNLIMITED_AMMO_DOWN, none);
-    this->addButton(SCREEN_GAMEPLAY, 48, 90, 73, 17, GAMEPLAY_EASY_GUN_HITS_UP, GAMEPLAY_EASY_GUN_HITS_DOWN, none);
+    this->easy_gun_hits_button = this->addToggleButton(SCREEN_GAMEPLAY, 48, 90, 73, 17, GAMEPLAY_EASY_GUN_HITS_UP, GAMEPLAY_EASY_GUN_HITS_DOWN, std::bind(&SCFlightOptions::onEasyGunHits, this));
+    this->showState(this->easy_gun_hits_button, config.getBool("Gameplay", "easy_gun_hits", true));
     this->addButton(SCREEN_GAMEPLAY, 129, 122, 59, 11, GAMEPLAY_EXIT_UP, GAMEPLAY_EXIT_DOWN, back);
 
     // COCKPIT (COCKOPT.SHP)
@@ -235,6 +236,14 @@ void SCFlightOptions::addRealisticButton() {
     this->new_buttons.InitFromRAM("NEWBUTNS.SHP", entry->data, entry->size);
     this->realistic_button = target.panel.addToggleButton(122 - target.panel.position.x, 132 - target.panel.position.y, 73, 10, this->new_buttons.GetEntry(NEW_BUTTONS_REALISTIC_UP), this->new_buttons.GetEntry(NEW_BUTTONS_REALISTIC_DOWN), std::bind(&SCFlightOptions::onRealistic, this));
     this->showState(this->realistic_button, config.getBool("Gameplay", "realistic_flight", false));
+}
+
+void SCFlightOptions::onEasyGunHits() {
+    bool easy = !config.getBool("Gameplay", "easy_gun_hits", true);
+    config.setBool("Gameplay", "easy_gun_hits", easy);
+    config.save("./assets/config.ini");
+    this->showState(this->easy_gun_hits_button, easy);
+    printf("OPTIONS: tir facile au canon %s, enregistre dans ./assets/config.ini\n", easy ? "oui" : "non");
 }
 
 void SCFlightOptions::onRealistic() {

@@ -316,6 +316,8 @@ private:
     void onSave();
     void addRealisticButton();
     void onRealistic();
+    void onEasyGunHits();
+    SCToggleButton *easy_gun_hits_button{ nullptr };
     void addCockpitOption(CockpitOption option, int x, int y, int up, int down);
     void onCockpitOption(CockpitOption option);
     void setCockpitOption(CockpitOption option, bool active);

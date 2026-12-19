@@ -90,6 +90,7 @@ enum PSWeaponId : uint8_t {
 
 class PSEntity : public RSEntity {
 public:
+    void readDamagePoints(uint8_t *data, size_t size) override { this->health = data[0]; }
     // Chunk KIND : type cherché par les scripts de mission ; 22 quand le chunk est absent (PACIFIC.EXE).
     PSKind kind{ PS_KIND_NONE };
     // Numéro d'arme du WDAT de Pacific Strike ; wdat->weapon_id reçoit l'arme de libRealSpace qui se tire de la même
