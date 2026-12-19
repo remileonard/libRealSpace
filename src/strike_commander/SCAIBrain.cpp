@@ -2395,6 +2395,20 @@ bool SCAIBrain::say(uint8_t message, bool urgent) {
     return sent;
 }
 
+void SCAIBrain::planeDestroyed() {
+    if (owner->plane == nullptr || owner->plane->ejected) {
+        return;
+    }
+    int rule = owner->profile->ai.atrb.EJ;
+    bool has_seat = !owner->object->entity->eject_seat.empty();
+    bool eject = has_seat && (rule == 1 || (rule != 2 && std::rand() % 100 < 30));
+    printf("AI %s#%d avion detruit : siege %d, regle %d, ejection %d\n", owner->actor_name.c_str(), owner->actor_id, has_seat, rule, eject);
+    if (eject) {
+        owner->mission->ejectPilot(owner);
+    }
+    this->say(eject ? 9 : 10, false);
+}
+
 // mayTalk (STR0B95, Radio_CanPlayMessage_CC7A) : bavardage VB pour les messages 6, 7, 8, 16, 17 et 32, sinon 16 ; meme message que le
 // precedent : -3 ; 0 ou pilote en etat 2 (+0x149) : refuse ; puis delai depuis le dernier message selon la valeur
 bool SCAIBrain::mayTalk(uint8_t message) {

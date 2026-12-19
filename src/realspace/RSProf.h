@@ -32,6 +32,7 @@ struct AI_ATTR {
     uint8_t AA{0};
     uint8_t SM{0};
     uint8_t AR{0};
+    uint8_t EJ{0};
 };
 struct AI_STATE {
     uint8_t node_id;

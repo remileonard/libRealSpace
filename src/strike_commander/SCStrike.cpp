@@ -1431,6 +1431,8 @@ void SCStrike::runFrame(void) {
         this->player_plane->Simulate();
         this->current_mission->cockpit_view = this->camera_mode == View::FRONT || this->camera_mode == View::RIGHT || this->camera_mode == View::LEFT || this->camera_mode == View::REAR;
         this->current_mission->update();
+        this->simulated_objects.insert(this->simulated_objects.end(), this->current_mission->ejected_pilots.begin(), this->current_mission->ejected_pilots.end());
+        this->current_mission->ejected_pilots.clear();
         if (this->current_mission->mission_ended) {
             GameState.mission_report = this->current_mission->buildReport(this->miss_file_name);
             Renderer.clear();

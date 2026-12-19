@@ -268,6 +268,7 @@ void RSEntity::parseREAL_OBJT(uint8_t *data, size_t size) {
     handlers["DEBR"] = std::bind(&RSEntity::parseREAL_OBJT_DEBR, this, std::placeholders::_1, std::placeholders::_2);
     handlers["PODR"] = std::bind(&RSEntity::parseREAL_OBJT_PODR, this, std::placeholders::_1, std::placeholders::_2);
     handlers["DECY"] = std::bind(&RSEntity::parseREAL_OBJT_DECY, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["EJEC"] = std::bind(&RSEntity::parseREAL_OBJT_EJEC, this, std::placeholders::_1, std::placeholders::_2);
     handlers["XMIT"] = std::bind(&RSEntity::parseREAL_OBJT_XMIT, this, std::placeholders::_1, std::placeholders::_2);
     
     lexer.InitFromRAM(data, size, handlers);
@@ -698,7 +699,9 @@ void RSEntity::parseREAL_OBJT_JETP_DAMG(uint8_t *data, size_t size) {
         this->health = bs.ReadByte();
     }
 }
-void RSEntity::parseREAL_OBJT_JETP_EJEC(uint8_t *data, size_t size) {}
+void RSEntity::parseREAL_OBJT_JETP_EJEC(uint8_t *data, size_t size) {
+    this->eject_seat.assign((const char *)data, strnlen((const char *)data, size));
+}
 void RSEntity::parseREAL_OBJT_JETP_SIGN(uint8_t *data, size_t size) {
     if (size < 3)
         return;
@@ -1503,6 +1506,28 @@ void RSEntity::parseREAL_OBJT_EXPL(uint8_t *data, size_t size) {
 }
 void RSEntity::parseREAL_OBJT_OMOB(uint8_t *data, size_t size) {
     this->entity_type = EntityType::object_mobile;
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
+    handlers["DYNM"] = std::bind(&RSEntity::parseREAL_OBJT_MISS_DYNM, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+void RSEntity::parseREAL_OBJT_EJEC(uint8_t *data, size_t size) {
+    this->entity_type = EntityType::object_mobile;
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
+    handlers["DATA"] = std::bind(&RSEntity::parseREAL_OBJT_EJEC_DATA, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["DYNM"] = std::bind(&RSEntity::parseREAL_OBJT_MISS_DYNM, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+void RSEntity::parseREAL_OBJT_EJEC_DATA(uint8_t *data, size_t size) {
+    if (size < 13) {
+        return;
+    }
+    ByteStream stream(data, size);
+    this->eject_speed = stream.ReadFixedFloatLE();
+    this->release_delay = stream.ReadFixedFloatLE();
+    this->release_height = (float)stream.ReadInt32LE();
+    this->release_object.assign((const char *)data + 12, strnlen((const char *)data + 12, size - 12));
 }
 void RSEntity::parseREAL_OBJT_DEBR(uint8_t *data, size_t size) {
     this->entity_type = EntityType::debris;

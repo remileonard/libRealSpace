@@ -139,6 +139,10 @@ public:
     void onWeaponRemoved(SCSimulatedObject *weapon);
     RSWorld *world{nullptr};
     RSEntity *sun{nullptr};
+    std::unordered_map<std::string, RSEntity *> ejection_entities;
+    std::vector<SCSimulatedObject *> ejected_pilots;
+    RSEntity *ejectionEntity(std::string name);
+    void ejectPilot(SCMissionActors *actor);
     SCCameraDirector *camera_director{nullptr};
     RSSound &sound = RSSound::getInstance();
     bool in_combat{false};

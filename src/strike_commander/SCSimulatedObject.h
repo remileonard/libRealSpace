@@ -119,6 +119,15 @@ public:
     void Render();
 };
 
+class AIEjectedPilotSimulatedObject : public SCSimulatedObject {
+    RSAirdens airdens;
+    bool released{false};
+
+public:
+    RSEntity *released_obj{nullptr};
+    void Simulate(int tps);
+};
+
 class EjectedPilotSimulatedObject : public SCSimulatedObject {
     RSEntity *ejected_pilot_obj{nullptr};
 public:

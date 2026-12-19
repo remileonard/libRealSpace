@@ -195,6 +195,7 @@ public:
     std::string behaviorLabel();
     virtual bool say(uint8_t message, bool urgent);
     virtual void noteHit(SCSimulatedObject *weapon, SCMissionActors *shooter);
+    virtual void planeDestroyed();
 
 protected:
     SCMissionActors *owner{nullptr};
@@ -279,6 +280,7 @@ protected:
     void maneuverSpeed(float wanted);
     virtual void speedThrottle(float wanted);
     bool ejectDecision(int mode);
+    virtual void abandonPlane(float damage);
     virtual bool runReflexes();
     bool scanCollisionThreats();
     virtual bool collisionCourse(SCMissionActors *other);

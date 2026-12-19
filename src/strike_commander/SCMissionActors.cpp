@@ -423,6 +423,9 @@ void SCMissionActors::hasBeenHit(SCSimulatedObject *weapon, SCMissionActors *att
     if (this->health <= 0 && this->object->alive) {
         this->mission->noteDestroyed(this, weapon, attacker);
         this->object->alive = false;
+        if (this->brain != nullptr) {
+            this->brain->planeDestroyed();
+        }
         if (this->object->entity->explos != nullptr) {
             SCExplosion *explosion = new SCExplosion(this->object->entity->explos->objct, this->object->position);
             this->mission->explosions.push_back(explosion);

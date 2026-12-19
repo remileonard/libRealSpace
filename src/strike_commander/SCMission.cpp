@@ -608,6 +608,44 @@ void SCMission::noteDestroyed(SCMissionActors *victim, SCSimulatedObject *weapon
     }
     printf("AI radio : %s detruit par %s (ami=%d ennemi=%d obus=%d avion du joueur=%d)\n", victim->actor_name.c_str(), attacker->actor_name.c_str(), this->radio_events.friend_killed ? 1 : 0, this->radio_events.enemy_killed ? 1 : 0, this->radio_events.gun_kill ? 1 : 0, this->radio_events.player_struck ? 1 : 0);
 }
+RSEntity *SCMission::ejectionEntity(std::string name) {
+    auto found = this->ejection_entities.find(name);
+    if (found != this->ejection_entities.end()) {
+        return found->second;
+    }
+    RSEntity *entity = this->LoadEntity(name);
+    this->ejection_entities[name] = entity;
+    return entity;
+}
+
+void SCMission::ejectPilot(SCMissionActors *actor) {
+    RSEntity *seat = this->ejectionEntity(actor->object->entity->eject_seat);
+    if (seat == nullptr) {
+        printf("EJECTION: objet %s introuvable\n", actor->object->entity->eject_seat.c_str());
+        return;
+    }
+    SCPlane *plane = actor->plane;
+    BoudingBox *box = actor->object->entity->GetBoudingBpx();
+    float radius = (std::max)(fabsf(box->max.x - box->min.x), fabsf(box->max.z - box->min.z)) / 2.0f;
+    Vector3D up(plane->ptw.v[1][0], plane->ptw.v[1][1], plane->ptw.v[1][2]);
+    Vector3D velocity = up * seat->eject_speed + plane->worldVelocity();
+    AIEjectedPilotSimulatedObject *pilot = new AIEjectedPilotSimulatedObject();
+    pilot->obj = seat;
+    pilot->mission = this;
+    if (!seat->release_object.empty()) {
+        pilot->released_obj = this->ejectionEntity(seat->release_object);
+    }
+    pilot->x = plane->x + up.x * radius / 2.0f;
+    pilot->y = plane->y + up.y * radius / 2.0f;
+    pilot->z = plane->z + up.z * radius / 2.0f;
+    pilot->vx = velocity.x;
+    pilot->vy = velocity.y;
+    pilot->vz = velocity.z;
+    pilot->elevationf = -1.5f;
+    this->ejected_pilots.push_back(pilot);
+    printf("EJECTION: %s#%d quitte son avion a %.0f m, %.0f m/s\n", actor->actor_name.c_str(), actor->actor_id, plane->y, velocity.Length());
+}
+
 void SCMission::onWeaponRemoved(SCSimulatedObject *weapon) {
     for (auto actor : this->actors) {
         if (actor->brain != nullptr && actor->brain->missile_threat == weapon) {

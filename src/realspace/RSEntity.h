@@ -336,6 +336,11 @@ public:
     uint16_t life{0};
     float lock_range{20000.0f};
     float lock_cone{60.0f};
+    std::string eject_seat;
+    float eject_speed{0.0f};
+    float release_delay{0.0f};
+    float release_height{0.0f};
+    std::string release_object;
     std::unordered_map<std::string, std::unordered_map<std::string, uint16_t>> sysm;
     // For rendering
     Point3D position;
@@ -470,6 +475,8 @@ protected:
     void parseREAL_APPR_POLY_QUAD_MAPS(uint8_t *data, size_t size);
 
     void parseREAL_APPR_DIST(uint8_t *data, size_t size);
+    void parseREAL_OBJT_EJEC(uint8_t *data, size_t size);
+    void parseREAL_OBJT_EJEC_DATA(uint8_t *data, size_t size);
     void parseREAL_APPR_ANIM(uint8_t *data, size_t size);
     void parseREAL_APPR_ANIM_INFO(uint8_t *data, size_t size);
     void parseREAL_APPR_ANIM_SEQU(uint8_t *data, size_t size);

@@ -1140,6 +1140,43 @@ void EjectionSeatSimulatedObject::Render() {
     }
 }
 
+void AIEjectedPilotSimulatedObject::Simulate(int tps) {
+    this->tps = tps;
+    float seconds = 1.0f / (float)tps;
+    if (!this->airdens.isLoaded()) {
+        TreEntry *table = AssetManager::getInstance().GetEntryByName("..\\..\\DATA\\AIRDENS.TBL");
+        if (table != nullptr) {
+            this->airdens.initFromRam(table->data, table->size);
+        }
+    }
+    Vector3D velocity = {this->vx, this->vy, this->vz};
+    float speed = velocity.Length();
+    float resistance = 0.0f;
+    if (speed > 0.0f) {
+        float pressure = 0.5f * this->airdens.densityAt(this->y) * speed * speed;
+        resistance = this->obj->drag_coefficient * pressure / this->obj->weight_in_kg / speed;
+    }
+    velocity.y -= GRAVITY * seconds;
+    velocity = velocity * (1.0f / (1.0f + resistance * seconds));
+    this->vx = velocity.x;
+    this->vy = velocity.y;
+    this->vz = velocity.z;
+    this->x += velocity.x * seconds;
+    this->y += velocity.y * seconds;
+    this->z += velocity.z * seconds;
+    this->elapsed += seconds;
+    float height = this->y - this->mission->area->getY(this->x, this->z);
+    if (!this->released && this->released_obj != nullptr && this->elapsed >= this->obj->release_delay && height < this->obj->release_height) {
+        this->released = true;
+        this->obj = this->released_obj;
+        printf("EJECTION: parachute ouvert a %.0f m du sol, %.0f m/s\n", height, speed);
+    }
+    if (height <= 0.0f) {
+        this->alive = false;
+        printf("EJECTION: pilote au sol\n");
+    }
+}
+
 EjectedPilotSimulatedObject::EjectedPilotSimulatedObject() {
     AssetManager &Assets = AssetManager::getInstance();
     std::string path = "..\\..\\DATA\\OBJECTS\\CHUTE.IFF";

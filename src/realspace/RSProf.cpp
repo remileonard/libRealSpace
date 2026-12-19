@@ -158,5 +158,8 @@ void RSProf::parsePROF__AI_ATRB(uint8_t *data, size_t size) {
     this->ai.atrb.AA = stream.ReadByte();
     this->ai.atrb.SM = stream.ReadByte();
     this->ai.atrb.AR = stream.ReadByte();
+    if (size >= 10) {
+        this->ai.atrb.EJ = stream.ReadByte();
+    }
     this->ai.atrb_file = this->ai.atrb;
 }
