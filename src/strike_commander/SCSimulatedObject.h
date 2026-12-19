@@ -71,9 +71,9 @@ class GunSimulatedObject : public SCSimulatedObject {
 
 public:
     void timeScaleChanged(float ratio) override;
-    void Simulate(int tps);
-    void Render();
-    std::tuple<Vector3D, Vector3D> ComputeTrajectory(int tps);
+    void Simulate(int tps) override;
+    void Render() override;
+    std::tuple<Vector3D, Vector3D> ComputeTrajectory(int tps) override;
     std::tuple<Vector3D, Vector3D> ComputeTrajectoryUntilGround(int tps);
 };
 
@@ -124,8 +124,8 @@ public:
     EjectionSeatSimulatedObject();
     ~EjectionSeatSimulatedObject();
     void timeScaleChanged(float ratio) override;
-    void Simulate(int tps);
-    void Render();
+    void Simulate(int tps) override;
+    void Render() override;
 };
 
 class AIEjectedPilotSimulatedObject : public SCSimulatedObject {
@@ -135,7 +135,7 @@ class AIEjectedPilotSimulatedObject : public SCSimulatedObject {
 public:
     RSEntity *released_obj{nullptr};
     void timeScaleChanged(float ratio) override;
-    void Simulate(int tps);
+    void Simulate(int tps) override;
 };
 
 class EjectedPilotSimulatedObject : public SCSimulatedObject {
@@ -144,6 +144,6 @@ public:
     EjectedPilotSimulatedObject();
     ~EjectedPilotSimulatedObject();
     void timeScaleChanged(float ratio) override;
-    void Simulate(int tps);
-    void Render();
+    void Simulate(int tps) override;
+    void Render() override;
 };

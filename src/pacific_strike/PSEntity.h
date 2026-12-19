@@ -109,7 +109,7 @@ public:
     // plafond (m), un u32 non employé par la poussée, vitesse de décrochage (m/s, sa moitié = vitesse plancher de la poussée).
     float engine_power_hp{ 0.0f };
     float ceiling_m{ 0.0f };
-    float thrs_field_6{ 0.0f };
+    float ground_nose_down_speed_ms{ 0.0f };
     float stall_speed_ms{ 0.0f };
     // JDYN champ 23 (mot, octet 61) : vitesse de référence de l'hélice (m/s) ; champ 26 (u32 entier, octet 67) :
     // altitude à partir de laquelle le moteur perd de la puissance (m).

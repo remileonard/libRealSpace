@@ -101,6 +101,7 @@ protected:
     void printTTAG(Point2D pos, HUD_POS &tag, std::string name, FrameBuffer *fb, RSFont *font);
     
 public:
+    bool isPullUpWarning() const { return this->hud_pull_up; }
     struct ScreenEffect {
         float saturation{1.0f};
         float fade{0.0f};

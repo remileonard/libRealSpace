@@ -399,9 +399,9 @@ void PSEntity::parseREAL_OBJT_JETP_DYNM_THRS(uint8_t *data, size_t size) {
     this->thrust_ref_alt_fraction = bs.ReadByte() / 256.0f;
     this->thrust_cutoff_alt_raw = bs.ReadByte();
     this->ceiling_m = this->thrust_cutoff_alt_raw * 100.0f;
-    this->thrs_field_6 = bs.ReadFixedFloatLE();
+    this->ground_nose_down_speed_ms = bs.ReadFixedFloatLE();
     this->stall_speed_ms = bs.ReadFixedFloatLE();
-    printf("PSEntity: %s THRS puissance %.0f ch, plafond %.0f m, champ 6 %.3f, decrochage %.3f m/s\n", this->name.c_str(), this->engine_power_hp, this->ceiling_m, this->thrs_field_6, this->stall_speed_ms);
+    printf("PSEntity: %s THRS puissance %.0f ch, plafond %.0f m, rabattement du nez au sol sous %.3f m/s, decrochage %.3f m/s\n", this->name.c_str(), this->engine_power_hp, this->ceiling_m, this->ground_nose_down_speed_ms, this->stall_speed_ms);
 }
 
 // Même lecture que Strike Commander ; les champs 23 et 26 servent à la poussée de l'hélice. Le champ 26 est un entier

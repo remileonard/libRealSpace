@@ -2132,7 +2132,7 @@ bool SCCockpit::RenderCommMessages(Point2D pmfd_text, FrameBuffer *fb) {
     if (this->current_mission->radio_messages.size() > 0) {
         hasMessage = true;
         if (this->radio_mission_timer == 0.0f) {
-            if (this->current_mission->radio_messages[0]->sound != nullptr) {
+            if (this->current_mission->speech_on && this->current_mission->radio_messages[0]->sound != nullptr) {
                 Mixer.playSoundVoc(this->current_mission->radio_messages[0]->sound->data,
                                    this->current_mission->radio_messages[0]->sound->size);
             }
@@ -2916,6 +2916,9 @@ void SCCockpit::sayBetty(size_t entry, const char *reason) {
     RSSound &sound = this->current_mission->sound;
     if (!this->current_mission->cockpit_view) {
         printf("COCKPIT: Betty %zu (%s) muette hors de la vue cockpit\n", entry, reason);
+        return;
+    }
+    if (!this->current_mission->speech_on) {
         return;
     }
     if (entry >= sound.betty.size()) {

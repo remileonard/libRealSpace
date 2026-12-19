@@ -131,6 +131,10 @@ protected:
     float bankDegrees();
     float nosePitchDegrees();
     virtual bool gearContactAllowed();
+    virtual float groundNoseDownSpeed();
+    virtual float pitchCommandDegrees(float q, float bankDeg);
+    virtual float dragAlphaDegrees();
+    virtual void updateGroundPitch(float gain);
     void printGearContact(const char *result);
 
     void computeLift() override;

@@ -134,6 +134,16 @@ public:
     void stopEffect(SoundEffectIds id, const void *emitter);
     void traceEffect(const char *kind, SoundEffectIds id, float distance, const char *played);
     bool digital_fx{false};
+    bool synth_fx{true};
+    bool speech_on{true};
+    bool music_on{true};
+    bool engine_on{true};
+    bool effects_by_option{false};
+    int music_wanted{-1};
+    bool applyAudioOptions();
+    bool isEngineAudible();
+    bool isSynthMuted();
+    void resumeMusic();
     // Vue du cockpit (avant, droite, gauche, arrière), tenue à jour par SCStrike : sons du joueur joués sans distance.
     bool cockpit_view{false};
     void onWeaponRemoved(SCSimulatedObject *weapon);
@@ -147,6 +157,7 @@ public:
     int32_t difficulty{ENEMY_ACE};
     SCSimulatedObject *launched_weapon{nullptr};
     SCMissionActors *player_victim{nullptr};
+    bool player_hit{false};
     Vector3D player_victim_direction{0.0f, 0.0f, 0.0f};
     void applyDifficulty();
     bool easy_gun_hits{true};

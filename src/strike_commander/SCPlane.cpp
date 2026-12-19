@@ -1527,7 +1527,7 @@ void SCPlane::updateEngineSound() {
         notch = (std::max)(1, throttle / 10);
     }
     bool afb = notch >= 6;
-    bool heard = this->object != nullptr && this->object->alive && (!mission->engine_nearest_only || mission->engine_plane == this);
+    bool heard = mission->isEngineAudible() && this->object != nullptr && this->object->alive && (!mission->engine_nearest_only || mission->engine_plane == this);
     if (!heard) {
         if (this->engine_sound != -1) {
             printf("ENGINE %s: muet (%s)\n", this->pilot->actor_name.c_str(), this->object != nullptr && this->object->alive ? "pas le plus proche" : "detruit");

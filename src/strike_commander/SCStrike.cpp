@@ -861,6 +861,34 @@ void SCStrike::checkExternalView() {
     this->pilote_lookat.x = 0;
 }
 
+void SCStrike::checkAutoSwitching() {
+    SCMission *mission = this->current_mission;
+    bool hit = mission->player_hit;
+    mission->player_hit = false;
+    bool outside = this->camera_mode == View::CAM_DIRECTOR || this->camera_mode == View::MISSILE_CAM;
+    if (!this->auto_switching || !outside || !mission->camera_director->hasStrikeCameras()) {
+        return;
+    }
+    if (this->isPlayerKilled() || this->player_plane->ejected) {
+        return;
+    }
+    const char *reason = nullptr;
+    if (hit) {
+        reason = "avion touche";
+    } else if (this->cockpit->isPullUpWarning()) {
+        reason = "alerte PULL UP";
+    } else if (mission->player_tail_threat != nullptr && mission->player_tail_threat->target == mission->player) {
+        reason = "ennemi derriere l'avion";
+    }
+    if (reason == nullptr) {
+        return;
+    }
+    printf("CAMERA: retour automatique au cockpit, %s\n", reason);
+    this->camera_mode = View::FRONT;
+    this->cockpit->is_3d_cockpit = false;
+    this->pilote_lookat.x = 0;
+}
+
 bool SCStrike::isActionView() const {
     SCCameraDirector *director = this->current_mission->camera_director;
     RSCameraType type = director->activeCameraType();
@@ -1300,6 +1328,9 @@ void SCStrike::refreshFlightSettings() {
     if (this->current_mission->usesComponentDamage()) {
         this->current_mission->difficulty = config.getInt("Gameplay", "difficulty", SCMission::ENEMY_ACE);
         this->current_mission->applyDifficulty();
+        if (this->current_mission->applyAudioOptions()) {
+            this->stopAllSounds("reglages audio");
+        }
     }
     printf("JEU: munitions illimitees %d, intelligence ennemie %d\n", this->player_plane->infinite_ammo, this->current_mission->difficulty);
     SCJetpPlane *jet = dynamic_cast<SCJetpPlane *>(this->player_plane);
@@ -1308,7 +1339,9 @@ void SCStrike::refreshFlightSettings() {
     }
     this->victim_view = config.getBool("Cameras", "victim_view", false);
     this->weapon_camera = config.getBool("Cameras", "weapon_camera", false);
-    printf("CAMERA: vue de la victime %d, camera d'arme %d\n", this->victim_view, this->weapon_camera);
+    this->auto_switching = config.getBool("Cameras", "auto_switching", true);
+    this->terrain_in_gun_camera = config.getBool("Cameras", "terrain_in_gun_camera", true);
+    printf("CAMERA: vue de la victime %d, camera d'arme %d, retour automatique %d, terrain de la camera MFD %d\n", this->victim_view, this->weapon_camera, this->auto_switching, this->terrain_in_gun_camera);
     printf("VOL: decrochage %d, atterrissage facile %d, armes visibles %d, collisions %d\n", stalls, easy_landings, this->current_mission->show_weapons, this->current_mission->midair_collisions);
 }
 
@@ -1784,6 +1817,7 @@ void SCStrike::runFrame(void) {
         this->checkPadlockView();
         this->checkExternalView();
         this->updateActionCameras();
+        this->checkAutoSwitching();
         this->updateTimeScale();
     }
     if (this->camera_mode == View::CAM_DIRECTOR) {
@@ -1826,7 +1860,9 @@ void SCStrike::runFrame(void) {
     Renderer.initRenderToTexture();
     Renderer.verticalOffset = 0.0f;
     Renderer.initRenderCameraView();
-    Renderer.renderWorldToTexture(area);
+    if (this->terrain_in_gun_camera || !this->current_mission->camera_director->hasStrikeCameras()) {
+        Renderer.renderWorldToTexture(area);
+    }
     
     if (this->target != nullptr) {
         if (this->target->plane != nullptr) {

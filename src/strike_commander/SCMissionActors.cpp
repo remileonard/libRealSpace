@@ -483,6 +483,9 @@ bool SCMissionActors::damagePlane(int points, std::string zone, std::string sour
 
 void SCMissionActors::collideWith(SCMissionActors *other, std::string zone, int points) {
     this->last_hit_by = other;
+    if (this == this->mission->player) {
+        this->mission->player_hit = true;
+    }
     if (this->brain != nullptr) {
         this->brain->just_hit = true;
         this->brain->last_attacker = other;
@@ -927,6 +930,7 @@ void SCMissionActorsPlayer::hasBeenHit(SCSimulatedObject *weapon, SCMissionActor
     if (weapon->obj == nullptr || weapon->obj->wdat == nullptr) {
         return;
     }
+    this->mission->player_hit = true;
     int damage = weapon->obj->wdat->damage;
     bool component_damage = this->mission->usesComponentDamage();
     if (this->plane != nullptr && !component_damage) {

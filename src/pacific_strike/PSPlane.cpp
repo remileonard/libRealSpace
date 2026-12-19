@@ -11,10 +11,10 @@ float PSPlane::lowSpeedPowerFactor() {
         return 1.0f;
     }
     if (this->pilot->actor_name == "PLAYER") {
-        if (this->flight_model == 0) {
+        if (this->flight_model == FLIGHT_MODEL_ACE) {
             return 1.047f;
         }
-        if (this->flight_model == 1) {
+        if (this->flight_model == FLIGHT_MODEL_VETERAN) {
             return 1.074f;
         }
         return 1.098f;
@@ -298,6 +298,70 @@ int PSPlane::isOnRunWay() {
         return 1;
     }
     return SCPlane::isOnRunWay();
+}
+
+float PSPlane::pitchCommandDegrees(float q, float bankDeg) {
+    if (!this->isPlayerPlane()) {
+        return SCJetpPlane::pitchCommandDegrees(q, bankDeg);
+    }
+    if (q < 1.0f || (this->wing_stall && !this->on_ground)) {
+        return 0.0f;
+    }
+    float stick = -this->elevator;
+    if (stick < 0.0f) {
+        stick /= 2.0f;
+    }
+    if (stick != 0.0f) {
+        return stick * this->pitch_stick_gain * this->g_elevator;
+    }
+    float trim = this->wing_incidence_deg;
+    if (this->flaps > 0) {
+        trim += this->flap_lift_increment_deg;
+    }
+    return (std::max)(this->alpha_deg, -trim);
+}
+
+float PSPlane::dragAlphaDegrees() {
+    if (!this->isPlayerPlane() || this->flight_model == FLIGHT_MODEL_ACE) {
+        return this->alpha_total_deg;
+    }
+    float limit = this->wing_incidence_deg + 1.0f;
+    float excess = fabsf(this->alpha_total_deg) - limit;
+    if (excess <= 0.0f) {
+        return this->alpha_total_deg;
+    }
+    float factor = 1.0f;
+    if (this->flight_model == FLIGHT_MODEL_VETERAN) {
+        factor = this->alpha_total_deg > 0.0f ? 0.65625f : 0.796875f;
+    } else {
+        factor = this->alpha_total_deg > 0.0f ? 0.328125f : 0.5f;
+    }
+    return copysignf(limit + excess * factor, this->alpha_total_deg);
+}
+
+float PSPlane::groundNoseDownSpeed() {
+    return static_cast<PSEntity *>(this->object->entity)->ground_nose_down_speed_ms;
+}
+
+void PSPlane::updateGroundPitch(float gain) {
+    const float tail_wheel_pitch = 10.0f;
+    const float tail_wheel_margin = 0.5f;
+    const float tail_wheel_speed = 20.0f;
+    const float tail_wheel_rate = 0.5f;
+    float speed = this->velocity.Length();
+    if (speed >= tail_wheel_speed) {
+        return;
+    }
+    float gap = tail_wheel_pitch - this->nosePitchDegrees();
+    if (speed == 0.0f) {
+        this->pitch_speed = 0.0f;
+        if (fabsf(gap) > tail_wheel_margin) {
+            this->pitch = tail_wheel_pitch * 10.0f;
+            printf("PSPlane: %s a l'arret, nez a %.0f degres, rabattement du nez sous %.0f m/s\n", this->object->member_name.c_str(), tail_wheel_pitch, this->groundNoseDownSpeed());
+        }
+        return;
+    }
+    this->pitch_speed = (std::clamp)(gap * gain, -tail_wheel_rate, tail_wheel_rate);
 }
 
 bool PSPlane::gearContactAllowed() {

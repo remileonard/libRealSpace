@@ -156,6 +156,9 @@ protected:
     float external_linger{0.0f};
     bool victim_view{false};
     bool weapon_camera{false};
+    bool auto_switching{true};
+    bool terrain_in_gun_camera{true};
+    void checkAutoSwitching();
     int view_before_action{0};
     RSCameraType camera_before_action{RSCameraType::RSCAM_NONE};
     bool isActionView() const;

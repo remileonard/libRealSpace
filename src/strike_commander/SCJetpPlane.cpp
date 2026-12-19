@@ -375,7 +375,8 @@ void SCJetpPlane::computeDrag() {
     bool airbrakeOut = this->spoilers > 0;
     bool gearOut = this->wheels != 0;
 
-    this->Cd = this->induced_drag_k * this->alpha_total_deg * this->alpha_total_deg +
+    float dragAlpha = this->dragAlphaDegrees();
+    this->Cd = this->induced_drag_k * dragAlpha * dragAlpha +
                (this->induced_drag_k * 0.125f) * this->beta_deg * this->beta_deg +
                (1.0f + (airbrakeOut ? this->drag_airbrake : 0.0f) + (gearOut ? this->drag_gear : 0.0f)) * this->parasite_drag;
 
@@ -627,54 +628,7 @@ float SCJetpPlane::nosePitchDegrees() {
     return radToDegree(asinf((std::clamp)(-this->attitude.v[2][1], -1.0f, 1.0f)));
 }
 
-void SCJetpPlane::processInput() {
-    float dt = GameTimer::getInstance().getDeltaTime();
-    
-    // control_stick_x/y = offset en pixels, pleine deflexion = hauteur/largeur d'ecran / 2.5
-    // (souris, SCStrike.cpp L1496/1500) ou +/-150 / +/-200 (clavier). L'ASM travaille avec un
-    // manche normalise +/-1.0 (24.8 : [ctrl+0x1F] pleine butee +/-16.0, puis /16). On normalise
-    // donc sur la MEME reference que la souris (hauteur/2.5 ~ hauteur/2 cote Remi) et on borne
-    // +/-1 pour que le clavier (150) reste utilisable meme s'il sature un peu tot.
-    float refY = 150.0f, refX = 200.0f;
-    
-    RSScreen &scr = RSScreen::instance();
-    if (scr.height > 2) {
-        refY = scr.height / 2.0f;
-    }
-    if (scr.width > 2) {
-        refX = scr.width / 2.0f;
-    }
-    
-    this->elevator = (std::clamp)(-(this->control_stick_y / refY), -1.0f, 1.0f);
-    this->rollers = (std::clamp)(-(this->control_stick_x / refX), -1.0f, 1.0f);
-    if (this->stick_normalized) {
-        this->elevator = (std::clamp)(-this->stick_norm_y, -1.0f, 1.0f);
-        this->rollers = (std::clamp)(-this->stick_norm_x, -1.0f, 1.0f);
-    }
-
-    float V = sqrtf(this->vx * this->vx + this->vy * this->vy + this->vz * this->vz);
-
-    // q = pression dynamique (Aero_DynamicPressure). q' = q * stability_gain / 100 (servo).
-    float q = this->dynamic_pressure;
-    float qServo = q * this->stability_gain / 100.0f;
-    if (qServo < 0.0f) {
-        qServo = 0.0f;
-    }
-
-    // TANGAGE et LACET : l'ASM (Aero_ComputeAoACommand_48862) ne gate PAS sur on_ground -
-    // seulement sur flags_75.bit5 ou q trop faible (pas d'air). Il FAUT l'autorite de tangage au
-    // sol pour cabrer au decollage. Le seul gate est "assez de pression dynamique".
-    bool ctrlLive = (q > 1.0f);
-    bool rollLive = (!this->on_ground || V > GROUND_STEERING_SPEED_MS);
-
-    float servoAlpha = this->alpha_deg;
-    float servoBeta = this->beta_deg;
-    if (this->vz > 0.0f) {
-        servoAlpha = servoAlpha > 0.0f ? REVERSE_FLOW_DEG : -REVERSE_FLOW_DEG;
-        servoBeta = servoBeta > 0.0f ? REVERSE_FLOW_DEG : -REVERSE_FLOW_DEG;
-    }
-    float bankDeg = this->bankDegrees();
-
+float SCJetpPlane::pitchCommandDegrees(float q, float bankDeg) {
     // ===================================================================================
     // TANGAGE : Aero_ComputeAoACommand_48862 (consigne d'alpha) + Aero_ComputeForcesMain (servo)
     // Transcription fidele du seg103 L1155-1529 + seg102.
@@ -736,7 +690,62 @@ void SCJetpPlane::processInput() {
     if (!keep) {
         pitchCommandDeg = boundA;
     }
+    return pitchCommandDeg;
+}
+
+float SCJetpPlane::dragAlphaDegrees() {
+    return this->alpha_total_deg;
+}
+
+void SCJetpPlane::processInput() {
+    float dt = GameTimer::getInstance().getDeltaTime();
     
+    // control_stick_x/y = offset en pixels, pleine deflexion = hauteur/largeur d'ecran / 2.5
+    // (souris, SCStrike.cpp L1496/1500) ou +/-150 / +/-200 (clavier). L'ASM travaille avec un
+    // manche normalise +/-1.0 (24.8 : [ctrl+0x1F] pleine butee +/-16.0, puis /16). On normalise
+    // donc sur la MEME reference que la souris (hauteur/2.5 ~ hauteur/2 cote Remi) et on borne
+    // +/-1 pour que le clavier (150) reste utilisable meme s'il sature un peu tot.
+    float refY = 150.0f, refX = 200.0f;
+    
+    RSScreen &scr = RSScreen::instance();
+    if (scr.height > 2) {
+        refY = scr.height / 2.0f;
+    }
+    if (scr.width > 2) {
+        refX = scr.width / 2.0f;
+    }
+    
+    this->elevator = (std::clamp)(-(this->control_stick_y / refY), -1.0f, 1.0f);
+    this->rollers = (std::clamp)(-(this->control_stick_x / refX), -1.0f, 1.0f);
+    if (this->stick_normalized) {
+        this->elevator = (std::clamp)(-this->stick_norm_y, -1.0f, 1.0f);
+        this->rollers = (std::clamp)(-this->stick_norm_x, -1.0f, 1.0f);
+    }
+
+    float V = sqrtf(this->vx * this->vx + this->vy * this->vy + this->vz * this->vz);
+
+    // q = pression dynamique (Aero_DynamicPressure). q' = q * stability_gain / 100 (servo).
+    float q = this->dynamic_pressure;
+    float qServo = q * this->stability_gain / 100.0f;
+    if (qServo < 0.0f) {
+        qServo = 0.0f;
+    }
+
+    // TANGAGE et LACET : l'ASM (Aero_ComputeAoACommand_48862) ne gate PAS sur on_ground -
+    // seulement sur flags_75.bit5 ou q trop faible (pas d'air). Il FAUT l'autorite de tangage au
+    // sol pour cabrer au decollage. Le seul gate est "assez de pression dynamique".
+    bool ctrlLive = (q > 1.0f);
+    bool rollLive = (!this->on_ground || V > GROUND_STEERING_SPEED_MS);
+
+    float servoAlpha = this->alpha_deg;
+    float servoBeta = this->beta_deg;
+    if (this->vz > 0.0f) {
+        servoAlpha = servoAlpha > 0.0f ? REVERSE_FLOW_DEG : -REVERSE_FLOW_DEG;
+        servoBeta = servoBeta > 0.0f ? REVERSE_FLOW_DEG : -REVERSE_FLOW_DEG;
+    }
+    float bankDeg = this->bankDegrees();
+
+    float pitchCommandDeg = this->pitchCommandDegrees(q, bankDeg);
     // clamp final +/- pitch_stick_gain (jdyn[0x65])
     pitchCommandDeg = (std::clamp)(pitchCommandDeg, -this->pitch_stick_gain * this->g_elevator, this->pitch_stick_gain * this->g_elevator);
     if (this->wrecked) {
@@ -763,7 +772,7 @@ void SCJetpPlane::processInput() {
     if (!pitchOvershoot) {
         pitchStep = (std::clamp)(pitchStep, -maxPitchAccel, maxPitchAccel);
     }
-    if (this->on_ground && -this->vz < this->control_speed_ms) {
+    if (this->on_ground && -this->vz < this->groundNoseDownSpeed()) {
         pitchStep -= GROUND_NOSE_DOWN_DPS2 * dt;
     }
     this->pitch_speed += pitchStep;
@@ -774,6 +783,7 @@ void SCJetpPlane::processInput() {
         if (this->pitch_speed < pitchFloor) {
             this->pitch_speed = pitchFloor;
         }
+        this->updateGroundPitch(groundGain);
     }
 
     float horizontalSpeed = sqrtf(this->velocity.x * this->velocity.x + this->velocity.z * this->velocity.z);
@@ -860,6 +870,14 @@ float SCJetpPlane::signedDegrees(float tenths) {
 
 bool SCJetpPlane::isPlayerPlane() {
     return this->pilot != nullptr && this->pilot->actor_name == "PLAYER";
+}
+
+float SCJetpPlane::groundNoseDownSpeed() {
+    return this->control_speed_ms;
+}
+
+void SCJetpPlane::updateGroundPitch(float gain) {
+    (void)gain;
 }
 
 bool SCJetpPlane::gearContactAllowed() {

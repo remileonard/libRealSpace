@@ -499,7 +499,7 @@ int SCMission::vocKey(SoundEffectIds id) {
 
 // Vrai si l'effet est joué en son numérique : il en a un, et digital_fx est choisi ou l'effet n'a pas de séquence XMIDI.
 bool SCMission::digitalChosen(SoundEffectIds id) {
-    return this->sound.effect(id) != nullptr && (this->digital_fx || this->sound.fxEffect(id) < 0);
+    return this->sound.effect(id) != nullptr && (this->digital_fx || (!this->effects_by_option && this->sound.fxEffect(id) < 0));
 }
 
 // Son tenu par un émetteur (canon, tourelle, moteur) : démarré s'il ne joue pas, sinon position et gain mis à jour. loop : le son
@@ -514,6 +514,9 @@ void SCMission::playOrUpdateEffect(SoundEffectIds id, const void *emitter, Vecto
             this->traceEffect("son tenu", id, distance, "numerique");
         }
         this->Mixer.playOrUpdateEffectAt(this->vocKey(id), sound->data, sound->size, emitter, position, distance, loop, gain);
+        return;
+    }
+    if (this->isSynthMuted()) {
         return;
     }
     if (starting) {
@@ -541,9 +544,12 @@ void SCMission::playEffect(SoundEffectIds id, Vector3D position) {
     float distance = (position - this->Renderer.getCamera()->getPosition()).Length();
     int fx = this->sound.fxEffect(id);
     MemSound *sound = this->sound.effect(id);
-    if (sound != nullptr && (this->digital_fx || fx < 0)) {
+    if (sound != nullptr && (this->digital_fx || (!this->effects_by_option && fx < 0))) {
         this->traceEffect("effet", id, distance, "numerique");
         this->Mixer.playEffectAt(fx, sound->data, sound->size, position, distance);
+        return;
+    }
+    if (this->isSynthMuted()) {
         return;
     }
     this->traceEffect("effet", id, distance, fx < 0 ? "aucun" : "synthese");
@@ -558,9 +564,12 @@ void SCMission::traceEffect(const char *kind, SoundEffectIds id, float distance,
 void SCMission::playEffect(SoundEffectIds id) {
     int fx = this->sound.fxEffect(id);
     MemSound *sound = this->sound.effect(id);
-    if (sound != nullptr && (this->digital_fx || fx < 0)) {
+    if (sound != nullptr && (this->digital_fx || (!this->effects_by_option && fx < 0))) {
         this->traceEffect("effet sans distance", id, 0.0f, "numerique");
         this->Mixer.playSoundVocAtDistance(sound->data, sound->size, 0.0f);
+        return;
+    }
+    if (this->isSynthMuted()) {
         return;
     }
     this->traceEffect("effet sans distance", id, 0.0f, fx < 0 ? "aucun" : "synthese");
@@ -1077,7 +1086,65 @@ MissionReport SCMission::buildReport(const std::string &report_name) {
     return report;
 }
 
+bool SCMission::isSynthMuted() {
+    return this->effects_by_option && !this->synth_fx;
+}
+
+bool SCMission::isEngineAudible() {
+    if (!this->effects_by_option) {
+        return true;
+    }
+    if (!this->engine_on) {
+        return false;
+    }
+    return this->digitalChosen(SoundEffectIds::ENGINE_MIL) || (this->synth_fx && this->sound.fxEffect(SoundEffectIds::ENGINE_MIL) >= 0);
+}
+
+bool SCMission::applyAudioOptions() {
+    Config &config = Config::getInstance();
+    bool digital = config.getBool("Sound", "digital_fx", true);
+    bool synth = config.getBool("Sound", "sound_fx", true);
+    bool speech = config.getBool("Sound", "speech", true);
+    bool engine = config.getBool("Sound", "engine", true);
+    bool music = config.getBool("Sound", "music", true);
+    bool effects_changed = digital != this->digital_fx || synth != this->synth_fx || speech != this->speech_on;
+    this->effects_by_option = true;
+    this->digital_fx = digital;
+    this->synth_fx = synth;
+    this->speech_on = speech;
+    this->engine_on = engine;
+    if (music != this->music_on) {
+        this->music_on = music;
+        if (music) {
+            this->resumeMusic();
+        } else {
+            this->Mixer.stopMusic(true);
+        }
+    }
+    printf("SON: musique %d, voix %d, effets de synthese %d, effets numeriques %d, moteur %d\n", music, speech, synth, digital, engine);
+    return effects_changed;
+}
+
+void SCMission::resumeMusic() {
+    const int eject_tune = 10;
+    const int shot_down_tune = 11;
+    const int landing_tune = 20;
+    int tune = this->mission->mission_data.tune;
+    if (this->music_wanted == eject_tune || this->music_wanted == shot_down_tune || this->music_wanted == landing_tune) {
+        tune = this->music_wanted;
+    }
+    this->musicRequest(tune, "musique rallumee");
+}
+
 void SCMission::musicRequest(int tune, const char *reason) {
+    bool repeated = tune == this->music_wanted;
+    this->music_wanted = tune;
+    if (!this->music_on) {
+        if (!repeated) {
+            printf("MUSIC request %d (%s) muette, musique coupee\n", tune, reason);
+        }
+        return;
+    }
     printf("MUSIC request %d (%s) current=%u requested=%u\n", tune, reason, this->Mixer.getMusicID(),
            this->Mixer.getRequestedMusicID());
     this->Mixer.playMusic((uint32_t)tune);

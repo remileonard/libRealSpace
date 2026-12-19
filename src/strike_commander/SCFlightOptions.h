@@ -196,6 +196,8 @@ private:
     enum NewButtonsImage {
         NEW_BUTTONS_REALISTIC_UP = 3,
         NEW_BUTTONS_REALISTIC_DOWN = 4,
+        NEW_BUTTONS_ENGINE_UP = 5,
+        NEW_BUTTONS_ENGINE_DOWN = 6,
     };
     // GAMEOPT.SHP
     enum GameplayImage {
@@ -320,6 +322,31 @@ private:
     static const int HAZING_DISTANCES[5];
 
     void onSave();
+    enum AudioOption {
+        AUDIO_OPTION_MUSIC,
+        AUDIO_OPTION_SPEECH,
+        AUDIO_OPTION_SOUND_FX,
+        AUDIO_OPTION_DIGITAL_FX,
+        AUDIO_OPTION_ENGINE,
+        AUDIO_OPTION_TOTAL
+    };
+    static const char *const AUDIO_OPTION_KEYS[AUDIO_OPTION_TOTAL];
+    SCToggleButton *audio_buttons[AUDIO_OPTION_TOTAL]{};
+    void addAudioOption(AudioOption option, int x, int y, int up, int down);
+    void addEngineButton();
+    void onAudioOption(AudioOption option);
+    enum CameraOption {
+        CAMERA_OPTION_AUTO_SWITCHING,
+        CAMERA_OPTION_VICTIM_VIEW,
+        CAMERA_OPTION_WEAPON_CAMERA,
+        CAMERA_OPTION_TERRAIN,
+        CAMERA_OPTION_TOTAL
+    };
+    static const char *const CAMERA_OPTION_KEYS[CAMERA_OPTION_TOTAL];
+    static const bool CAMERA_OPTION_DEFAULTS[CAMERA_OPTION_TOTAL];
+    SCToggleButton *camera_buttons[CAMERA_OPTION_TOTAL]{};
+    void addCameraOption(CameraOption option, int x, int y, int up, int down);
+    void onCameraOption(CameraOption option);
     enum FlightOption {
         FLIGHT_OPTION_MIDAIR_COLLISIONS,
         FLIGHT_OPTION_EASY_LANDINGS,
@@ -349,16 +376,33 @@ private:
     void weaveMetal(PanelArea area, int rows_above, int rows_below);
     void cleanFlightPanel();
     void drawFlightMetal(FrameBuffer *frameBuffer);
+    std::vector<uint8_t> cameras_metal;
+    void cleanCamerasPanel();
+    void drawCamerasMetal(FrameBuffer *frameBuffer);
+    void drawMetal(FrameBuffer *frameBuffer, const std::vector<uint8_t> &metal, const PanelArea &area);
     void addRealisticButton();
     void onRealistic();
     void onEasyGunHits();
     void onUnlimitedAmmo();
-    void onVictimView();
-    void onWeaponCamera();
-    void switchCamera(const char *key, SCToggleButton *button);
-    SCToggleButton *victim_view_button{ nullptr };
-    SCToggleButton *weapon_camera_button{ nullptr };
     void onEnemyIntelligence(SCMission::EnemyIntelligence level);
+    enum PresetLevel {
+        PRESET_ROOKIE,
+        PRESET_VETERAN,
+        PRESET_ACE,
+        PRESET_TOTAL
+    };
+    struct PresetOption {
+        const char *section;
+        const char *key;
+        bool values[PRESET_TOTAL];
+    };
+    static const PresetOption PRESET_OPTIONS[];
+    static const SCMission::EnemyIntelligence PRESET_INTELLIGENCE[PRESET_TOTAL];
+    static const char *const PRESET_NAMES[PRESET_TOTAL];
+    void applyPreset(PresetLevel level);
+    void onPreset(PresetLevel level);
+    void onDefault();
+    void refreshButtons();
     void refreshGameplay();
     SCToggleButton *unlimited_ammo_button{ nullptr };
     SCToggleButton *rookie_button{ nullptr };
