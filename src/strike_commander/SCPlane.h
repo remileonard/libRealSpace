@@ -357,6 +357,7 @@ public:
     int damagePercent();
     void makeCrashCrater();
     void spawnDebris();
+    bool isPilotKilled();
     void playMissileLaunch(int weapon_id);
     void SetFlaps();
     void SetSpoilers();

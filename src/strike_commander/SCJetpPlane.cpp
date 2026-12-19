@@ -173,6 +173,11 @@ void SCJetpPlane::loadDynamics() {
     this->readDynamics(this->object->entity);
 }
 
+void SCJetpPlane::setFlightOptions(bool stalls, bool easy_landings) {
+    this->realistic_stall = stalls;
+    this->easy_landing = easy_landings;
+}
+
 void SCJetpPlane::refreshDynamics() {
     if (!this->entity_loaded || Config::getInstance().getBool("Gameplay", "realistic_flight", false) == this->realistic_flight) {
         return;

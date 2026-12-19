@@ -338,7 +338,7 @@ void R4Mission::updatePlane(PlanePlace &place, SCPlane *plane, SCMissionActors *
     // the stores under the hard points, laid out as SCPlane::Render; made again only when they change
     loaded_.clear();
     for (SCWeaponLoadoutHardPoint *hp : plane->weaps_load) {
-        if (!hp || hp->hpts_type == 0) {
+        if (!this->show_weapons || !hp || hp->hpts_type == 0) {
             continue;
         }
         for (int i = 0; i < hp->nb_weap && i < 6; i++) {
@@ -350,7 +350,7 @@ void R4Mission::updatePlane(PlanePlace &place, SCPlane *plane, SCMissionActors *
     }
     place.weapons->removeAllChildren();
     for (SCWeaponLoadoutHardPoint *hp : plane->weaps_load) {
-        if (!hp || hp->hpts_type == 0) {
+        if (!this->show_weapons || !hp || hp->hpts_type == 0) {
             continue;
         }
         const float decy = hp->hpts_type == 4 ? 0.0f : 0.5f;

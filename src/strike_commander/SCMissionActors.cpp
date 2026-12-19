@@ -441,15 +441,20 @@ bool SCMissionActors::takeDamage(SCSimulatedObject *weapon) {
         printf("DEGATS: %s recoit %d points de %s, reste %d\n", this->actor_name.c_str(), points, weapon->obj->name.c_str(), this->health);
         return this->health <= 0;
     }
+    std::string zone = weapon->hit_zone;
+    if (weapon->obj->entity_type == EntityType::missiles) {
+        zone = "FUSELAGE";
+    }
+    return this->damagePlane(points, zone, weapon->obj->name);
+}
+
+bool SCMissionActors::damagePlane(int points, std::string zone, std::string source) {
+    RSEntity *entity = this->object->entity;
     if (points <= 0) {
         return false;
     }
     if (this == this->mission->player) {
         points = (std::max)(1, points / 2);
-    }
-    std::string zone = weapon->hit_zone;
-    if (weapon->obj->entity_type == EntityType::missiles) {
-        zone = "FUSELAGE";
     }
     if (zone == "BIGSPHER") {
         switch (std::rand() % 4) {
@@ -472,8 +477,32 @@ bool SCMissionActors::takeDamage(SCSimulatedObject *weapon) {
         }
     }
     int percent = this->plane->damagePercent();
-    printf("DEGATS: %s recoit %d points de %s sur %s, degats %d %%, perte a %d %%\n", this->actor_name.c_str(), points, weapon->obj->name.c_str(), zone.c_str(), percent, entity->damage_loss_percent);
+    printf("DEGATS: %s recoit %d points de %s sur %s, degats %d %%, perte a %d %%\n", this->actor_name.c_str(), points, source.c_str(), zone.c_str(), percent, entity->damage_loss_percent);
     return percent >= (int)entity->damage_loss_percent;
+}
+
+void SCMissionActors::collideWith(SCMissionActors *other, std::string zone, int points) {
+    this->last_hit_by = other;
+    if (this->brain != nullptr) {
+        this->brain->just_hit = true;
+        this->brain->last_attacker = other;
+        this->brain->noteHit(nullptr, other);
+    }
+    if (!this->damagePlane(points, zone, "collision avec " + other->actor_name)) {
+        this->plane->spawnDebris();
+        return;
+    }
+    this->mission->noteDestroyed(this, nullptr, other);
+    this->object->alive = false;
+    if (this->brain != nullptr) {
+        this->brain->planeDestroyed();
+    }
+    if (this->object->entity->explos != nullptr) {
+        this->mission->explosions.push_back(new SCExplosion(this->object->entity->explos->objct, this->object->position));
+        this->mission->playEffect(SoundEffectIds::EXPLOSION_1, this->object->position);
+    }
+    other->score += 100;
+    other->plane_down += 1;
 }
 
 void SCMissionActors::hasBeenHit(SCSimulatedObject *weapon, SCMissionActors *attacker) {

@@ -1432,16 +1432,18 @@ void SCRenderer::renderQuad(MapVertex *currentVertex, MapVertex *rightVertex, Ma
                             MapVertex *bottomVertex, RSArea *area) {
 
     
-    if (currentVertex->lowerImageID == 0xFF || !this->show_textured) {
+    bool lower_textured = this->terrain_textured && currentVertex->lowerImageID != TERRAIN_TEXTURE_NONE && area->isTextureShown(currentVertex->lowerImageID);
+    bool upper_textured = this->terrain_textured && currentVertex->upperImageID != TERRAIN_TEXTURE_NONE && area->isTextureShown(currentVertex->upperImageID);
+    if (!lower_textured) {
         // Render lower triangle
         renderColoredTriangle(currentVertex, bottomRightVertex, bottomVertex, currentVertex->lowerColors);
     }
-    if (currentVertex->upperImageID == 0xFF || !this->show_textured) {
+    if (!upper_textured) {
         // Render Upper triangles
         renderColoredTriangle(currentVertex, rightVertex, bottomRightVertex, currentVertex->upperColors);
     }
-    if (this->show_textured){
-        if (currentVertex->lowerImageID != 0xFF) {
+    if (this->terrain_textured){
+        if (lower_textured) {
             VertexVector &vcache = textureSortedVertex[currentVertex->lowerImageID];
             VertexCache v = {currentVertex, bottomRightVertex, bottomVertex};
             v.lv1 = currentVertex;
@@ -1450,7 +1452,7 @@ void SCRenderer::renderQuad(MapVertex *currentVertex, MapVertex *rightVertex, Ma
             v.uv1 = v.uv2 = v.uv3 = NULL;
             vcache.push_back(v);
         }
-        if (currentVertex->upperImageID != 0xFF) {
+        if (upper_textured) {
             VertexVector &vcache = textureSortedVertex[currentVertex->upperImageID];
             VertexCache v;
             v.uv1 = currentVertex;
@@ -1887,8 +1889,8 @@ void SCRenderer::renderWorldToTexture(RSArea *area) {
 
     this->renderWorldSkyAndGround();
     /**/
-    bool save_is_textured = this->show_textured;
-    this->show_textured = false;
+    bool save_is_textured = this->terrain_textured;
+    this->terrain_textured = false;
     textureSortedVertex.clear();
     // Render your scene here
     glBegin(GL_TRIANGLES);
@@ -1927,7 +1929,7 @@ void SCRenderer::renderWorldToTexture(RSArea *area) {
         glEnd();
     }
     glDisable(GL_TEXTURE_2D);
-    this->show_textured = save_is_textured;
+    this->terrain_textured = save_is_textured;
 }
 void SCRenderer::initRenderToTexture() {
     if (this->texture == 0) {
@@ -2103,7 +2105,33 @@ void SCRenderer::renderMapOverlay(RSArea *area) {
 
             // hypothèse : type == 6 => face texturée, color == index de texture.
             // color == 255 (<=> uv 255) reste une face à-plat même si type == 6 (région 0).
-            bool textured = this->show_textured && (tri.color != 255);
+            bool plain = !area->areRunwaysDetailed();
+            if (plain && RSArea::isRunwayDetail(tri.color)) {
+                continue;
+            }
+            if (plain) {
+                const AoVPoints *corners[3] = {
+                    &v1,
+                    &v2,
+                    &v3,
+                };
+                glDisable(GL_TEXTURE_2D);
+                glBegin(GL_TRIANGLES);
+                for (const AoVPoints *corner : corners) {
+                    float tone[4] = {
+                        0.0f,
+                        0.0f,
+                        0.0f,
+                        1.0f,
+                    };
+                    area->plainRunwayColor(tri.type, corner->pad, tone);
+                    glColor4f(tone[0], tone[1], tone[2], 1.0f);
+                    glVertex3f((GLfloat)corner->x, (GLfloat)corner->y, (GLfloat)corner->z);
+                }
+                glEnd();
+                continue;
+            }
+            bool textured = tri.color != RUNWAY_TEXTURE_NONE;
             if (textured) {
                 RSImage *tex = area->GetImageByID(tri.color+255);
                 if (tex != nullptr) {
@@ -2145,7 +2173,7 @@ void SCRenderer::renderMapOverlay(RSArea *area) {
         }
         for (uint16_t j : crater.drawList) {
             const AreaOverlayTriangles &tri = crater.trianles[j];
-            RSImage *tex = this->show_textured ? area->GetImageByID(tri.color + 255) : nullptr;
+            RSImage *tex = area->GetImageByID(tri.color + 255);
             if (tex != nullptr) {
                 glEnable(GL_TEXTURE_2D);
                 glBindTexture(GL_TEXTURE_2D, tex->GetTexture()->id);

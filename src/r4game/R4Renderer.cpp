@@ -255,6 +255,8 @@ void R4Renderer::release() {
     sky_.reset();
     sun_.reset();
     sunImage_ = nullptr;
+    objectTextures_.clear();
+    plainTextures_.clear();
     skyPlace_.reset();
     models_.clear();
     replacements_.clear();
@@ -752,6 +754,7 @@ r4::scene::NodePtr R4Renderer::upload(RSEntity *object, const std::shared_ptr<r4
         screen->device().beginHostInterop();
         R4Screen::countInterop();
         node = renderer_->upload(*model);
+        registerObjectTextures(*node, *model);
         if (replacement) {
             // the loaded model is in R4nkine's axes (Z up): turned back to libRealSpace's, the axes of the game (x forward, y up);
             // lowered by its lift, the afterburner child of the game is at its place on it
@@ -767,7 +770,9 @@ r4::scene::NodePtr R4Renderer::upload(RSEntity *object, const std::shared_ptr<r4
                 }
             }
             turned->setMatrix(place);
-            turned->addChild(renderer_->upload(*replacement));
+            r4::scene::NodePtr replaced = renderer_->upload(*replacement);
+            registerObjectTextures(*replaced, *replacement);
+            turned->addChild(replaced);
             auto sw = r4::scene::make<r4::scene::Switch>();
             sw->setName(object->name);
             sw->addChild(node);
@@ -780,6 +785,100 @@ r4::scene::NodePtr R4Renderer::upload(RSEntity *object, const std::shared_ptr<r4
     }
     models_.emplace(object, node);
     return node;
+}
+
+r4::gpu::TextureHandle R4Renderer::plainTexture(uint32_t rgba) {
+    auto found = plainTextures_.find(rgba);
+    if (found != plainTextures_.end()) {
+        return found->second;
+    }
+    r4::assets::Image image;
+    image.name = "plain";
+    image.width = 1;
+    image.height = 1;
+    image.channels = 4;
+    image.mipmaps = false;
+    for (int shift = 0; shift < 32; shift += 8) {
+        image.pixels.push_back((uint8_t)(rgba >> shift & 0xff));
+    }
+    r4::gpu::TextureHandle handle = renderer_->uploadImage(image, false);
+    plainTextures_[rgba] = handle;
+    return handle;
+}
+
+void R4Renderer::registerObjectTextures(r4::scene::Node &node, const r4::assets::Model &model) {
+    for (const r4::scene::NodePtr &child : node.children()) {
+        registerObjectTextures(*child, model);
+    }
+    r4::scene::Geode *geode = dynamic_cast<r4::scene::Geode *>(&node);
+    if (geode == nullptr) {
+        return;
+    }
+    for (const r4::scene::Drawable &drawable : geode->drawables()) {
+        const std::shared_ptr<r4::render::MaterialInstance> &material = drawable.material;
+        if (!material || !material->texture) {
+            continue;
+        }
+        const r4::assets::Material &params = material->params;
+        if (params.shading == r4::assets::Shading::PALETTE_RAMP && !params.rampTextured) {
+            continue;
+        }
+        if (params.diffuseImage < 0 || params.diffuseImage >= (int)model.images.size()) {
+            continue;
+        }
+        bool known = false;
+        for (const ObjectTexture &entry : objectTextures_) {
+            known = known || entry.material.lock() == material;
+        }
+        if (known) {
+            continue;
+        }
+        uint32_t rgba = 0;
+        const r4::assets::Image &image = model.images[params.diffuseImage];
+        if (!params.depthEqual) {
+            uint64_t sum[3] = {
+                0,
+                0,
+                0,
+            };
+            uint64_t count = 0;
+            for (size_t i = 0; image.channels >= 3 && i + image.channels <= image.pixels.size(); i += image.channels) {
+                if (image.channels == 4 && image.pixels[i + 3] < 128) {
+                    continue;
+                }
+                for (int c = 0; c < 3; c++) {
+                    sum[c] += image.pixels[i + c];
+                }
+                count++;
+            }
+            if (count > 0) {
+                rgba = 0xff000000u | (uint32_t)(sum[2] / count) << 16 | (uint32_t)(sum[1] / count) << 8 | (uint32_t)(sum[0] / count);
+            }
+        }
+        ObjectTexture entry;
+        entry.material = material;
+        entry.textured = material->texture;
+        entry.plain = plainTexture(rgba);
+        if (!objectsTextured_) {
+            material->texture = entry.plain;
+        }
+        objectTextures_.push_back(entry);
+    }
+}
+
+void R4Renderer::applyObjectTextures() {
+    objectsTextured_ = show_textured;
+    std::vector<ObjectTexture> alive;
+    for (const ObjectTexture &entry : objectTextures_) {
+        std::shared_ptr<r4::render::MaterialInstance> material = entry.material.lock();
+        if (!material) {
+            continue;
+        }
+        material->texture = objectsTextured_ ? entry.textured : entry.plain;
+        alive.push_back(entry);
+    }
+    objectTextures_ = alive;
+    std::printf("[R4Renderer] textures des objets %s, %zu materiaux\n", objectsTextured_ ? "oui" : "non", alive.size());
 }
 
 r4::scene::NodePtr R4Renderer::modelOf(RSEntity *object) {
@@ -813,13 +912,18 @@ void R4Renderer::preloadModels(const std::vector<RSEntity *> &objects) {
     std::printf("[R4Renderer] %zu models: converted in %.0f ms (textures: %zu found, %zu made in %.0f ms on all the cores), sent to the GPU in %.0f ms\n", missing.size(), convertMs, after.hits - before.hits, after.made - before.made, after.makeMs - before.makeMs, R4Screen::msSince(uploadStart));
 }
 
+bool R4Renderer::areaDirty() const {
+    return areaDirty_ || (area_ != nullptr && area_->terrainVersion() != terrainVersion_);
+}
+
 void R4Renderer::useArea(RSArea *area, const std::vector<r4::Vec3> *keepOut) {
     const bool newKeepOut = keepOut != nullptr && *keepOut != keepOut_;
-    if ((area == area_ && !newKeepOut && !areaDirty_) || !renderer_) {
+    const bool remake = areaDirty_ || (area != nullptr && area == area_ && area->terrainVersion() != terrainVersion_);
+    if ((area == area_ && !newKeepOut && !remake) || !renderer_) {
         return;
     }
-    const bool remake = areaDirty_;
     areaDirty_ = false;
+    terrainVersion_ = area != nullptr ? area->terrainVersion() : 0;
     flush();
     if (area != area_) {
         // a new mission can free its entities and make others at the same addresses
@@ -1813,7 +1917,10 @@ void R4Renderer::flush() {
     // the view of the target camera is 107 x 75: no texture layers, and the LODs as far as in a frame of its height (the renderer
     // multiplies the distances by lodScale)
     const bool targetView = view_.toTexture;
-    options.textures = show_textured && !targetView;
+    if (objectsTextured_ != show_textured) {
+        applyObjectTextures();
+    }
+    options.textures = !targetView;
     options.rampGouraud = object_gouraud;
     options.flatShading = settings_.flatShading;
     options.lodScale = targetView ? settings_.lodScale * (float)std::max(kTargetHeight, this->height) / kTargetHeight : settings_.lodScale;

@@ -1352,9 +1352,10 @@ void SCPlane::Render() {
             -tenthOfDegreeToRad(this->roll)
         };
         std::vector<std::tuple<Vector3D, RSEntity*>> weapons;
+        bool show_weapons = this->pilot == nullptr || this->pilot->mission == nullptr || this->pilot->mission->show_weapons;
         for (auto weaps:this->weaps_load) {
             float decy=0.5f;
-            if (weaps == nullptr) {
+            if (weaps == nullptr || !show_weapons) {
                 continue;  
             }
             if (weaps->hpts_type == 0) {
@@ -1393,6 +1394,24 @@ void SCPlane::Render() {
 }
 // DamageSys_DamagePercent_9CB2C : dégâts de l'avion en %, 100 si le pilote (composant PLAYER) est touché à mort, sinon
 // somme des dégâts × 100 / somme des résistances des composants SYSM.
+bool SCPlane::isPilotKilled() {
+    for (auto &system : this->object->entity->sysm) {
+        auto pilot_component = system.second.find("PLAYER");
+        if (pilot_component == system.second.end() || pilot_component->second == 0) {
+            continue;
+        }
+        auto health_system = this->system_health.find(system.first);
+        if (health_system == this->system_health.end()) {
+            continue;
+        }
+        auto health = health_system->second.find("PLAYER");
+        if (health != health_system->second.end() && health->second == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 int SCPlane::damagePercent() {
     int damage = 0;
     int resistance = 0;
@@ -2098,9 +2117,10 @@ void SCPlane::renderPlaneLined() {
             -this->roll/10.0f
         };
         std::vector<std::tuple<Vector3D, RSEntity*>> weapons;
+        bool show_weapons = this->pilot == nullptr || this->pilot->mission == nullptr || this->pilot->mission->show_weapons;
         for (auto weaps:this->weaps_load) {
             float decy=0.5f;
-            if (weaps == nullptr) {
+            if (weaps == nullptr || !show_weapons) {
                 continue;  
             }
             if (weaps->hpts_type == 0) {

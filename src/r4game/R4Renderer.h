@@ -133,9 +133,7 @@ public:
     void remakeArea() {
         areaDirty_ = true;
     }
-    bool areaDirty() const {
-        return areaDirty_;
-    }
+    bool areaDirty() const;
     // changes each time the terrain is made: the graph of a mission takes the new nodes
     uint64_t areaVersion() const {
         return areaVersion_;
@@ -339,11 +337,23 @@ private:
 
     std::unique_ptr<r4::render::Renderer> renderer_;
     std::unordered_map<RSEntity *, r4::scene::NodePtr> models_;
+    struct ObjectTexture {
+        std::weak_ptr<r4::render::MaterialInstance> material;
+        r4::gpu::TextureHandle textured;
+        r4::gpu::TextureHandle plain;
+    };
+    std::vector<ObjectTexture> objectTextures_;
+    std::map<uint32_t, r4::gpu::TextureHandle> plainTextures_;
+    bool objectsTextured_ = true;
+    r4::gpu::TextureHandle plainTexture(uint32_t rgba);
+    void registerObjectTextures(r4::scene::Node &node, const r4::assets::Model &model);
+    void applyObjectTextures();
     // a Switch for each entity that has a model in ./assets/DATA/OBJECTS: child 0 the model of the game, child 1 the other
     std::vector<std::weak_ptr<r4::scene::Switch>> replacements_;
     std::unordered_set<RSEntity *> unshadowed_;
     std::unordered_set<RSEntity *> metal_;
     bool areaDirty_ = false;
+    uint32_t terrainVersion_ = 0;
     uint64_t areaVersion_ = 0;
     // the soft sprites on the puffs of the clouds lit by the sun, drawn facing the camera at each frame up to 70 km
     struct CloudSprite {

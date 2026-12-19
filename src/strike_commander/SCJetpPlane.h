@@ -158,6 +158,7 @@ public:
     float maxRollRate() override;
     void cycleRollMode();
     void refreshDynamics();
+    void setFlightOptions(bool stalls, bool easy_landings);
     Vector3D worldVelocity() override { return this->velocity; }
     float forwardSpeedPerTick() override { return this->tps > 0 ? this->vz / (float) this->tps : this->vz; }
 };

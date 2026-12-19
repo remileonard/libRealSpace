@@ -62,7 +62,7 @@ void SCMission::cleanup() {
 // Cockpit_ReadControlsFrame_8F720 : avions du camp ennemi (+0x50 == 0xFF) -> PilotProfile_RescaleSkillByDifficulty_12FC9,
 // FL, AG, AA du fichier decales a droite de word_7235F (0 = intacts, 1 = moitie, 2 = quart)
 void SCMission::applyDifficulty() {
-    int shift = (std::clamp)(this->difficulty, 0, 2);
+    int shift = (std::clamp)((int)this->difficulty, (int)ENEMY_ACE, (int)ENEMY_ROOKIE);
     for (auto actor : this->actors) {
         if (actor->plane == nullptr || actor->profile == nullptr || actor->team_id != 255) {
             continue;
@@ -220,7 +220,7 @@ void SCMission::createAiPlane(SCMissionActors *actor) {
 }
 void SCMission::loadMission() {
     
-    this->difficulty = Config::getInstance().getInt("Gameplay", "difficulty", 0);
+    this->difficulty = Config::getInstance().getInt("Gameplay", "difficulty", ENEMY_ACE);
     std::string miss_file_name = Assets.mission_root_path + this->mission_name; 
     std::transform(miss_file_name.begin(), miss_file_name.end(), miss_file_name.begin(), ::toupper);
     TreEntry *mission_tre = Assets.GetEntryByName(miss_file_name.c_str());
@@ -608,6 +608,122 @@ void SCMission::noteDestroyed(SCMissionActors *victim, SCSimulatedObject *weapon
     }
     printf("AI radio : %s detruit par %s (ami=%d ennemi=%d obus=%d avion du joueur=%d)\n", victim->actor_name.c_str(), attacker->actor_name.c_str(), this->radio_events.friend_killed ? 1 : 0, this->radio_events.enemy_killed ? 1 : 0, this->radio_events.gun_kill ? 1 : 0, this->radio_events.player_struck ? 1 : 0);
 }
+std::vector<SCMission::PlaneBox> SCMission::planeBoxes(SCMissionActors *actor, Vector3D position) {
+    SCPlane *plane = actor->plane;
+    Vector3D right(plane->ptw.v[0][0], plane->ptw.v[0][1], plane->ptw.v[0][2]);
+    Vector3D up(plane->ptw.v[1][0], plane->ptw.v[1][1], plane->ptw.v[1][2]);
+    Vector3D nose(-plane->ptw.v[2][0], -plane->ptw.v[2][1], -plane->ptw.v[2][2]);
+    std::vector<PlaneBox> boxes;
+    for (auto &hit_box : actor->object->entity->hit_boxes) {
+        PlaneBox box;
+        box.zone = hit_box.zone;
+        box.axes[0] = right;
+        box.axes[1] = nose;
+        box.axes[2] = up;
+        box.center = position;
+        for (int axis = 0; axis < 3; axis++) {
+            float middle = (hit_box.minimum[axis] + hit_box.maximum[axis]) / 2.0f;
+            box.half[axis] = (hit_box.maximum[axis] - hit_box.minimum[axis]) / 2.0f;
+            box.center = box.center + box.axes[axis] * middle;
+        }
+        boxes.push_back(box);
+    }
+    return boxes;
+}
+
+bool SCMission::boxesTouch(const PlaneBox &first, const PlaneBox &second) {
+    std::vector<Vector3D> directions;
+    for (int i = 0; i < 3; i++) {
+        directions.push_back(first.axes[i]);
+        directions.push_back(second.axes[i]);
+        for (int j = 0; j < 3; j++) {
+            Vector3D a = first.axes[i];
+            Vector3D b = second.axes[j];
+            directions.push_back(a.CrossProduct(&b));
+        }
+    }
+    Vector3D gap(second.center.x - first.center.x, second.center.y - first.center.y, second.center.z - first.center.z);
+    for (Vector3D direction : directions) {
+        if (direction.Length() < 0.001f) {
+            continue;
+        }
+        float reach = 0.0f;
+        for (int i = 0; i < 3; i++) {
+            Vector3D a = first.axes[i];
+            Vector3D b = second.axes[i];
+            reach += fabsf(a.DotProduct(&direction)) * first.half[i] + fabsf(b.DotProduct(&direction)) * second.half[i];
+        }
+        if (fabsf(gap.DotProduct(&direction)) > reach) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool SCMission::planesTouch(SCMissionActors *first, SCMissionActors *second, float seconds, std::string &first_zone, std::string &second_zone) {
+    Vector3D first_position(first->plane->x, first->plane->y, first->plane->z);
+    Vector3D second_position(second->plane->x, second->plane->y, second->plane->z);
+    Vector3D first_velocity = first->plane->worldVelocity();
+    Vector3D second_velocity = second->plane->worldVelocity();
+    Vector3D gap = second_position - first_position;
+    Vector3D closing = second_velocity - first_velocity;
+    float reach = first->object->entity->extent_radius + second->object->entity->extent_radius;
+    if (gap.Length() > reach + closing.Length() * seconds) {
+        return false;
+    }
+    float closest = 0.0f;
+    float speed_squared = closing.DotProduct(&closing);
+    if (speed_squared > 0.0f) {
+        closest = std::clamp(-gap.DotProduct(&closing) / speed_squared, 0.0f, seconds);
+    }
+    const float moments[] = {
+        0.0f,
+        closest,
+    };
+    for (float moment : moments) {
+        std::vector<PlaneBox> first_boxes = this->planeBoxes(first, first_position + first_velocity * moment);
+        std::vector<PlaneBox> second_boxes = this->planeBoxes(second, second_position + second_velocity * moment);
+        for (auto &first_box : first_boxes) {
+            for (auto &second_box : second_boxes) {
+                if (boxesTouch(first_box, second_box)) {
+                    first_zone = first_box.zone;
+                    second_zone = second_box.zone;
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+void SCMission::checkMidairCollisions(float seconds) {
+    if (!this->midair_collisions || !this->usesComponentDamage() || this->player == nullptr || this->player->plane == nullptr) {
+        return;
+    }
+    if (!this->player->object->alive || this->player->plane->ejected || this->player->plane->crached) {
+        return;
+    }
+    for (auto actor : this->actors) {
+        if (actor == this->player || actor->plane == nullptr || !actor->is_active || actor->is_hidden || actor->is_destroyed || !actor->object->alive) {
+            continue;
+        }
+        std::string player_zone;
+        std::string actor_zone;
+        if (!this->planesTouch(this->player, actor, seconds, player_zone, actor_zone)) {
+            continue;
+        }
+        Vector3D sum = this->player->plane->worldVelocity() + actor->plane->worldVelocity();
+        float speed = sum.Length();
+        int points = (int)(CONTACT_DAMAGE * (std::min)(speed * speed / 200.0f, 10.0f));
+        printf("COLLISION: %s (%s) et %s (%s), %d points\n", this->player->actor_name.c_str(), player_zone.c_str(), actor->actor_name.c_str(), actor_zone.c_str(), points);
+        actor->collideWith(this->player, actor_zone, points);
+        this->player->collideWith(actor, player_zone, points);
+        if (!this->player->object->alive) {
+            return;
+        }
+    }
+}
+
 RSEntity *SCMission::ejectionEntity(std::string name) {
     auto found = this->ejection_entities.find(name);
     if (found != this->ejection_entities.end()) {
@@ -746,6 +862,7 @@ void SCMission::update() {
     }
     while (this->ai_refresh_accumulator >= AI_REFRESH_INTERVAL) {
         this->ai_refresh_accumulator -= AI_REFRESH_INTERVAL;
+        this->checkMidairCollisions(AI_REFRESH_INTERVAL);
         this->player_tail_threat = this->player_tail_seen;
         this->player_tail_seen = nullptr;
         this->aa_missile_launched_last = this->aa_missile_launched;

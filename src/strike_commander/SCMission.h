@@ -139,7 +139,27 @@ public:
     void onWeaponRemoved(SCSimulatedObject *weapon);
     RSWorld *world{nullptr};
     RSEntity *sun{nullptr};
+    enum EnemyIntelligence {
+        ENEMY_ACE = 0,
+        ENEMY_VETERAN = 1,
+        ENEMY_ROOKIE = 2
+    };
+    int32_t difficulty{ENEMY_ACE};
+    void applyDifficulty();
     bool easy_gun_hits{true};
+    bool show_weapons{true};
+    bool midair_collisions{true};
+    static constexpr float CONTACT_DAMAGE = 10.0f;
+    struct PlaneBox {
+        std::string zone;
+        Vector3D center{0.0f, 0.0f, 0.0f};
+        Vector3D axes[3];
+        float half[3]{0.0f, 0.0f, 0.0f};
+    };
+    std::vector<PlaneBox> planeBoxes(SCMissionActors *actor, Vector3D position);
+    static bool boxesTouch(const PlaneBox &first, const PlaneBox &second);
+    bool planesTouch(SCMissionActors *first, SCMissionActors *second, float seconds, std::string &first_zone, std::string &second_zone);
+    void checkMidairCollisions(float seconds);
     virtual bool usesComponentDamage() { return true; }
     std::unordered_map<std::string, RSEntity *> ejection_entities;
     std::vector<SCSimulatedObject *> ejected_pilots;
@@ -168,13 +188,11 @@ public:
     virtual void createAiPlane(SCMissionActors *actor);
     virtual void finishScenes();
     RSEntity * LoadEntity(std::string name);
-    void applyDifficulty();
     void setExitCode(uint8_t code, const char *reason);
     void takeTeamWeaponsFromStock(bool take_from_stock);
     MissionReport buildReport(const std::string &report_name);
     uint32_t tps{0};
     float scene_wait_timer{0.0f};
-    int32_t difficulty{0};
 };
 
 

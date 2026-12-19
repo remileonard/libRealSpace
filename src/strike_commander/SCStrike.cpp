@@ -525,7 +525,7 @@ void SCStrike::checkKeyboard(void) {
         this->pilote_lookat.y = ((Screen->height / 360) * msy) / 6;
     }
 
-    bool disabled = this->player_plane->crached || this->player_plane->ejected;
+    bool disabled = this->isPlayerKilled() || this->player_plane->ejected;
     if (!disabled) {
         this->cockpit->is_shooting = false;
     }
@@ -614,7 +614,7 @@ void SCStrike::updateEndPanel(SCFlightOptions::ExitMode mode) {
 
 void SCStrike::endMission() {
     if (this->current_mission->exit_code == 0) {
-        this->current_mission->setExitCode(this->player_plane->crached ? 2 : 1, "touche fin de mission");
+        this->current_mission->setExitCode(this->isPlayerKilled() && !this->player_plane->ejected ? 2 : 1, "touche fin de mission");
     }
     this->stopAllSounds("fin de mission demandee");
 }
@@ -827,6 +827,7 @@ void SCStrike::keyWeaponModeToggle() {
 
 void SCStrike::keyInfiniteAmmoToggle() {
     this->player_plane->infinite_ammo = !this->player_plane->infinite_ammo;
+    Config::getInstance().setBool("Gameplay", "unlimited_ammo", this->player_plane->infinite_ammo);
 }
 
 void SCStrike::keySingleTargetMode() {
@@ -983,6 +984,50 @@ void SCStrike::keySpecKey2() {
     this->current_mission->gameflow_registers[0] = 0;
     this->current_mission->setExitCode(1, "touche de mise au point SPEC_KEY_2");
 }
+bool SCStrike::isPlayerKilled() {
+    if (this->player_plane->crached) {
+        return true;
+    }
+    return this->isPlayerPlaneLost() && this->player_plane->isPilotKilled();
+}
+
+bool SCStrike::isPlayerPlaneLost() {
+    return this->current_mission->usesComponentDamage() && !this->current_mission->player->object->alive;
+}
+
+void SCStrike::checkPlayerKilled() {
+    if (this->player_wrecked || !this->isPlayerPlaneLost()) {
+        return;
+    }
+    this->player_wrecked = true;
+    printf("JOUEUR: avion perdu a %.0f m, ecrase au sol %d, pilote tue %d, ejecte %d\n", this->player_plane->y, this->player_plane->crached, this->player_plane->isPilotKilled(), this->player_plane->ejected);
+    if (this->player_plane->crached) {
+        return;
+    }
+    PlaneWreckEvent wreck;
+    wreck.plane = this->player_plane;
+    MessageBus::getInstance().publish(std::make_unique<PlaneWreckEvent>(wreck));
+}
+
+void SCStrike::refreshFlightSettings() {
+    Config &config = Config::getInstance();
+    bool stalls = config.getBool("Gameplay", "stalls", true);
+    bool easy_landings = config.getBool("Gameplay", "easy_landings", false);
+    this->current_mission->show_weapons = config.getBool("Gameplay", "show_weapons", true);
+    this->current_mission->midair_collisions = config.getBool("Gameplay", "midair_collisions", true);
+    this->player_plane->infinite_ammo = config.getBool("Gameplay", "unlimited_ammo", false);
+    if (this->current_mission->usesComponentDamage()) {
+        this->current_mission->difficulty = config.getInt("Gameplay", "difficulty", SCMission::ENEMY_ACE);
+        this->current_mission->applyDifficulty();
+    }
+    printf("JEU: munitions illimitees %d, intelligence ennemie %d\n", this->player_plane->infinite_ammo, this->current_mission->difficulty);
+    SCJetpPlane *jet = dynamic_cast<SCJetpPlane *>(this->player_plane);
+    if (jet != nullptr) {
+        jet->setFlightOptions(stalls, easy_landings);
+    }
+    printf("VOL: decrochage %d, atterrissage facile %d, armes visibles %d, collisions %d\n", stalls, easy_landings, this->current_mission->show_weapons, this->current_mission->midair_collisions);
+}
+
 void SCStrike::refreshTargetOptions() {
     Config &config = Config::getInstance();
     this->auto_target = config.getBool("Cockpit", "auto_target", false);
@@ -1190,6 +1235,7 @@ void SCStrike::initCockpit() {
     this->cockpit->init();
     this->cockpit->refreshOptions();
     this->refreshTargetOptions();
+    this->refreshFlightSettings();
     this->cockpit->current_mission = this->current_mission;
     this->cockpit->nav_point_id = &this->nav_point_id;
     delete this->virtual_cockpit;
@@ -1220,6 +1266,7 @@ void SCStrike::setMission(char const *missionName) {
     this->air_target = nullptr;
     this->ground_target = nullptr;
     this->target_domain_known = false;
+    this->player_wrecked = false;
     this->nav_point_id = 0;
     this->player_plane = this->current_mission->player->plane;
     this->player_plane->yaw = (360 - playerCoord->azymuth) * 10.0f;
@@ -1446,6 +1493,7 @@ void SCStrike::runFrame(void) {
             Game->stopTopActivity();
             return;
         }
+        this->checkPlayerKilled();
         this->updateTargetLock();
     }
     if (this->camera_mode == View::CAM_DIRECTOR) {
@@ -1501,7 +1549,7 @@ void SCStrike::runFrame(void) {
     Renderer.getRenderToTexture();
     Renderer.verticalOffset = -0.45f;
     Renderer.initRenderCameraView();
-    if (this->player_plane->crached && !this->player_plane->ejected && this->camera_mode != View::CRASH_VIEW_P2 && this->camera_mode != View::CRASH_VIEW_P3 && this->camera_mode != View::CRASH_VIEW_P1) {
+    if (this->isPlayerKilled() && !this->player_plane->ejected && this->camera_mode != View::CRASH_VIEW_P2 && this->camera_mode != View::CRASH_VIEW_P3 && this->camera_mode != View::CRASH_VIEW_P1) {
         this->camera_mode = View::CRASH_VIEW_P1;
         this->cockpit->frame = 0;
         this->crash_cam_distance = 20.0f;
@@ -2020,6 +2068,7 @@ void SCStrike::closeFlightOptions() {
     }
     this->cockpit->refreshOptions();
     this->refreshTargetOptions();
+    this->refreshFlightSettings();
 }
 
 void SCStrike::updateScreenEffect() {

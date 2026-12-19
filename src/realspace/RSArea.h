@@ -26,6 +26,32 @@ typedef struct MapObject{
     
 } MapObject;
 
+enum TerrainTextureId {
+    TERRAIN_TEXTURE_TRANSITION_FIRST = 0,
+    TERRAIN_TEXTURE_INTEREST_FIRST = 216,
+    TERRAIN_TEXTURE_CITIES_FIRST = 223,
+    TERRAIN_TEXTURE_FIELDS_FIRST = 232,
+    TERRAIN_TEXTURE_RIVERS_FIRST = 236,
+    TERRAIN_TEXTURE_OTHERS_FIRST = 248,
+    TERRAIN_TEXTURE_NONE = 255
+};
+
+enum RunwayTextureId {
+    RUNWAY_TEXTURE_DETAIL_FIRST = 14,
+    RUNWAY_TEXTURE_DETAIL_LAST = 17,
+    RUNWAY_TEXTURE_NONE = 255
+};
+
+enum TerrainTextureGroup {
+    TERRAIN_GROUP_TRANSITION,
+    TERRAIN_GROUP_INTEREST,
+    TERRAIN_GROUP_RIVERS,
+    TERRAIN_GROUP_FIELDS,
+    TERRAIN_GROUP_CITIES,
+    TERRAIN_GROUP_OTHERS,
+    TERRAIN_GROUP_TOTAL
+};
+
 struct CloudPuff {
     float ox, oy, oz;   // offset relatif au centre du nuage
     float rx, ry, rz;   // demi-axes de l'ellipsoïde
@@ -151,6 +177,16 @@ public:
     const PrecomputedSkirts& GetSkirts() const { return skirts_; }
     bool isTerrainFlat() const;
     void setTerrainFlat(bool flat);
+    static TerrainTextureGroup textureGroup(uint16_t image);
+    static const char *textureGroupKey(TerrainTextureGroup group);
+    bool isTextureGroupShown(TerrainTextureGroup group) const;
+    void setTextureGroupShown(TerrainTextureGroup group, bool shown);
+    bool isTextureShown(uint16_t image) const;
+    bool areRunwaysDetailed() const;
+    void setRunwaysDetailed(bool detailed);
+    static bool isRunwayDetail(uint16_t texture);
+    void plainRunwayColor(uint8_t type, uint8_t light, float *color);
+    uint32_t terrainVersion() const { return this->terrain_version; }
 
 protected:
     // Lecture d'une région de pistes ; Pacific Strike a son propre format (PSArea).
@@ -205,5 +241,15 @@ private:
     float terrain_shadow_lift{0.08f};
     float terrain_shadow_range{0.35f};
     bool terrain_flat{false};
+    uint32_t terrain_version{0};
+    bool runways_detailed{true};
+    bool texture_group_shown[TERRAIN_GROUP_TOTAL]{
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+    };
     RSPalette palette;
 };

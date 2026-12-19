@@ -107,6 +107,7 @@ protected:
     SCMissionActors *air_target{nullptr};
     SCMissionActors *ground_target{nullptr};
     bool target_domain_known{false};
+    bool player_wrecked{false};
     bool ground_targeting{false};
     bool auto_target{false};
     bool target_lock_360{true};
@@ -133,6 +134,10 @@ protected:
     void findTarget();
     virtual bool hasTargetLock() { return true; }
     void refreshTargetOptions();
+    void refreshFlightSettings();
+    bool isPlayerKilled();
+    bool isPlayerPlaneLost();
+    void checkPlayerKilled();
     bool isGroundTargeting();
     bool canLock(SCMissionActors *candidate, float range, float cone);
     std::vector<SCMissionActors *> lockCandidates();

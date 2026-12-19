@@ -192,8 +192,6 @@ private:
         FLIGHT_STALLS_DOWN = 37,
         FLIGHT_EXIT_UP = 38,
         FLIGHT_EXIT_DOWN = 39,
-        FLIGHT_CALIBRATE_JOYSTICK_UP = 40,
-        FLIGHT_CALIBRATE_JOYSTICK_DOWN = 41,
     };
     enum NewButtonsImage {
         NEW_BUTTONS_REALISTIC_UP = 3,
@@ -205,6 +203,12 @@ private:
         GAMEPLAY_UNLIMITED_AMMO_DOWN = 3,
         GAMEPLAY_EASY_GUN_HITS_UP = 4,
         GAMEPLAY_EASY_GUN_HITS_DOWN = 5,
+        GAMEPLAY_ROOKIE_UP = 6,
+        GAMEPLAY_ROOKIE_DOWN = 7,
+        GAMEPLAY_VETERAN_UP = 8,
+        GAMEPLAY_VETERAN_DOWN = 9,
+        GAMEPLAY_ACE_UP = 10,
+        GAMEPLAY_ACE_DOWN = 11,
         GAMEPLAY_EXIT_UP = 12,
         GAMEPLAY_EXIT_DOWN = 13,
     };
@@ -291,6 +295,8 @@ private:
     SCToggleButton *terrain_gouraud_button{ nullptr };
     SCToggleButton *object_gouraud_button{ nullptr };
     SCToggleButton *texture_button{ nullptr };
+    SCToggleButton *runways_button{ nullptr };
+    SCToggleButton *terrain_texture_buttons[TERRAIN_GROUP_TOTAL]{};
     SCToggleButton *realistic_button{ nullptr };
     enum CockpitOption {
         COCKPIT_OPTION_LADDER,
@@ -314,14 +320,53 @@ private:
     static const int HAZING_DISTANCES[5];
 
     void onSave();
+    enum FlightOption {
+        FLIGHT_OPTION_MIDAIR_COLLISIONS,
+        FLIGHT_OPTION_EASY_LANDINGS,
+        FLIGHT_OPTION_SHOW_WEAPONS,
+        FLIGHT_OPTION_STALLS,
+        FLIGHT_OPTION_TOTAL
+    };
+    static const char *const FLIGHT_OPTION_KEYS[FLIGHT_OPTION_TOTAL];
+    static const bool FLIGHT_OPTION_DEFAULTS[FLIGHT_OPTION_TOTAL];
+    SCToggleButton *flight_buttons[FLIGHT_OPTION_TOTAL]{};
+    void addFlightOption(FlightOption option, int y, int height, int up, int down);
+    void onFlightOption(FlightOption option);
+    enum PanelScreenSize {
+        PANEL_SCREEN_WIDTH = 320,
+        PANEL_SCREEN_HEIGHT = 200
+    };
+    struct PanelArea {
+        int left;
+        int top;
+        int right;
+        int bottom;
+    };
+    std::vector<uint8_t> flight_metal;
+    std::vector<uint8_t> panelPixels(Screen screen);
+    void copyMetal(Screen screen, PanelArea area);
+    void joinMetal(PanelArea area);
+    void weaveMetal(PanelArea area, int rows_above, int rows_below);
+    void cleanFlightPanel();
+    void drawFlightMetal(FrameBuffer *frameBuffer);
     void addRealisticButton();
     void onRealistic();
     void onEasyGunHits();
+    void onUnlimitedAmmo();
+    void onEnemyIntelligence(SCMission::EnemyIntelligence level);
+    void refreshGameplay();
+    SCToggleButton *unlimited_ammo_button{ nullptr };
+    SCToggleButton *rookie_button{ nullptr };
+    SCToggleButton *veteran_button{ nullptr };
+    SCToggleButton *ace_button{ nullptr };
     SCToggleButton *easy_gun_hits_button{ nullptr };
     void addCockpitOption(CockpitOption option, int x, int y, int up, int down);
     void onCockpitOption(CockpitOption option);
     void setCockpitOption(CockpitOption option, bool active);
     void onTerrainGouraud();
+    void onRunways();
+    void addTerrainTexture(TerrainTextureGroup group, int y, int up, int down);
+    void onTerrainTexture(TerrainTextureGroup group);
     void onObjectGouraud();
     void onTexture();
     void onLod(int level);
