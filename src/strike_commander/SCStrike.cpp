@@ -983,62 +983,166 @@ void SCStrike::keySpecKey2() {
     this->current_mission->gameflow_registers[0] = 0;
     this->current_mission->setExitCode(1, "touche de mise au point SPEC_KEY_2");
 }
-void SCStrike::findTarget() {
-    const float target_range = 30000.0f;
-    const float target_range_sq = target_range * target_range;
+void SCStrike::refreshTargetOptions() {
+    Config &config = Config::getInstance();
+    this->auto_target = config.getBool("Cockpit", "auto_target", false);
+    this->target_lock_360 = config.getBool("Cockpit", "target_lock_360", true);
+    this->smart_targeting = config.getBool("Cockpit", "smart_targeting", true);
+    printf("CIBLE: automatique %d, verrouillage 360 %d, allies ignores %d\n", this->auto_target, this->target_lock_360, this->smart_targeting);
+}
 
-    std::vector<int> candidates;
-    for (int i = 0; i < (int)this->current_mission->enemies.size(); i++) {
-        auto enemy = this->current_mission->enemies[i];
-        if (enemy->team_id == this->current_mission->player->team_id) {
-            continue;
-        }
-        if (!enemy->is_active || enemy->is_destroyed) {
-            continue;
-        }
-        float dx = enemy->object->position.x - this->player_plane->x;
-        float dy = enemy->object->position.y - this->player_plane->y;
-        float dz = enemy->object->position.z - this->player_plane->z;
-        float distSq = dx * dx + dy * dy + dz * dz;
-        if (distSq <= target_range_sq) {
-            candidates.push_back(i);
+bool SCStrike::isGroundTargeting() {
+    SCWeaponLoadoutHardPoint *station = nullptr;
+    if (!this->player_plane->weaps_load.empty()) {
+        station = this->player_plane->weaps_load[this->player_plane->selected_weapon];
+    }
+    if (station == nullptr) {
+        return this->cockpit->radar_mode == RadarMode::AGRD;
+    }
+    if (station->objct->wdat->weapon_id == weapon_ids::ID_20MM) {
+        return this->cockpit->weapon_mode == Hud_weapon_mode::WM_HUD_STRAF;
+    }
+    return station->objct->wdat->target_domain != 1;
+}
+
+bool SCStrike::canLock(SCMissionActors *candidate, float range, float cone) {
+    Vector3D delta(candidate->object->position.x - this->player_plane->x, candidate->object->position.y - this->player_plane->y, candidate->object->position.z - this->player_plane->z);
+    if (delta.Length() > range) {
+        return false;
+    }
+    return this->target_lock_360 || this->player_plane->forward.AngleBetween(delta) <= cone;
+}
+
+std::vector<SCMissionActors *> SCStrike::lockCandidates() {
+    RSEntity *plane_entity = this->player_plane->object->entity;
+    float range = 30000.0f;
+    float cone = 180.0f;
+    bool ground = false;
+    if (this->hasTargetLock()) {
+        range = plane_entity->lock_range;
+        cone = plane_entity->lock_cone;
+        ground = this->isGroundTargeting();
+        if (ground && !this->player_plane->weaps_load.empty() && this->player_plane->weaps_load[this->player_plane->selected_weapon] != nullptr) {
+            RSEntity *weapon = this->player_plane->weaps_load[this->player_plane->selected_weapon]->objct;
+            if (weapon->wdat->weapon_aspec != 0) {
+                range = (float)weapon->wdat->target_range;
+                cone = (float)weapon->wdat->tracking_cone;
+            }
         }
     }
+    SCMissionActors *player = this->current_mission->player;
+    const std::vector<SCMissionActors *> &actors = this->smart_targeting ? this->current_mission->enemies : this->current_mission->actors;
+    std::multimap<float, SCMissionActors *> by_distance;
+    for (auto actor : actors) {
+        if (actor == player || !actor->is_active || actor->is_destroyed) {
+            continue;
+        }
+        if (this->smart_targeting && actor->team_id == player->team_id) {
+            continue;
+        }
+        if (this->hasTargetLock()) {
+            if (actor->object->entity == nullptr) {
+                continue;
+            }
+            bool in_domain = false;
+            switch (actor->object->entity->entity_type) {
+            case EntityType::jet:
+                in_domain = !ground;
+                break;
+            case EntityType::ground:
+            case EntityType::ornt:
+            case EntityType::swpn:
+            case EntityType::ship:
+            case EntityType::carr:
+            case EntityType::lson:
+                in_domain = ground;
+                break;
+            default:
+                break;
+            }
+            if (!in_domain) {
+                continue;
+            }
+        }
+        if (!this->canLock(actor, range, cone)) {
+            continue;
+        }
+        Vector3D delta(actor->object->position.x - this->player_plane->x, actor->object->position.y - this->player_plane->y, actor->object->position.z - this->player_plane->z);
+        by_distance.insert({delta.Length(), actor});
+    }
+    std::vector<SCMissionActors *> candidates;
+    for (auto &entry : by_distance) {
+        candidates.push_back(entry.second);
+    }
+    return candidates;
+}
 
+void SCStrike::setTarget(SCMissionActors *actor) {
+    this->target = actor;
+    this->current_mission->player->target = actor;
+    this->cockpit->target = actor != nullptr ? actor->object : nullptr;
+    if (actor == nullptr && this->cockpit->radar_mode == RadarMode::ASST) {
+        this->cockpit->radar_mode = RadarMode::AARD;
+    }
+}
+
+void SCStrike::findTarget() {
+    std::vector<SCMissionActors *> candidates = this->lockCandidates();
     if (candidates.empty()) {
-        this->current_target = -1;
-        this->target = nullptr;
-        this->current_mission->player->target = nullptr;
-        this->cockpit->target = nullptr;
+        if (!this->hasTargetLock()) {
+            this->setTarget(nullptr);
+        }
+        printf("CIBLE: aucune cible a portee\n");
         return;
     }
-
-    std::sort(candidates.begin(), candidates.end(), [&](int a, int b) {
-        auto ea = this->current_mission->enemies[a];
-        auto eb = this->current_mission->enemies[b];
-        float dxa = ea->object->position.x - this->player_plane->x;
-        float dya = ea->object->position.y - this->player_plane->y;
-        float dza = ea->object->position.z - this->player_plane->z;
-        float dxb = eb->object->position.x - this->player_plane->x;
-        float dyb = eb->object->position.y - this->player_plane->y;
-        float dzb = eb->object->position.z - this->player_plane->z;
-        return (dxa*dxa + dya*dya + dza*dza) < (dxb*dxb + dyb*dyb + dzb*dzb);
-    });
-
-    int nextIndex = 0;
-    for (int i = 0; i < (int)candidates.size(); i++) {
-        if (candidates[i] == this->current_target) {
-            // Cycler vers le suivant
-            nextIndex = (i + 1) % (int)candidates.size();
+    size_t next = 0;
+    for (size_t i = 0; i < candidates.size(); i++) {
+        if (candidates[i] == this->target) {
+            next = (i + 1) % candidates.size();
             break;
         }
     }
+    this->setTarget(candidates[next]);
+    printf("CIBLE: %s, %zu sur %zu\n", this->target->actor_name.c_str(), next + 1, candidates.size());
+}
 
-    int selectedEnemyIndex = candidates[nextIndex];
-    this->current_target = selectedEnemyIndex;
-    this->target = this->current_mission->enemies[selectedEnemyIndex];
-    this->current_mission->player->target = this->target;
-    this->cockpit->target = this->target->object;
+void SCStrike::updateTargetLock() {
+    if (!this->hasTargetLock()) {
+        return;
+    }
+    bool ground = this->isGroundTargeting();
+    if (this->target_domain_known && ground != this->ground_targeting) {
+        if (this->ground_targeting) {
+            this->ground_target = this->target;
+            this->setTarget(this->air_target);
+        } else {
+            this->air_target = this->target;
+            this->setTarget(this->ground_target);
+        }
+        printf("CIBLE: passage au %s, cible %s\n", ground ? "sol" : "air", this->target != nullptr ? this->target->actor_name.c_str() : "aucune");
+    }
+    this->ground_targeting = ground;
+    this->target_domain_known = true;
+    RSEntity *plane_entity = this->player_plane->object->entity;
+    if (this->target != nullptr && !this->target->is_destroyed && !this->canLock(this->target, plane_entity->lock_range, plane_entity->lock_cone)) {
+        printf("CIBLE: %s perdue, hors de portee ou de l'angle\n", this->target->actor_name.c_str());
+        this->setTarget(nullptr);
+    }
+    if (!this->auto_target || (this->target != nullptr && !this->target->is_destroyed)) {
+        return;
+    }
+    if (this->player_plane->weaps_load.empty() || this->player_plane->weaps_load[this->player_plane->selected_weapon] == nullptr) {
+        return;
+    }
+    RSEntity *weapon = this->player_plane->weaps_load[this->player_plane->selected_weapon]->objct;
+    if (weapon->wdat->weapon_aspec == 0 && weapon->wdat->weapon_id != weapon_ids::ID_20MM) {
+        return;
+    }
+    std::vector<SCMissionActors *> candidates = this->lockCandidates();
+    if (!candidates.empty()) {
+        this->setTarget(candidates[0]);
+        printf("CIBLE: %s choisie automatiquement\n", this->target->actor_name.c_str());
+    }
 }
 
 void SCStrike::start(void) {
@@ -1084,6 +1188,7 @@ void SCStrike::initCockpit() {
     this->cockpit->player_plane = this->player_plane;
     this->cockpit->init();
     this->cockpit->refreshOptions();
+    this->refreshTargetOptions();
     this->cockpit->current_mission = this->current_mission;
     this->cockpit->nav_point_id = &this->nav_point_id;
     delete this->virtual_cockpit;
@@ -1111,6 +1216,9 @@ void SCStrike::setMission(char const *missionName) {
     camera->SetPosition(&new_position);
     this->current_target = 0;
     this->target = this->current_mission->enemies[this->current_target];
+    this->air_target = nullptr;
+    this->ground_target = nullptr;
+    this->target_domain_known = false;
     this->nav_point_id = 0;
     this->player_plane = this->current_mission->player->plane;
     this->player_plane->yaw = (360 - playerCoord->azymuth) * 10.0f;
@@ -1335,6 +1443,7 @@ void SCStrike::runFrame(void) {
             Game->stopTopActivity();
             return;
         }
+        this->updateTargetLock();
     }
     if (this->camera_mode == View::CAM_DIRECTOR) {
         Renderer.camera.fovy = this->current_mission->camera_director->fov();
@@ -1907,6 +2016,7 @@ void SCStrike::closeFlightOptions() {
         jet->refreshDynamics();
     }
     this->cockpit->refreshOptions();
+    this->refreshTargetOptions();
 }
 
 void SCStrike::updateScreenEffect() {

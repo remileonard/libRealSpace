@@ -189,14 +189,14 @@ void SCFlightOptions::init() {
     // COCKPIT (COCKOPT.SHP)
     this->addCockpitOption(COCKPIT_OPTION_LADDER, 45, 62, COCKPIT_LADDER_UP, COCKPIT_LADDER_DOWN);
     this->addCockpitOption(COCKPIT_OPTION_TAPES, 45, 75, COCKPIT_TAPES_UP, COCKPIT_TAPES_DOWN);
-    this->addButton(SCREEN_COCKPIT, 45, 88, 111, 11, COCKPIT_AUTO_TARGET_UP, COCKPIT_AUTO_TARGET_DOWN, none);
-    this->addButton(SCREEN_COCKPIT, 45, 101, 111, 11, COCKPIT_360_TARGET_LOCK_UP, COCKPIT_360_TARGET_LOCK_DOWN, none);
-    this->addButton(SCREEN_COCKPIT, 45, 114, 111, 11, COCKPIT_SMART_TARGETING_UP, COCKPIT_SMART_TARGETING_DOWN, none);
+    this->addCockpitOption(COCKPIT_OPTION_AUTO_TARGET, 45, 88, COCKPIT_AUTO_TARGET_UP, COCKPIT_AUTO_TARGET_DOWN);
+    this->addCockpitOption(COCKPIT_OPTION_360_TARGET_LOCK, 45, 101, COCKPIT_360_TARGET_LOCK_UP, COCKPIT_360_TARGET_LOCK_DOWN);
+    this->addCockpitOption(COCKPIT_OPTION_SMART_TARGETING, 45, 114, COCKPIT_SMART_TARGETING_UP, COCKPIT_SMART_TARGETING_DOWN);
     this->addCockpitOption(COCKPIT_OPTION_SUN_GLARE, 162, 62, COCKPIT_SUN_GLARE_UP, COCKPIT_SUN_GLARE_DOWN);
     this->addCockpitOption(COCKPIT_OPTION_G_EFFECTS, 162, 75, COCKPIT_G_EFFECTS_UP, COCKPIT_G_EFFECTS_DOWN);
-    this->addButton(SCREEN_COCKPIT, 162, 88, 111, 11, COCKPIT_SMART_RADAR_UP, COCKPIT_SMART_RADAR_DOWN, none);
-    this->addButton(SCREEN_COCKPIT, 162, 101, 111, 11, COCKPIT_360_AA_RADAR_UP, COCKPIT_360_AA_RADAR_DOWN, none);
-    this->addButton(SCREEN_COCKPIT, 162, 114, 111, 11, COCKPIT_SMART_RAW_SCOPE_UP, COCKPIT_SMART_RAW_SCOPE_DOWN, none);
+    this->addCockpitOption(COCKPIT_OPTION_SMART_RADAR, 162, 88, COCKPIT_SMART_RADAR_UP, COCKPIT_SMART_RADAR_DOWN);
+    this->addCockpitOption(COCKPIT_OPTION_360_RADAR, 162, 101, COCKPIT_360_AA_RADAR_UP, COCKPIT_360_AA_RADAR_DOWN);
+    this->addCockpitOption(COCKPIT_OPTION_SMART_RAWS, 162, 114, COCKPIT_SMART_RAW_SCOPE_UP, COCKPIT_SMART_RAW_SCOPE_DOWN);
     this->addButton(SCREEN_COCKPIT, 129, 142, 59, 11, COCKPIT_EXIT_UP, COCKPIT_EXIT_DOWN, back);
 
     // CAMERAS (CAMROPT.SHP) : TERRAIN IN GUN CAMERA prend sa paire par défaut.
@@ -250,20 +250,49 @@ const char *const SCFlightOptions::COCKPIT_OPTION_KEYS[COCKPIT_OPTION_TOTAL] = {
     "tapes",
     "sun_glare",
     "g_effects",
+    "auto_target",
+    "target_lock_360",
+    "smart_targeting",
+    "smart_radar",
+    "radar_360",
+    "smart_raws",
+};
+
+const bool SCFlightOptions::COCKPIT_OPTION_DEFAULTS[COCKPIT_OPTION_TOTAL] = {
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
 };
 
 void SCFlightOptions::addCockpitOption(CockpitOption option, int x, int y, int up, int down) {
     this->cockpit_buttons[option] = this->addToggleButton(SCREEN_COCKPIT, x, y, 111, 11, up, down, std::bind(&SCFlightOptions::onCockpitOption, this, option));
-    this->showState(this->cockpit_buttons[option], config.getBool("Cockpit", COCKPIT_OPTION_KEYS[option], true));
+    this->showState(this->cockpit_buttons[option], config.getBool("Cockpit", COCKPIT_OPTION_KEYS[option], COCKPIT_OPTION_DEFAULTS[option]));
+}
+
+void SCFlightOptions::setCockpitOption(CockpitOption option, bool active) {
+    const char *key = COCKPIT_OPTION_KEYS[option];
+    config.setBool("Cockpit", key, active);
+    this->showState(this->cockpit_buttons[option], active);
+    printf("OPTIONS: cockpit %s %s\n", key, active ? "oui" : "non");
 }
 
 void SCFlightOptions::onCockpitOption(CockpitOption option) {
-    const char *key = COCKPIT_OPTION_KEYS[option];
-    bool active = !config.getBool("Cockpit", key, true);
-    config.setBool("Cockpit", key, active);
+    bool active = !config.getBool("Cockpit", COCKPIT_OPTION_KEYS[option], COCKPIT_OPTION_DEFAULTS[option]);
+    this->setCockpitOption(option, active);
+    if (option == COCKPIT_OPTION_360_RADAR && active) {
+        this->setCockpitOption(COCKPIT_OPTION_SMART_RADAR, true);
+    }
+    if (option == COCKPIT_OPTION_SMART_RADAR && !active) {
+        this->setCockpitOption(COCKPIT_OPTION_360_RADAR, false);
+    }
     config.save("./assets/config.ini");
-    this->showState(this->cockpit_buttons[option], active);
-    printf("OPTIONS: cockpit %s %s, enregistre dans ./assets/config.ini\n", key, active ? "oui" : "non");
 }
 
 void SCFlightOptions::open() {

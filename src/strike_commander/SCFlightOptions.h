@@ -297,9 +297,16 @@ private:
         COCKPIT_OPTION_TAPES,
         COCKPIT_OPTION_SUN_GLARE,
         COCKPIT_OPTION_G_EFFECTS,
+        COCKPIT_OPTION_AUTO_TARGET,
+        COCKPIT_OPTION_360_TARGET_LOCK,
+        COCKPIT_OPTION_SMART_TARGETING,
+        COCKPIT_OPTION_SMART_RADAR,
+        COCKPIT_OPTION_360_RADAR,
+        COCKPIT_OPTION_SMART_RAWS,
         COCKPIT_OPTION_TOTAL
     };
     static const char *const COCKPIT_OPTION_KEYS[COCKPIT_OPTION_TOTAL];
+    static const bool COCKPIT_OPTION_DEFAULTS[COCKPIT_OPTION_TOTAL];
     SCToggleButton *cockpit_buttons[COCKPIT_OPTION_TOTAL]{};
     PakArchive new_buttons;
     std::vector<SCToggleButton *> lod_buttons;
@@ -311,6 +318,7 @@ private:
     void onRealistic();
     void addCockpitOption(CockpitOption option, int x, int y, int up, int down);
     void onCockpitOption(CockpitOption option);
+    void setCockpitOption(CockpitOption option, bool active);
     void onTerrainGouraud();
     void onObjectGouraud();
     void onTexture();

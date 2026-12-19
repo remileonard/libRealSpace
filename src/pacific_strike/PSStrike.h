@@ -18,4 +18,5 @@ public:
     void placePlayerOnGround();
     SCMission *createMission(char const *missionName) override;
     SCFlightOptions *createFlightOptions() override;
+    bool hasTargetLock() override { return false; }
 };

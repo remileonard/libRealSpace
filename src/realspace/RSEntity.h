@@ -334,6 +334,8 @@ public:
     float wing_area{0};
     JDYN *jdyn{nullptr};
     uint16_t life{0};
+    float lock_range{20000.0f};
+    float lock_cone{60.0f};
     std::unordered_map<std::string, std::unordered_map<std::string, uint16_t>> sysm;
     // For rendering
     Point3D position;

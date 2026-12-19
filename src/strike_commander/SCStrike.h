@@ -104,6 +104,13 @@ protected:
     SCSimulatedObject* ejected_object{nullptr};
     std::unordered_map<std::string, RSEntity *> object_cache;
     SCMissionActors *target{nullptr};
+    SCMissionActors *air_target{nullptr};
+    SCMissionActors *ground_target{nullptr};
+    bool target_domain_known{false};
+    bool ground_targeting{false};
+    bool auto_target{false};
+    bool target_lock_360{true};
+    bool smart_targeting{true};
     SCMission *current_mission{nullptr};
 
     Keyboard *m_keyboard{nullptr};
@@ -124,6 +131,13 @@ protected:
     void initCockpit();
     void autopilotCompute();
     void findTarget();
+    virtual bool hasTargetLock() { return true; }
+    void refreshTargetOptions();
+    bool isGroundTargeting();
+    bool canLock(SCMissionActors *candidate, float range, float cone);
+    std::vector<SCMissionActors *> lockCandidates();
+    void setTarget(SCMissionActors *actor);
+    void updateTargetLock();
     void registerSimulatorInputs();
     void openFlightOptions();
     void updateScreenEffect();

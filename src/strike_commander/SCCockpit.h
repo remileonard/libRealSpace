@@ -39,6 +39,9 @@ protected:
     bool hud_fuel{false};
     bool show_ladder{true};
     bool show_tapes{true};
+    bool smart_radar{true};
+    bool radar_360{true};
+    bool smart_raws{true};
     bool g_effects{true};
     bool sun_glare{true};
     bool black_phase{false};
@@ -82,6 +85,9 @@ protected:
     void RenderIrTargetHud(Point2D position, FrameBuffer *fb, CHUD *hud, Point2D hudTopLeft, Point2D hudBottomRight, Point2D hudCenter);
     void RenderMFDSRadarImplementation(Point2D pmfd_left, float range, const char* mode_name, bool air_mode, FrameBuffer *fb);
     void RenderMFDSRadarSingleTargetImplementation(Point2D pmfd_left, float range, const char *mode_name, bool air_mode, FrameBuffer *fb);
+    bool radarContactPosition(MISN_PART *contact, Point2D pmfd_center, float range, bool air_mode, Point2D &position);
+    void RenderRadarHorizon(Point2D pmfd_center, FrameBuffer *fb);
+    void RenderGroundContact(SCMissionActors *contact, bool hostile, Point2D position, Point2D top_left, Point2D bottom_right, FrameBuffer *fb);
     void BuildPaletteLUT();
     void updateWarnings();
     void updateGEffect(float seconds);
