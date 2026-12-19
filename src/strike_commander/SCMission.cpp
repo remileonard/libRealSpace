@@ -249,6 +249,9 @@ void SCMission::loadMission() {
                                 this->world->light_direction[0], this->world->light_direction[1],
                                 this->world->light_direction[2]);
     }
+    if (this->world->has_sun) {
+        this->sun = LoadEntity("SUN");
+    }
     std::string area_fn = this->world->tera+".PAK";
     std::transform(area_fn.begin(), area_fn.end(), area_fn.begin(), ::toupper);
     this->area = new RSArea();

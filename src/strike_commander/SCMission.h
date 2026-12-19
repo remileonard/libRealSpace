@@ -138,6 +138,7 @@ public:
     bool cockpit_view{false};
     void onWeaponRemoved(SCSimulatedObject *weapon);
     RSWorld *world{nullptr};
+    RSEntity *sun{nullptr};
     SCCameraDirector *camera_director{nullptr};
     RSSound &sound = RSSound::getInstance();
     bool in_combat{false};

@@ -929,6 +929,7 @@ void RSEntity::parseREAL_APPR(uint8_t *data, size_t size) {
     handlers["POLY"] = std::bind(&RSEntity::parseREAL_APPR_POLY, this, std::placeholders::_1, std::placeholders::_2);
     handlers["AFTB"] = std::bind(&RSEntity::parseREAL_APPR_POLY, this, std::placeholders::_1, std::placeholders::_2);
     handlers["ANIM"] = std::bind(&RSEntity::parseREAL_APPR_ANIM, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["DIST"] = std::bind(&RSEntity::parseREAL_APPR_DIST, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 void RSEntity::parseREAL_APPR_POLY(uint8_t *data, size_t size) {
@@ -1365,6 +1366,12 @@ void RSEntity::parseREAL_APPR_POLY_QUAD_MAPS(uint8_t *data, size_t size) {
         stream.ReadByte();
         this->qmapuvs.push_back(uvEntry);
     }
+}
+void RSEntity::parseREAL_APPR_DIST(uint8_t *data, size_t size) {
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
+    handlers["SHAP"] = std::bind(&RSEntity::parseREAL_APPR_ANIM_SHAP, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
 }
 void RSEntity::parseREAL_APPR_ANIM(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;

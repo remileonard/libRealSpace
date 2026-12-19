@@ -41,6 +41,8 @@ constexpr int kSkySlices = 48;
 // the dome on the far plane, after the opaque items: only the pixels that nothing covers take its colors
 constexpr float kSkyRadius = 0.98f;
 constexpr int kSkyOrder = 1000;
+constexpr int kSunOrder = 1001;
+constexpr float kSunHalfSize = 0.0352f;
 // the far plane just after the end of the fog, as in r4objviewer
 constexpr float kFarAfterFog = 1.02f;
 // the ellipsoid of a puff, as SCRenderer::renderClouds
@@ -251,6 +253,8 @@ void R4Renderer::release() {
     places_.clear();
     root_.reset();
     sky_.reset();
+    sun_.reset();
+    sunImage_ = nullptr;
     skyPlace_.reset();
     models_.clear();
     replacements_.clear();
@@ -267,6 +271,10 @@ void R4Renderer::release() {
         screen->device().beginHostInterop();
         R4Screen::countInterop();
         screen->device().destroyRenderTarget(targetView_);
+        if (sunTexture_) {
+            screen->device().destroyTexture(sunTexture_);
+            sunTexture_ = r4::gpu::TextureHandle{};
+        }
         renderer_.reset();
         screen->device().endHostInterop();
     }
@@ -1740,6 +1748,7 @@ void R4Renderer::flush() {
         scenes_.clear();
         batches_.clear();
         skyShown_ = false;
+        sunShown_ = false;
         return;
     }
     const r4::Vec3 eye = r4::translationOf(r4::inverse(view_.view));
@@ -1754,6 +1763,11 @@ void R4Renderer::flush() {
     root_->removeAllChildren();
     if (skyShown_ && sky()) {
         skyPlace_->setMatrix(r4::translate(eye) * r4::scale(r4::Vec3(zFar * kSkyRadius)));
+        skyPlace_->removeAllChildren();
+        skyPlace_->addChild(sky_);
+        if (sunShown_) {
+            skyPlace_->addChild(sun_);
+        }
         root_->addChild(skyPlace_);
     }
     for (const r4::scene::NodePtr &scene : scenes_) {
@@ -1824,6 +1838,7 @@ void R4Renderer::flush() {
     scenes_.clear();
     batches_.clear();
     skyShown_ = false;
+    sunShown_ = false;
     R4Screen::counters().flushMs += R4Screen::msSince(start);
 }
 
@@ -1862,6 +1877,92 @@ void R4Renderer::beginWorld(RSArea *area) {
     if (this->show_clouds) {
         renderClouds(area);
     }
+}
+
+void R4Renderer::showSun(Texture *image, Vector3D direction) {
+    if (!renderer_ || image == nullptr || image->data == nullptr) {
+        return;
+    }
+    direction.Normalize();
+    sunShown_ = true;
+    if (sun_ && sunImage_ == image && sunDirection_.x == direction.x && sunDirection_.y == direction.y && sunDirection_.z == direction.z) {
+        return;
+    }
+    const r4::Vec3 center{direction.x, direction.y, direction.z};
+    r4::Vec3 reference{0.0f, 1.0f, 0.0f};
+    if (std::fabs(center.y) > 0.99f) {
+        reference = r4::Vec3(0.0f, 0.0f, -1.0f);
+    }
+    const r4::Vec3 right = r4::normalize(r4::cross(center, reference)) * kSunHalfSize;
+    const r4::Vec3 up = r4::normalize(r4::cross(right, center)) * kSunHalfSize;
+    const r4::Vec3 corners[4] = {
+        center - right + up,
+        center + right + up,
+        center + right - up,
+        center - right - up,
+    };
+    const r4::Vec2 uvs[4] = {
+        r4::Vec2(0.0f, 0.0f),
+        r4::Vec2(1.0f, 0.0f),
+        r4::Vec2(1.0f, 1.0f),
+        r4::Vec2(0.0f, 1.0f),
+    };
+    r4::assets::Mesh mesh;
+    mesh.name = "sun";
+    for (int i = 0; i < 4; i++) {
+        r4::assets::Vertex v;
+        v.position = corners[i];
+        v.normal = -center;
+        v.uv = uvs[i];
+        v.color = packColor({1, 1, 1, 1});
+        mesh.vertices.push_back(v);
+    }
+    mesh.indices = {
+        0,
+        1,
+        2,
+        0,
+        2,
+        3,
+    };
+    r4::gpu::TextureDesc picture;
+    picture.width = (int)image->width;
+    picture.height = (int)image->height;
+    picture.minFilter = r4::gpu::Filter::NEAREST;
+    picture.magFilter = r4::gpu::Filter::NEAREST;
+    picture.mipmaps = false;
+    picture.wrapS = r4::gpu::Wrap::CLAMP;
+    picture.wrapT = r4::gpu::Wrap::CLAMP;
+    r4::assets::Material m;
+    m.name = "sun";
+    m.shading = r4::assets::Shading::UNLIT;
+    m.diffuse = {1, 1, 1, 1};
+    m.alpha = r4::assets::AlphaMode::MASK;
+    m.doubleSided = true;
+    m.depthWrite = false;
+    m.fog = false;
+    m.drawOrder = kSunOrder;
+    m.castShadows = false;
+    m.receiveShadows = false;
+    R4Screen *screen = R4Screen::current();
+    screen->device().beginHostInterop();
+    R4Screen::countInterop();
+    sun_.reset();
+    if (sunTexture_) {
+        screen->device().destroyTexture(sunTexture_);
+    }
+    sunTexture_ = screen->device().createTexture(picture, image->data);
+    std::shared_ptr<r4::scene::Geode> geode = r4::scene::make<r4::scene::Geode>();
+    geode->setName("sun");
+    geode->addDrawable({renderer_->uploadMesh(mesh), renderer_->createMaterial(m, sunTexture_)});
+    R4Screen::counters().buffers += 2;
+    R4Screen::counters().textureUploads++;
+    R4Screen::counters().textureBytes += image->width * image->height * 4;
+    screen->device().endHostInterop();
+    sun_ = geode;
+    sunImage_ = image;
+    sunDirection_ = direction;
+    std::printf("[R4Renderer] soleil %d x %d, direction (%.2f, %.2f, %.2f)\n", picture.width, picture.height, direction.x, direction.y, direction.z);
 }
 
 // Cratères posés en cours de mission (RSArea::addCrater) : leur géométrie est refaite quand la carte en a changé la liste.

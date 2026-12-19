@@ -150,6 +150,7 @@ public:
     }
     // the frame cleared, then the sky and the clouds of the area in the next pass, as the start of renderWorldSolid
     void beginWorld(RSArea *area);
+    void showSun(Texture *image, Vector3D direction);
     // the node of an entity, made at its first use
     r4::scene::NodePtr modelOf(RSEntity *object);
     // the models of these entities made now, converted on all the cores: no conversion when they appear in flight
@@ -385,6 +386,11 @@ private:
     std::map<BatchKey, Stream> streams_;
     bool skyShown_ = false;
     r4::scene::NodePtr sky_;
+    bool sunShown_ = false;
+    r4::scene::NodePtr sun_;
+    r4::gpu::TextureHandle sunTexture_;
+    Texture *sunImage_ = nullptr;
+    Vector3D sunDirection_{0.0f, 1.0f, 0.0f};
     std::shared_ptr<r4::scene::Group> skyPlace_;
     std::shared_ptr<r4::scene::Group> root_;
     std::vector<std::shared_ptr<r4::scene::Group>> places_;

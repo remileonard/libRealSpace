@@ -110,6 +110,9 @@ void R4Strike::renderWorld() {
     }
     // the sky, the graph of the mission and the effects of the game go in the same pass of the renderer
     r->beginWorld(this->area);
+    if (m->sun != nullptr && !m->sun->animations.empty()) {
+        r->showSun(m->sun->animations[0], m->SCMission::world->sun_position);
+    }
     r->addScene(m->world());
     r->addScene(r->cratersOf(this->area));
     // the plane of the player is in the graph; this view hides it in the cockpit

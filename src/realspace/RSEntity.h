@@ -467,6 +467,7 @@ protected:
     void parseREAL_APPR_POLY_QUAD_FACE(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY_QUAD_MAPS(uint8_t *data, size_t size);
 
+    void parseREAL_APPR_DIST(uint8_t *data, size_t size);
     void parseREAL_APPR_ANIM(uint8_t *data, size_t size);
     void parseREAL_APPR_ANIM_INFO(uint8_t *data, size_t size);
     void parseREAL_APPR_ANIM_SEQU(uint8_t *data, size_t size);
