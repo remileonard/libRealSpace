@@ -78,6 +78,21 @@ r4::Vec3 toAxes(const Vector3D &v, Axes axes) {
     return axes == Axes::R4 ? r4::axes::fromYUp({v.x, v.y, v.z}) : r4::Vec3{v.x, v.y, v.z};
 }
 
+std::vector<r4::Vec3> cornerNormals(const std::vector<std::vector<r4::Vec3>> &normals, const uint16_t *ids, int count, r4::Vec3 face) {
+    std::vector<r4::Vec3> corners;
+    for (int k = 0; k < count; k++) {
+        r4::Vec3 sum(0.0f, 0.0f, 0.0f);
+        for (const r4::Vec3 &normal : normals[ids[k]]) {
+            if (r4::dot(normal, face) > 0.0f) {
+                sum += normal;
+            }
+        }
+        const float length = r4::length(sum);
+        corners.push_back(length > 0.0f ? sum / length : face);
+    }
+    return corners;
+}
+
 } // namespace
 
 r4::assets::Image rampImage(const VGAPalette &palette, const std::vector<PaletteRange> &ranges, RampFirst first) {
@@ -287,7 +302,7 @@ std::shared_ptr<r4::assets::Model> toModel(RSEntity *e, const VGAPalette &palett
         return true;
     };
 
-    std::vector<r4::Vec3> normals(vertexCount, r4::Vec3(0));
+    std::vector<std::vector<r4::Vec3>> normals(vertexCount);
     auto faceNormal = [&](uint16_t a, uint16_t b, uint16_t c) {
         r4::Vec3 A = toAxes(e->vertices[a], axes);
         r4::Vec3 B = toAxes(e->vertices[b], axes);
@@ -298,7 +313,7 @@ std::shared_ptr<r4::assets::Model> toModel(RSEntity *e, const VGAPalette &palett
         if (inRange(t.ids, 3)) {
             r4::Vec3 n = faceNormal(t.ids[0], t.ids[1], t.ids[2]);
             for (int k = 0; k < 3; k++) {
-                normals[t.ids[k]] += n;
+                normals[t.ids[k]].push_back(n);
             }
         }
     }
@@ -307,16 +322,11 @@ std::shared_ptr<r4::assets::Model> toModel(RSEntity *e, const VGAPalette &palett
             r4::Vec3 n1 = faceNormal(q->ids[0], q->ids[1], q->ids[2]);
             r4::Vec3 n2 = faceNormal(q->ids[0], q->ids[2], q->ids[3]);
             for (int k : {0, 1, 2}) {
-                normals[q->ids[k]] += n1;
+                normals[q->ids[k]].push_back(n1);
             }
             for (int k : {0, 2, 3}) {
-                normals[q->ids[k]] += n2;
+                normals[q->ids[k]].push_back(n2);
             }
-        }
-    }
-    for (r4::Vec3 &n : normals) {
-        if (r4::length(n) > 0) {
-            n = r4::normalize(n);
         }
     }
 
@@ -396,14 +406,14 @@ std::shared_ptr<r4::assets::Model> toModel(RSEntity *e, const VGAPalette &palett
         std::map<int, Mesh> meshes;
         std::map<int, std::vector<FaceSource>> sources;
         Axes axes;
-        void add(const RSEntity *e, const std::vector<r4::Vec3> &normals, int material, FaceSource source, const uint16_t *ids, int n, uint32_t color, const UV *uvs = nullptr, float w = 1, float h = 1) {
+        void add(const RSEntity *e, const std::vector<r4::Vec3> &corners, int material, FaceSource source, const uint16_t *ids, int n, uint32_t color, const UV *uvs = nullptr, float w = 1, float h = 1) {
             Mesh &m = meshes[material];
             for (int k = 1; k + 1 < n; k++) {
                 sources[material].push_back(source);
                 for (int j : {0, k + 1, k}) {
                     Vertex v;
                     v.position = toAxes(e->vertices[ids[j]], axes);
-                    v.normal = normals[ids[j]];
+                    v.normal = corners[j];
                     v.color = color;
                     if (uvs) {
                         v.uv = {uvs[j].u / w, 1 - uvs[j].v / h};
@@ -454,18 +464,26 @@ std::shared_ptr<r4::assets::Model> toModel(RSEntity *e, const VGAPalette &palett
             if (isTriangle && triangleID < e->triangles.size()) {
                 const Triangle &t = e->triangles[triangleID];
                 bool twoSided = t.flags[2] == FACE_TWO_SIDED;
+                std::vector<r4::Vec3> corners;
+                if (inRange(t.ids, 3)) {
+                    corners = cornerNormals(normals, t.ids, 3, faceNormal(t.ids[0], t.ids[1], t.ids[2]));
+                }
                 if (inRange(t.ids, 3) && t.property == RSEntity::SC_TRANSPARENT) {
-                    out.add(e, normals, clearMaterial(twoSided), {false, triangleID}, t.ids, 3, paletteColor(t.color - 1));
+                    out.add(e, corners, clearMaterial(twoSided), {false, triangleID}, t.ids, 3, paletteColor(t.color - 1));
                 } else if (inRange(t.ids, 3) && t.property != FACE_TEXTURE_SOLID && t.property != FACE_TEXTURE_SOLID_ALT) {
-                    out.add(e, normals, colorMaterial(twoSided), {false, triangleID}, t.ids, 3, paletteColor(t.color));
+                    out.add(e, corners, colorMaterial(twoSided), {false, triangleID}, t.ids, 3, paletteColor(t.color));
                 }
             }
             if (isQuad && quadID < e->quads.size() && e->quads[quadID]) {
                 const Quads &q = *e->quads[quadID];
+                std::vector<r4::Vec3> corners;
+                if (inRange(q.ids, 4)) {
+                    corners = cornerNormals(normals, q.ids, 4, faceNormal(q.ids[0], q.ids[1], q.ids[2]));
+                }
                 if (inRange(q.ids, 4) && q.property == RSEntity::SC_TRANSPARENT) {
-                    out.add(e, normals, clearMaterial(quadTwoSided), {true, quadID}, q.ids, 4, paletteColor(q.color - 1));
+                    out.add(e, corners, clearMaterial(quadTwoSided), {true, quadID}, q.ids, 4, paletteColor(q.color - 1));
                 } else if (inRange(q.ids, 4) && q.property != FACE_TEXTURE_SOLID && q.property != FACE_TEXTURE_SOLID_ALT) {
-                    out.add(e, normals, colorMaterial(quadTwoSided), {true, quadID}, q.ids, 4, paletteColor(q.color - 1));
+                    out.add(e, corners, colorMaterial(quadTwoSided), {true, quadID}, q.ids, 4, paletteColor(q.color - 1));
                 }
             }
         }
@@ -480,7 +498,7 @@ std::shared_ptr<r4::assets::Model> toModel(RSEntity *e, const VGAPalette &palett
                 }
                 RSImage *img = e->images[u.textureID];
                 bool replaces = t.property == FACE_TEXTURE_SOLID || t.property == FACE_TEXTURE_SOLID_ALT;
-                out.add(e, normals, textureMaterial(u.textureID, replaces, t.flags[2] == FACE_TWO_SIDED), {false, u.triangleID}, t.ids, 3, 0xffffffffu, u.uvs, (float)img->width, (float)img->height);
+                out.add(e, cornerNormals(normals, t.ids, 3, faceNormal(t.ids[0], t.ids[1], t.ids[2])), textureMaterial(u.textureID, replaces, t.flags[2] == FACE_TWO_SIDED), {false, u.triangleID}, t.ids, 3, 0xffffffffu, u.uvs, (float)img->width, (float)img->height);
             }
             for (const qmapuvxyEntry *u : e->qmapuvs) {
                 if (!u || u->textureID >= e->images.size() || textureImage[u->textureID] < 0 || u->triangleID >= e->quads.size() || !e->quads[u->triangleID]) {
@@ -499,7 +517,7 @@ std::shared_ptr<r4::assets::Model> toModel(RSEntity *e, const VGAPalette &palett
                 }
                 RSImage *img = e->images[u->textureID];
                 bool replaces = q.property == FACE_TEXTURE_SOLID || q.property == FACE_TEXTURE_SOLID_ALT;
-                out.add(e, normals, textureMaterial(u->textureID, replaces, twoSided), {true, u->triangleID}, q.ids, 4, 0xffffffffu, u->uvs, (float)img->width, (float)img->height);
+                out.add(e, cornerNormals(normals, q.ids, 4, faceNormal(q.ids[0], q.ids[1], q.ids[2])), textureMaterial(u->textureID, replaces, twoSided), {true, u->triangleID}, q.ids, 4, 0xffffffffu, u->uvs, (float)img->width, (float)img->height);
             }
         }
         Node node;

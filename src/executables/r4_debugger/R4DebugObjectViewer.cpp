@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <array>
 #include <cstdarg>
 #include <set>
 #include <cstdio>
@@ -990,22 +991,7 @@ void R4DebugObjectViewer::makeInspection() {
     if (!this->model_) {
         return;
     }
-    std::vector<r4::Vec3> vertex_normals(this->entity_->vertices.size(), r4::Vec3(0.0f, 0.0f, 0.0f));
     std::vector<uint16_t> ids;
-    for (size_t i = 0; i < this->entity_->triangles.size() + this->entity_->quads.size(); i++) {
-        r4bridge::FaceSource face;
-        face.quad = i >= this->entity_->triangles.size();
-        face.face = (uint16_t)(face.quad ? i - this->entity_->triangles.size() : i);
-        if (!this->faceVertices(face, ids)) {
-            continue;
-        }
-        for (size_t k = 1; k + 1 < ids.size(); k++) {
-            const r4::Vec3 normal = this->faceNormal(ids, k, k + 1);
-            vertex_normals[ids[0]] += normal;
-            vertex_normals[ids[k]] += normal;
-            vertex_normals[ids[k + 1]] += normal;
-        }
-    }
     const size_t levels = std::max<size_t>(1, this->entity_->lods.size());
     for (size_t level = 0; level < levels; level++) {
         r4::assets::Mesh edges;
@@ -1015,7 +1001,6 @@ void R4DebugObjectViewer::makeInspection() {
         face_normals.primitive = r4::assets::Primitive::LINES;
         normals_of_vertices.primitive = r4::assets::Primitive::LINES;
         std::set<std::pair<uint16_t, uint16_t>> drawn_edges;
-        std::set<uint16_t> drawn_vertices;
         for (const r4bridge::FaceSource &face : this->facesOfLod(level)) {
             if (!this->faceVertices(face, ids)) {
                 continue;
@@ -1028,12 +1013,26 @@ void R4DebugObjectViewer::makeInspection() {
                 if (drawn_edges.insert(std::minmax(from, to)).second) {
                     addLine(edges, this->vertexPosition(from), this->vertexPosition(to), edge_color);
                 }
-                const float length = r4::length(vertex_normals[from]);
-                if (length > 0.0f && drawn_vertices.insert(from).second) {
-                    addLine(normals_of_vertices, this->vertexPosition(from), this->vertexPosition(from) + vertex_normals[from] * (normal_length / length), vertex_normal_color);
-                }
             }
             addLine(face_normals, center, center + this->faceNormal(ids, 1, 2) * normal_length, face_normal_color);
+        }
+        const bool has_lods = this->model_->nodes.size() > 1 && this->model_->nodes[1].kind == r4::assets::NodeKind::LOD;
+        const size_t node = has_lods ? (size_t)this->model_->nodes[1].children[level] : 0;
+        std::set<std::array<float, 6>> drawn_normals;
+        for (int mesh : this->model_->nodes[node].meshes) {
+            for (const r4::assets::Vertex &v : this->model_->meshes[(size_t)mesh].vertices) {
+                const std::array<float, 6> key = {
+                    v.position.x,
+                    v.position.y,
+                    v.position.z,
+                    v.normal.x,
+                    v.normal.y,
+                    v.normal.z
+                };
+                if (drawn_normals.insert(key).second) {
+                    addLine(normals_of_vertices, v.position, v.position + v.normal * normal_length, vertex_normal_color);
+                }
+            }
         }
         edges.computeBounds();
         face_normals.computeBounds();
