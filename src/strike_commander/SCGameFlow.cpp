@@ -76,8 +76,10 @@ void SCGameFlow::clicked(std::vector<EFCT *> *script, uint8_t id) {
  */
 
 void SCGameFlow::loadGame(std::string filename) {
-    GameState.Load(filename);
     this->frequest->requested_file = "";
+    if (!GameState.Load(filename)) {
+        return;
+    }
     this->efect = nullptr;
     this->current_miss = GameState.current_mission;
     this->next_miss = GameState.next_mission;

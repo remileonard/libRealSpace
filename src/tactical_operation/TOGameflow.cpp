@@ -4,6 +4,7 @@
 #include "TOKillMarksScene.h"
 #include "TOScene.h"
 #include "TOKillBoardScene.h"
+#include "TOState.h"
 
 TOGameFlow::TOGameFlow() {
     TreEntry *shapes = Assets.GetEntryByName(Assets.gameflow_root_path + "OPTSHPS2.PAK");
@@ -132,10 +133,11 @@ void TOGameFlow::opShowKillMarksAlt(EFCT *instruction) {
     }
 }
 
-// Copie de SCGameFlow::loadGame : fichier de Tactical Operations (SCState::LoadTO).
 void TOGameFlow::loadGame(std::string filename) {
-    GameState.LoadTO(filename);
     this->frequest->requested_file = "";
+    if (filename.empty() || !TOState::getInstance().load(filename)) {
+        return;
+    }
     this->efect = nullptr;
     this->current_miss = GameState.current_mission;
     this->next_miss = GameState.next_mission;
@@ -155,13 +157,11 @@ void TOGameFlow::loadGame(std::string filename) {
     this->loadMiss();
 }
 
-// Copie de SCGameFlow::saveGame : fichier de Tactical Operations (SCState::SaveTO).
 void TOGameFlow::saveGame(std::string filename) {
     if (filename.empty()) {
         this->frequest->requested_file = "";
         return;
     }
-    // Der Lade-Dialog listet nur .sav/.SAV: Endung ergaenzen, falls sie fehlt
     if (filename.size() < 4 || (filename.substr(filename.size() - 4) != ".SAV" && filename.substr(filename.size() - 4) != ".sav")) {
         filename += ".SAV";
     }
@@ -169,7 +169,7 @@ void TOGameFlow::saveGame(std::string filename) {
     GameState.next_mission = this->next_miss;
     GameState.current_scene = this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen]->info.ID;
 
-    GameState.SaveTO(filename);
+    TOState::getInstance().save(filename);
     this->frequest->requested_file = "";
 }
 

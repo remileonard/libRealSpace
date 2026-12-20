@@ -113,13 +113,15 @@ void SCMainMenu::init(void) {
     timer = 4200;
 }
 void SCMainMenu::LoadGame(std::string filename) {
-    GameState.Load(filename);
-    SCGameFlow *gfl = SCGameFlow::create();
-    gfl->InitFromGameState();
-    Game->addActivity(gfl);
     if (this->frequest) {
         this->frequest->requested_file = "";
     }
+    if (!GameState.Load(filename)) {
+        return;
+    }
+    SCGameFlow *gfl = SCGameFlow::create();
+    gfl->InitFromGameState();
+    Game->addActivity(gfl);
 }
     
 void SCMainMenu::LoadButtons(void) {
