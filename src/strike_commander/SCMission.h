@@ -175,6 +175,11 @@ public:
     bool planesTouch(SCMissionActors *first, SCMissionActors *second, float seconds, std::string &first_zone, std::string &second_zone);
     void checkMidairCollisions(float seconds);
     virtual bool usesComponentDamage() { return true; }
+    virtual bool usesHitBoxes() { return this->usesComponentDamage(); }
+    virtual std::string selectHitZone(const std::vector<std::string> &zones);
+    virtual bool usesPlaneDamage() { return false; }
+    virtual bool damagePlane(SCMissionActors *victim, SCSimulatedObject *weapon, int points);
+    virtual int hitPoints(SCMissionActors *victim, SCSimulatedObject *weapon);
     std::unordered_map<std::string, RSEntity *> ejection_entities;
     std::vector<SCSimulatedObject *> ejected_pilots;
     RSEntity *ejectionEntity(std::string name);

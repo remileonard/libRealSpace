@@ -28,6 +28,152 @@ PSMission::PSMission(std::string mission_name, std::unordered_map<std::string, R
     subscription_id = this->messageBus.subscribeEvent(std::bind(&PSMission::onEvent, this, std::placeholders::_1));
 }
 
+bool PSMission::applyFlightOptions() {
+    PSState &state = PSState::getInstance();
+    bool music = state.flightOption(PSState::OPTION_MUSIC, false) != 0;
+    bool effects = state.flightOption(PSState::OPTION_SOUND_EFFECTS, false) != 0;
+    bool speech = state.flightOption(PSState::OPTION_SPEECH, false) != 0;
+    bool engine = state.flightOption(PSState::OPTION_ENGINE_SOUND, false) != 0;
+    bool effects_changed = effects != this->synth_fx || speech != this->speech_on;
+    this->difficulty = state.flightOption(PSState::OPTION_ENEMY_AI, true);
+    this->applyDifficulty();
+    this->easy_gun_hits = false;
+    this->effects_by_option = true;
+    this->digital_fx = effects;
+    this->synth_fx = effects;
+    this->speech_on = speech;
+    this->engine_on = engine;
+    if (music != this->music_on) {
+        this->music_on = music;
+        if (music) {
+            this->resumeMusic();
+        } else {
+            this->Mixer.stopMusic(true);
+        }
+    }
+    printf("PSMission: musique %d, effets %d, voix %d, moteur %d, IA ennemie %d\n", music, effects, speech, engine, this->difficulty);
+    return effects_changed;
+}
+
+int PSMission::shellPointsOnPlane(int points, int flight_model) {
+    if (flight_model == PSPlane::FLIGHT_MODEL_ACE) {
+        return points;
+    }
+    return points / 2;
+}
+
+int PSMission::shellPointsOnShip(int points, int flight_model) {
+    int divisor = 4;
+    if (flight_model == PSPlane::FLIGHT_MODEL_ACE) {
+        divisor = 2;
+    } else if (flight_model == PSPlane::FLIGHT_MODEL_ROOKIE) {
+        divisor = 16;
+    }
+    return (std::max)(points / divisor, 1);
+}
+
+int PSMission::blastPoints(int points, int flight_model) {
+    if (flight_model == PSPlane::FLIGHT_MODEL_ACE) {
+        points *= 2;
+    } else if (flight_model == PSPlane::FLIGHT_MODEL_ROOKIE) {
+        points /= 2;
+    }
+    return (std::max)(points, 1);
+}
+
+struct ZoneGroup {
+    const char *zone;
+    const char *group;
+};
+
+static const ZoneGroup ZONE_GROUPS[] = {
+    {
+        "WWINGL",
+        "*WING"
+    },
+    {
+        "WWINGR",
+        "*WING"
+    },
+    {
+        "FCOCKPIT",
+        "*FUSE"
+    },
+    {
+        "FFUSE",
+        "*FUSE"
+    },
+    {
+        "FENGINE",
+        "*FUSE"
+    },
+    {
+        "TELEV",
+        "*TAIL"
+    },
+    {
+        "TRUDDER",
+        "*TAIL"
+    }
+};
+
+static const char *groupOfZone(const std::string &zone) {
+    for (const ZoneGroup &entry : ZONE_GROUPS) {
+        if (zone == entry.zone) {
+            return entry.group;
+        }
+    }
+    return "";
+}
+
+std::string PSMission::selectHitZone(const std::vector<std::string> &zones) {
+    for (const std::string &group : zones) {
+        if (group.empty() || group[0] != '*') {
+            continue;
+        }
+        for (const std::string &zone : zones) {
+            if (group == groupOfZone(zone)) {
+                return zone;
+            }
+        }
+    }
+    return "";
+}
+
+bool PSMission::damagePlane(SCMissionActors *victim, SCSimulatedObject *weapon, int points) {
+    PSPlane *plane = static_cast<PSPlane *>(victim->plane);
+    if (points > 0) {
+        plane->takeZoneDamage(weapon->hit_zone, points);
+    }
+    victim->health = plane->systemsLeft();
+    int percent = plane->damagePercent();
+    int limit = (int)victim->object->entity->damage_loss_percent;
+    printf("DEGATS: %s recoit %d points de %s sur %s, degats %d %%, perte a %d %%, pilote tue %d\n", victim->actor_name.c_str(), points, weapon->obj->name.c_str(), weapon->hit_zone.c_str(), percent, limit, plane->isPilotKilled() ? 1 : 0);
+    return percent >= limit;
+}
+
+int PSMission::hitPoints(SCMissionActors *victim, SCSimulatedObject *weapon) {
+    const int player_side = 1;
+    int points = SCMission::hitPoints(victim, weapon);
+    EntityType type = victim->object->entity->entity_type;
+    bool ship = type == EntityType::ship || type == EntityType::carr;
+    if (victim->team_id != player_side || (victim->plane == nullptr && !ship)) {
+        return points;
+    }
+    int flight_model = PSState::getInstance().flightOption(PSState::OPTION_FLIGHT_MODEL, true);
+    bool shell = weapon->obj->entity_type == EntityType::tracer;
+    int received = points;
+    if (!shell) {
+        received = PSMission::blastPoints(points, flight_model);
+    } else if (ship) {
+        received = PSMission::shellPointsOnShip(points, flight_model);
+    } else {
+        received = PSMission::shellPointsOnPlane(points, flight_model);
+    }
+    printf("DEGATS: %s touche par %s, %d points au lieu de %d, modele de vol %d\n", victim->actor_name.c_str(), weapon->obj->name.c_str(), received, points, flight_model);
+    return received;
+}
+
 PSMission::~PSMission() {
     for (auto turret : this->turrets) {
         delete turret;
@@ -182,7 +328,7 @@ RSEntity *PSMission::createRunwayEntity(MISN_PART *part) {
 // Copie de SCMission::loadMission, avec ce qui change pour Pacific Strike : lecture des scripts (PSMissionParser),
 // terrain compressé et régions de pistes (PSArea), avions (createAiPlane).
 void PSMission::loadMission() {
-    this->difficulty = Config::getInstance().getInt("Gameplay", "difficulty", 0);
+    this->difficulty = PSState::getInstance().flightOption(PSState::OPTION_ENEMY_AI, true);
     std::string miss_file_name = Assets.mission_root_path + this->mission_name;
     std::transform(miss_file_name.begin(), miss_file_name.end(), miss_file_name.begin(), ::toupper);
     TreEntry *mission_tre = Assets.GetEntryByName(miss_file_name.c_str());

@@ -134,7 +134,7 @@ protected:
     void findTarget();
     virtual bool hasTargetLock() { return true; }
     void refreshTargetOptions();
-    void refreshFlightSettings();
+    virtual void refreshFlightSettings();
     bool isPlayerKilled();
     bool isPlayerPlaneLost();
     void checkPlayerKilled();

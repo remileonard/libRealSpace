@@ -1086,6 +1086,25 @@ MissionReport SCMission::buildReport(const std::string &report_name) {
     return report;
 }
 
+std::string SCMission::selectHitZone(const std::vector<std::string> &zones) {
+    if (zones.empty()) {
+        return "";
+    }
+    return zones[0];
+}
+
+bool SCMission::damagePlane(SCMissionActors *victim, SCSimulatedObject *weapon, int points) {
+    (void)victim;
+    (void)weapon;
+    (void)points;
+    return false;
+}
+
+int SCMission::hitPoints(SCMissionActors *victim, SCSimulatedObject *weapon) {
+    (void)victim;
+    return weapon->obj->wdat->damage;
+}
+
 bool SCMission::isSynthMuted() {
     return this->effects_by_option && !this->synth_fx;
 }

@@ -62,6 +62,7 @@ public:
     float flightTime() { return this->elapsed; }
     bool usesHitBoxes(SCMissionActors *entity);
     bool touchesHitBoxes(SCMissionActors *entity);
+    std::vector<std::string> zonesOnPath(RSEntity *target_entity, const float from[3], const float step[3]);
     bool isBlastWeapon();
     virtual void timeScaleChanged(float ratio);
     void blast();

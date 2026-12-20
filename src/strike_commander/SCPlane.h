@@ -186,6 +186,7 @@ protected:
      // Stocke le prédicteur de trajectoire
     SCWeaponPredictor* weapon_predictor = nullptr;
     Vector3D applyGunSpread(Vector3D velocity, float spreadDeg);
+    virtual Vector3D gunInitialVelocity(int weapon_hard_point_id);
     // Trajectoire actuellement affichée
     bool is_showing_trajectory{false};
     int trajectory_display_counter{0};
@@ -219,7 +220,7 @@ public:
                                          Vector3D reference_velocity, SCSimulatedObject **chosen_decoy);
     bool seekerAspectAllows(RSEntity *weapon, SCMissionActors *target);
     bool seekerLocks(RSEntity *weapon, SCMissionActors *target);
-    void updateWeaponTimers(float dt);
+    virtual void updateWeaponTimers(float dt);
     float mach{0.0f};
     float mcc{0.0f};
     float mratio{0.0f};

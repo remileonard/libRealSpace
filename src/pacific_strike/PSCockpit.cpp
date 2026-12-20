@@ -1,5 +1,7 @@
 #include "PSCockpit.h"
 #include "PSEntity.h"
+#include "PSPlane.h"
+#include "../engine/gametimer.h"
 
 void PSCockpit::init() {
     RSPalette palette;
@@ -263,12 +265,9 @@ void PSCockpit::RenderArmedGuns(PSCockpitInstrument *instrument, FrameBuffer *fb
     }
     int half = (int)instrument->SHAP.GetNumImages() / 2;
     int image = 0;
-    SCWeaponLoadoutHardPoint *selected = nullptr;
-    if (this->player_plane->selected_weapon >= 0 && (size_t)this->player_plane->selected_weapon < this->player_plane->weaps_load.size()) {
-        selected = this->player_plane->weaps_load[this->player_plane->selected_weapon];
-    }
-    if (selected != nullptr && PSEntity::weaponId(selected->objct) == PS_WEAPON_GUN) {
-        image = (this->gunStations(0, false) + this->gunStations(4, false)) / 2 + 1;
+    PSPlane *plane = static_cast<PSPlane *>(this->player_plane);
+    if (plane->isGunSelected()) {
+        image = plane->armedGuns() / 2 + 1;
         if (half <= image) {
             image = half;
         }
@@ -388,12 +387,9 @@ void PSCockpit::RenderInstrument3D(PSCockpitInstrument *instrument, FrameBuffer 
     case PS_INST_AGNS: {
         int half = (int)instrument->SHAP.GetNumImages() / 2;
         int image = 0;
-        SCWeaponLoadoutHardPoint *selected = nullptr;
-        if (this->player_plane->selected_weapon >= 0 && (size_t)this->player_plane->selected_weapon < this->player_plane->weaps_load.size()) {
-            selected = this->player_plane->weaps_load[this->player_plane->selected_weapon];
-        }
-        if (selected != nullptr && PSEntity::weaponId(selected->objct) == PS_WEAPON_GUN) {
-            image = (this->gunStations(0, false) + this->gunStations(4, false)) / 2 + 1;
+        PSPlane *plane = static_cast<PSPlane *>(this->player_plane);
+        if (plane->isGunSelected()) {
+            image = plane->armedGuns() / 2 + 1;
             if (half <= image) {
                 image = half;
             }
@@ -424,6 +420,40 @@ size_t PSCockpit::artImage(CockpitFace face) {
     default:
         return 0;
     }
+}
+
+void PSCockpit::showStatus(const std::string &text) {
+    const float status_seconds = 2.0f;
+    this->status_text = text;
+    this->status_timer = status_seconds;
+    printf("PSCockpit: message \"%s\"\n", text.c_str());
+}
+
+bool PSCockpit::RenderCommMessages(Point2D pmfd_text, FrameBuffer *fb) {
+    bool has_message = SCCockpit::RenderCommMessages(pmfd_text, fb);
+    if (this->status_timer <= 0.0f) {
+        return has_message;
+    }
+    this->status_timer -= GameTimer::getInstance().getDeltaTime();
+    if (has_message) {
+        return true;
+    }
+    if (fb == nullptr) {
+        fb = VGA.getFrameBuffer();
+    }
+    RLEShape *background = this->cockpit->PLAQ.shapes.GetShape(2);
+    Point2D position;
+    position.x = pmfd_text.x;
+    position.y = pmfd_text.y - background->GetHeight() - 1;
+    background->SetPosition(&position);
+    fb->drawShape(background);
+    Point2D text_position;
+    text_position.x = 4;
+    text_position.y = position.y + 3;
+    std::string text = this->status_text;
+    std::transform(text.begin(), text.end(), text.begin(), ::toupper);
+    fb->printText(this->cockpit->PLAQ.fonts[1].font, &text_position, (char *)text.c_str(), 0, 0, (uint32_t)text.size(), 1, 2);
+    return true;
 }
 
 void PSCockpit::Render(CockpitFace face) {

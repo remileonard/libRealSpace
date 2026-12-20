@@ -521,12 +521,13 @@ void SCMissionActors::hasBeenHit(SCSimulatedObject *weapon, SCMissionActors *att
     if (weapon->obj == nullptr || weapon->obj->wdat == nullptr) {
         return;
     }
-    int damage = weapon->obj->wdat->damage;
+    int damage = this->mission->hitPoints(this, weapon);
     bool component_damage = this->mission->usesComponentDamage();
+    bool plane_damage = this->plane != nullptr && this->mission->usesPlaneDamage();
     if (this->plane != nullptr) {
         this->plane->spawnDebris();
     }
-    if (this->plane != nullptr && !component_damage) {
+    if (this->plane != nullptr && !component_damage && !plane_damage) {
         int nb_systems = this->plane->system_health.size();
         int system_to_hit = std::rand() % nb_systems;
         std::string system_name;
@@ -554,6 +555,8 @@ void SCMissionActors::hasBeenHit(SCSimulatedObject *weapon, SCMissionActors *att
     bool lost = false;
     if (component_damage) {
         lost = this->takeDamage(weapon);
+    } else if (plane_damage) {
+        lost = this->mission->damagePlane(this, weapon, damage);
     } else {
         this->health -= damage;
         lost = this->health <= 0;
@@ -931,9 +934,10 @@ void SCMissionActorsPlayer::hasBeenHit(SCSimulatedObject *weapon, SCMissionActor
         return;
     }
     this->mission->player_hit = true;
-    int damage = weapon->obj->wdat->damage;
+    int damage = this->mission->hitPoints(this, weapon);
     bool component_damage = this->mission->usesComponentDamage();
-    if (this->plane != nullptr && !component_damage) {
+    bool plane_damage = this->plane != nullptr && this->mission->usesPlaneDamage();
+    if (this->plane != nullptr && !component_damage && !plane_damage) {
         int nb_systems = this->plane->system_health.size();
         int system_to_hit = std::rand() % nb_systems;
         std::string system_name;
@@ -958,6 +962,8 @@ void SCMissionActorsPlayer::hasBeenHit(SCSimulatedObject *weapon, SCMissionActor
     bool lost = false;
     if (component_damage) {
         lost = this->takeDamage(weapon);
+    } else if (plane_damage) {
+        lost = this->mission->damagePlane(this, weapon, damage);
     } else {
         this->health -= damage;
         lost = this->health <= 0;

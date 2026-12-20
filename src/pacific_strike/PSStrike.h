@@ -18,5 +18,20 @@ public:
     void placePlayerOnGround();
     SCMission *createMission(char const *missionName) override;
     SCFlightOptions *createFlightOptions() override;
+    void refreshFlightSettings() override;
+    void keyInfiniteAmmoToggle() override;
+    void keyMfdWeapons() override;
+    void keyWeaponModeToggle() override;
+    void keyTargetNearest() override;
+    void keyMfdRadar() override;
+    void keyToggleBrakes() override;
+    void keyLandingGear() override;
+    void keyToggleFlaps() override;
+    void keyThrottleUp() override;
+    void keyThrottleDown() override;
+    void afterInput() override;
+    void cycleTarget(int direction, bool friends);
+    void showStatus(const std::string &text);
+    bool isSystemLost(const char *name);
     bool hasTargetLock() override { return false; }
 };

@@ -134,6 +134,14 @@ protected:
     virtual float groundNoseDownSpeed();
     virtual float pitchCommandDegrees(float q, float bankDeg);
     virtual float dragAlphaDegrees();
+    virtual float storesMassKg();
+    virtual float sideForceFactor();
+    virtual bool liftStalled(float speed);
+    virtual bool sideStalled(float speed);
+    virtual bool attitudeFlowReversed();
+    virtual bool keepsLiftWhenWrecked();
+    virtual float wreckRollRate(float servoStep);
+    virtual float groundSteeringSpeed();
     virtual void updateGroundPitch(float gain);
     void printGearContact(const char *result);
 

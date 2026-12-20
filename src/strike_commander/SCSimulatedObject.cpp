@@ -207,7 +207,7 @@ std::tuple<Vector3D, Vector3D> SCSimulatedObject::ComputeTrajectory(int tps) {
 }
 
 bool SCSimulatedObject::usesHitBoxes(SCMissionActors *entity) {
-    return this->mission->usesComponentDamage() && this->obj->entity_type == EntityType::tracer && entity->plane != nullptr && entity->object->entity->extent_radius > 0.0f;
+    return this->mission->usesHitBoxes() && this->obj->entity_type == EntityType::tracer && entity->plane != nullptr && entity->object->entity->extent_radius > 0.0f;
 }
 
 bool SCSimulatedObject::touchesHitBoxes(SCMissionActors *entity) {
@@ -248,6 +248,13 @@ bool SCSimulatedObject::touchesHitBoxes(SCMissionActors *entity) {
     step[0] = path.DotProduct(&right);
     step[1] = -path.DotProduct(&back);
     step[2] = path.DotProduct(&up);
+    std::vector<std::string> zones = this->zonesOnPath(target_entity, from, step);
+    this->hit_zone = this->mission->selectHitZone(zones);
+    return !this->hit_zone.empty();
+}
+
+std::vector<std::string> SCSimulatedObject::zonesOnPath(RSEntity *target_entity, const float from[3], const float step[3]) {
+    std::vector<std::string> zones;
     for (auto &box : target_entity->hit_boxes) {
         float enter = 0.0f;
         float leave = 1.0f;
@@ -264,11 +271,10 @@ bool SCSimulatedObject::touchesHitBoxes(SCMissionActors *entity) {
             leave = (std::min)(leave, (std::max)(first, second));
         }
         if (enter <= leave) {
-            this->hit_zone = box.zone;
-            return true;
+            zones.push_back(box.zone);
         }
     }
-    return false;
+    return zones;
 }
 
 bool SCSimulatedObject::isBlastWeapon() {

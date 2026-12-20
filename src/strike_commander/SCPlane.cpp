@@ -1708,6 +1708,10 @@ Vector3D SCPlane::getWeaponIntialVector(float speedFactor) {
     return planeVelocity + this->forward * speedFactor;
 
 }
+Vector3D SCPlane::gunInitialVelocity(int weapon_hard_point_id) {
+    (void)weapon_hard_point_id;
+    return this->applyGunSpread(this->getWeaponIntialVector(1000.0f), 0.4f);
+}
 Vector3D SCPlane::applyGunSpread(Vector3D velocity, float spreadDeg) {
     float speed = velocity.Length();
     if (speed < 1e-4f) return velocity;
@@ -1902,8 +1906,7 @@ void SCPlane::launchDirect(int weapon_hard_point_id, SCMissionActors *target, SC
         case ID_20MM:
             weap = new GunSimulatedObject();
             this->pilot->mission->playOrUpdateEffect(SoundEffectIds::GUN_FIRE, this, this->position);
-            initial_trust = this->getWeaponIntialVector(1000.0f); // coefficient ajustable
-            initial_trust = this->applyGunSpread(initial_trust, 0.4f); // ~0.4° de dispersion
+            initial_trust = this->gunInitialVelocity(weapon_hard_point_id);
 
         break;
         case ID_MK20:

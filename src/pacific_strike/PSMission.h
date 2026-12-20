@@ -13,6 +13,7 @@ public:
     void createAiPlane(SCMissionActors *actor) override;
     void finishScenes() override;
     RSEntity *createEntity() override;
+    bool applyFlightOptions();
     static bool isRunwayName(const std::string &name);
     RSEntity *createRunwayEntity(MISN_PART *part);
     SCProg *createProg(SCMissionActors *actor, std::vector<PROG> prog, uint8_t prog_id) override;
@@ -25,6 +26,14 @@ protected:
     void onMusicUpdate() override;
     void onActorDestroyed(SCMissionActors *actor) override;
     bool usesComponentDamage() override { return false; }
+    bool usesHitBoxes() override { return true; }
+    std::string selectHitZone(const std::vector<std::string> &zones) override;
+    bool usesPlaneDamage() override { return true; }
+    bool damagePlane(SCMissionActors *victim, SCSimulatedObject *weapon, int points) override;
+    int hitPoints(SCMissionActors *victim, SCSimulatedObject *weapon) override;
+    static int shellPointsOnPlane(int points, int flight_model);
+    static int shellPointsOnShip(int points, int flight_model);
+    static int blastPoints(int points, int flight_model);
     uint8_t musicScanEnemies(SCMissionActors *excluded) override;
     bool musicFallback() override;
     bool musicIsPunctuation(int tune) override;

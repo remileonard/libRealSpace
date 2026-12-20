@@ -13,6 +13,8 @@ protected:
     float feet_per_meter{ 3.2773f };
     float knots_per_ms{ 1.9414f };
     float altimeter_scale{ 1.0f };
+    std::string status_text;
+    float status_timer{ 0.0f };
 
     // Cadre, centre et état de l'instrument pour la vue (sub_1792C) : vue 0 = premier cadre, vue 1 = second cadre.
     struct InstrumentView {
@@ -55,6 +57,8 @@ public:
     PSCockpit() = default;
     void init() override;
     void Render(CockpitFace face) override;
+    void showStatus(const std::string &text);
+    bool RenderCommMessages(Point2D pmfd_text, FrameBuffer *fb) override;
     PSCockpitDef *definition();
     size_t artImage(CockpitFace face);
     void RenderInstrument3D(PSCockpitInstrument *instrument, FrameBuffer *fb);

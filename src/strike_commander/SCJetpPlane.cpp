@@ -337,11 +337,10 @@ void SCJetpPlane::computeLift() {
     //     Au-dela du seuil la portance PLAFONNE (pas de courbe post-decrochage).
     this->alpha_eff_deg = (std::clamp)(ae_raw, -this->stall_alpha_deg, this->stall_alpha_deg);
     //     La force laterale est coupee net si le derapage depasse le meme seuil (loc_482E7).
-    bool side_stall = fabsf(this->beta_deg) > this->stall_alpha_deg;
+    bool side_stall = this->sideStalled(V);
     // (B) DEPART FRANC : portance forcee a zero (loc_481CF). Avion du joueur uniquement, sous option
     //     de realisme (regroupe word_70466 > 10 ET byte_72354 de l'ASM, cf. realistic_stall).
-    bool hard_stall = fabsf(ae_raw) > this->stall_alpha_deg && this->realistic_stall &&
-                      this->isPlayerPlane();
+    bool hard_stall = this->liftStalled(V);
 
     this->wing_stall = hard_stall ? 1 : 0; // proxy de flags_75.bit6 (alerte) : seulement le depart franc
     this->ae = this->alpha_eff_deg;
@@ -355,13 +354,13 @@ void SCJetpPlane::computeLift() {
     dirLift.Normalize();
     this->lift_vector = dirLift * this->lift_force;
 
-    float k_side = 0.25f * this->lift_gain * this->dynamic_pressure;
+    float k_side = this->sideForceFactor() * this->lift_gain * this->dynamic_pressure;
     float sideForce = side_stall ? 0.0f : k_side * this->beta_deg;
     Vector3D dirSide(-this->vz, 0.0f, this->vx); // perpendiculaire a la vitesse, plan horizontal corps
     dirSide.Normalize();
     this->side_vector = dirSide * sideForce;
 
-    if (this->wrecked) {
+    if (this->wrecked && !this->keepsLiftWhenWrecked()) {
         this->lift_force = 0.0f;
         this->lift_vector = Vector3D(0.0f, 0.0f, 0.0f);
         this->side_vector = Vector3D(0.0f, 0.0f, 0.0f);
@@ -739,7 +738,7 @@ void SCJetpPlane::processInput() {
 
     float servoAlpha = this->alpha_deg;
     float servoBeta = this->beta_deg;
-    if (this->vz > 0.0f) {
+    if (this->attitudeFlowReversed()) {
         servoAlpha = servoAlpha > 0.0f ? REVERSE_FLOW_DEG : -REVERSE_FLOW_DEG;
         servoBeta = servoBeta > 0.0f ? REVERSE_FLOW_DEG : -REVERSE_FLOW_DEG;
     }
@@ -818,7 +817,7 @@ void SCJetpPlane::processInput() {
     }
     this->yaw_speed += yawStep;
     this->yaw_speed = (std::clamp)(this->yaw_speed, -this->max_turn_rate_dps, this->max_turn_rate_dps);
-    if (this->on_ground && V < GROUND_STEERING_SPEED_MS) {
+    if (this->on_ground && V < this->groundSteeringSpeed()) {
         this->yaw_speed = this->rollers * V / 4.0f;
     }
 
@@ -828,13 +827,7 @@ void SCJetpPlane::processInput() {
     float rollRateMax = this->max_turn_rate_dps * this->g_aileron;
     float rollRateTarget = 0.0f;
     if (this->wrecked) {
-        float wreckLimit = this->wreck_roll * this->max_turn_rate_dps;
-        rollRateTarget = (float)this->roll_speed + this->wreck_roll * servoStep;
-        if (wreckLimit > (float)this->roll_speed) {
-            rollRateTarget = (std::min)(rollRateTarget, wreckLimit);
-        } else {
-            rollRateTarget = (std::max)(rollRateTarget, wreckLimit);
-        }
+        rollRateTarget = this->wreckRollRate(servoStep);
     } else {
         if (this->on_ground) {
             rollRateTarget = -bankDeg * groundGain;
@@ -1131,7 +1124,7 @@ float SCJetpPlane::componentGain(const char *first, const char *second) {
     return current / initial;
 }
 
-void SCJetpPlane::updateMass() {
+float SCJetpPlane::storesMassKg() {
     float stores_kg = 0.0f;
     for (auto hardpoint : this->weaps_load) {
         if (hardpoint == nullptr || hardpoint->objct == nullptr) {
@@ -1139,7 +1132,46 @@ void SCJetpPlane::updateMass() {
         }
         stores_kg += hardpoint->nb_weap * (float)hardpoint->objct->weight_in_kg;
     }
-    this->mass_kg = this->empty_mass_kg + this->fuel_kg + stores_kg;
+    return stores_kg;
+}
+
+float SCJetpPlane::sideForceFactor() {
+    return 0.25f;
+}
+
+bool SCJetpPlane::liftStalled(float speed) {
+    (void)speed;
+    return fabsf(this->alpha_total_deg) > this->stall_alpha_deg && this->realistic_stall && this->isPlayerPlane();
+}
+
+bool SCJetpPlane::sideStalled(float speed) {
+    (void)speed;
+    return fabsf(this->beta_deg) > this->stall_alpha_deg;
+}
+
+bool SCJetpPlane::keepsLiftWhenWrecked() {
+    return false;
+}
+
+float SCJetpPlane::wreckRollRate(float servoStep) {
+    float limit = this->wreck_roll * this->max_turn_rate_dps;
+    float rate = (float)this->roll_speed + this->wreck_roll * servoStep;
+    if (limit > (float)this->roll_speed) {
+        return (std::min)(rate, limit);
+    }
+    return (std::max)(rate, limit);
+}
+
+bool SCJetpPlane::attitudeFlowReversed() {
+    return this->vz > 0.0f;
+}
+
+float SCJetpPlane::groundSteeringSpeed() {
+    return GROUND_STEERING_SPEED_MS;
+}
+
+void SCJetpPlane::updateMass() {
+    this->mass_kg = this->empty_mass_kg + this->fuel_kg + this->storesMassKg();
     this->W = this->mass_kg;
     this->inverse_mass = (this->mass_kg > 0.0f) ? (1.0f / this->mass_kg) : 0.0f;
 }

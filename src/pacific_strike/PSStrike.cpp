@@ -1,6 +1,10 @@
 #include "PSStrike.h"
 #include "PSVirtualCockpit.h"
 #include "PSFlightOptions.h"
+#include "PSPlane.h"
+#include "PSState.h"
+#include "../engine/EventManager.h"
+#include "../engine/keyboard.h"
 
 void PSStrike::start(void) {
     IActivity::start();
@@ -18,8 +22,7 @@ void PSStrike::setMission(char const *missionName) {
     SCStrike::setMission(missionName);
     this->placePlayerOnGround();
     this->selectFirstWeapon();
-    Mixer.switchBank(2);
-    Mixer.playMusic(this->current_mission->mission->mission_data.tune);
+    this->current_mission->startMusic();
     printf("PSStrike: mission %s, musique %d\n", missionName, this->current_mission->mission->mission_data.tune + 1);
     verticalOffset = 0.0f;
     SCStrike::verticalOffset = 0.0f;
@@ -35,6 +38,39 @@ PSStrike::~PSStrike() {
 // panneau ALT+O de Pacific Strike ; écran de sortie de SCFlightOptions (RESTART.SHP)
 SCFlightOptions *PSStrike::createFlightOptions() {
     return new PSFlightOptions();
+}
+
+void PSStrike::refreshFlightSettings() {
+    SCStrike::refreshFlightSettings();
+    PSState &state = PSState::getInstance();
+    int flight_model = state.flightOption(PSState::OPTION_FLIGHT_MODEL, true);
+    int enemy_ai = state.flightOption(PSState::OPTION_ENEMY_AI, true);
+    bool easy_landings = state.flightOption(PSState::OPTION_EASY_LANDINGS, false) != 0;
+    this->player_plane->infinite_ammo = state.flightOption(PSState::OPTION_UNLIMITED_AMMO, false) != 0;
+    this->current_mission->show_weapons = state.flightOption(PSState::OPTION_SHOW_WEAPON, false) != 0;
+    for (auto actor : this->current_mission->actors) {
+        PSPlane *plane = dynamic_cast<PSPlane *>(actor->plane);
+        if (plane != nullptr) {
+            plane->setDifficulty(flight_model, enemy_ai);
+        }
+    }
+    PSPlane *player = dynamic_cast<PSPlane *>(this->player_plane);
+    if (player != nullptr) {
+        player->setDifficulty(flight_model, enemy_ai);
+        player->setFlightOptions(true, easy_landings);
+    }
+    PSMission *mission = dynamic_cast<PSMission *>(this->current_mission);
+    if (mission != nullptr && mission->applyFlightOptions()) {
+        this->stopAllSounds("reglages audio");
+    }
+    printf("PSStrike: reglages appliques, modele de vol %d, IA ennemie %d, munitions illimitees %d, atterrissage facile %d, armes visibles %d\n", flight_model, enemy_ai, this->player_plane->infinite_ammo, easy_landings, this->current_mission->show_weapons);
+}
+
+void PSStrike::keyInfiniteAmmoToggle() {
+    PSState &state = PSState::getInstance();
+    this->player_plane->infinite_ammo = !this->player_plane->infinite_ammo;
+    state.setFlightOption(PSState::OPTION_UNLIMITED_AMMO, false, this->player_plane->infinite_ammo ? 1 : 0);
+    printf("PSStrike: munitions illimitees %d\n", this->player_plane->infinite_ammo);
 }
 
 SCCockpit *PSStrike::createCockpit() {
@@ -69,26 +105,176 @@ void PSStrike::selectFirstWeapon() {
     }
 }
 
-// Arme suivante : le premier point d'emport, après celui choisi, qui porte une autre arme que l'arme choisie (deux
-// points qui portent le même objet d'arme comptent pour une seule arme).
 void PSStrike::selectNextWeapon() {
-    std::vector<SCWeaponLoadoutHardPoint *> &stations = this->player_plane->weaps_load;
-    if (stations.empty()) {
+    PSPlane *plane = static_cast<PSPlane *>(this->player_plane);
+    if (!plane->nextOrdnance()) {
+        this->showStatus("None");
         return;
     }
-    int current = this->player_plane->selected_weapon;
-    RSEntity *current_weapon = nullptr;
-    if (current >= 0 && (size_t)current < stations.size() && stations[current] != nullptr) {
-        current_weapon = stations[current]->objct;
+    this->showStatus(plane->weaponText());
+}
+
+void PSStrike::showStatus(const std::string &text) {
+    static_cast<PSCockpit *>(this->cockpit)->showStatus(text);
+}
+
+bool PSStrike::isSystemLost(const char *name) {
+    return static_cast<PSPlane *>(this->player_plane)->systemDamagePercent(name) >= 100;
+}
+
+void PSStrike::keyMfdWeapons() {
+    int modifiers = EventManager::getInstance().getKeyModifiers();
+    if ((modifiers & KEY_MOD_ALT) != 0) {
+        PSState &state = PSState::getInstance();
+        bool shown = !this->current_mission->show_weapons;
+        this->current_mission->show_weapons = shown;
+        state.setFlightOption(PSState::OPTION_SHOW_WEAPON, false, shown ? 1 : 0);
+        printf("PSStrike: armes visibles %d\n", shown ? 1 : 0);
+        return;
     }
-    for (size_t k = 1; k <= stations.size(); k++) {
-        size_t candidate = ((size_t)current + k) % stations.size();
-        if (stations[candidate] == nullptr || stations[candidate]->objct == current_weapon) {
+    if ((modifiers & (KEY_MOD_CTRL | KEY_MOD_SHIFT)) != 0) {
+        return;
+    }
+    this->selectNextWeapon();
+}
+
+void PSStrike::keyWeaponModeToggle() {
+    PSPlane *plane = static_cast<PSPlane *>(this->player_plane);
+    if ((EventManager::getInstance().getKeyModifiers() & KEY_MOD_SHIFT) != 0) {
+        bool selected = plane->selectAllGuns();
+        printf("PSStrike: tous les canons %d, %d armes\n", selected ? 1 : 0, plane->armedGuns());
+        return;
+    }
+    if (!plane->nextGuns()) {
+        this->showStatus("You have no guns");
+        return;
+    }
+    this->showStatus(plane->weaponText());
+}
+
+void PSStrike::cycleTarget(int direction, bool friends) {
+    const float range = 15000.0f;
+    SCMissionActors *player = this->current_mission->player;
+    std::multimap<float, SCMissionActors *> by_distance;
+    for (auto actor : this->current_mission->actors) {
+        if (actor == player || !actor->is_active || actor->is_destroyed || actor->is_hidden || actor->object->entity == nullptr) {
             continue;
         }
-        this->player_plane->selected_weapon = (int)candidate;
-        printf("PSStrike: arme choisie %s (point %zu), %d restant sur ce point\n", stations[candidate]->name.c_str(), candidate, stations[candidate]->nb_weap);
+        if ((actor->team_id == player->team_id) != friends) {
+            continue;
+        }
+        Vector3D position = actor->object->position;
+        if (actor->plane != nullptr) {
+            position = Vector3D(actor->plane->x, actor->plane->y, actor->plane->z);
+        }
+        Vector3D delta(position.x - this->player_plane->x, position.y - this->player_plane->y, position.z - this->player_plane->z);
+        if (delta.Length() <= range) {
+            by_distance.insert(std::make_pair(delta.Length(), actor));
+        }
+    }
+    std::vector<SCMissionActors *> candidates;
+    for (auto &entry : by_distance) {
+        candidates.push_back(entry.second);
+    }
+    if (candidates.empty()) {
+        printf("CIBLE: aucune cible %s a moins de 15 km\n", friends ? "alliee" : "ennemie");
         return;
+    }
+    int total = (int)candidates.size();
+    int chosen = direction > 0 ? 0 : total - 1;
+    for (int i = 0; i < total; i++) {
+        if (candidates[i] == this->target) {
+            chosen = (i + direction + total) % total;
+            break;
+        }
+    }
+    this->setTarget(candidates[chosen]);
+    printf("CIBLE: %s, %d sur %d, %s\n", this->target->actor_name.c_str(), chosen + 1, total, friends ? "allie" : "ennemi");
+}
+
+void PSStrike::keyTargetNearest() {
+    int modifiers = EventManager::getInstance().getKeyModifiers();
+    if ((modifiers & KEY_MOD_SHIFT) != 0) {
+        this->setTarget(nullptr);
+        printf("CIBLE: abandonnee\n");
+        return;
+    }
+    int direction = (modifiers & KEY_MOD_CTRL) != 0 ? -1 : 1;
+    this->cycleTarget(direction, (modifiers & KEY_MOD_ALT) != 0);
+}
+
+void PSStrike::keyMfdRadar() {
+    if ((EventManager::getInstance().getKeyModifiers() & KEY_MOD_ALT) != 0) {
+        return;
+    }
+    this->keyCommRadio();
+}
+
+void PSStrike::keyToggleBrakes() {
+    bool on_ground = this->player_plane->on_ground;
+    if ((EventManager::getInstance().getKeyModifiers() & KEY_MOD_CTRL) != 0) {
+        if (!on_ground) {
+            this->keyEject();
+        }
+        return;
+    }
+    bool open = this->player_plane->GetSpoilers() != 0;
+    if (on_ground) {
+        SCStrike::keyToggleBrakes();
+        this->showStatus(open ? "Brakes Off" : "Brakes On");
+        return;
+    }
+    if (this->player_plane->object->entity->jdyn->drag_airbrake == 0.0f) {
+        return;
+    }
+    if (this->isSystemLost("BRAKES")) {
+        this->showStatus("Speed Brake Jammed");
+        return;
+    }
+    SCStrike::keyToggleBrakes();
+    this->showStatus(open ? "Speed Brake Closed" : "Speed Brake Open");
+}
+
+void PSStrike::keyLandingGear() {
+    if (this->player_plane->on_ground) {
+        return;
+    }
+    if (this->isSystemLost("LANDGEAR")) {
+        this->showStatus("Gear Up");
+        return;
+    }
+    SCStrike::keyLandingGear();
+    this->showStatus(this->player_plane->GetWheel() != 0 ? "Gear Down" : "Gear Up");
+}
+
+void PSStrike::keyToggleFlaps() {
+    if ((EventManager::getInstance().getKeyModifiers() & KEY_MOD_SHIFT) != 0) {
+        return;
+    }
+    if (this->isSystemLost("FLAPS")) {
+        this->showStatus("Flaps Inoperative");
+        return;
+    }
+    SCStrike::keyToggleFlaps();
+    this->showStatus(this->player_plane->GetFlaps() != 0 ? "Flaps Extended" : "Flaps Retracted");
+}
+
+void PSStrike::keyThrottleUp() {
+    this->player_plane->SetThrottle((std::min)((int)this->player_plane->GetThrottle() + 1, 100));
+}
+
+void PSStrike::keyThrottleDown() {
+    this->player_plane->SetThrottle((std::max)((int)this->player_plane->GetThrottle() - 1, 0));
+}
+
+void PSStrike::afterInput() {
+    SCStrike::afterInput();
+    if (this->flight_options != nullptr && this->flight_options->is_open) {
+        return;
+    }
+    if (m_keyboard->isKeyJustPressed(SDL_SCANCODE_GRAVE)) {
+        this->player_plane->SetThrottle(0);
+        printf("PSStrike: gaz coupes\n");
     }
 }
 
