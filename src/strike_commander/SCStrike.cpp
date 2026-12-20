@@ -139,6 +139,51 @@ SCStrike::~SCStrike() {
 void SCStrike::registerSimulatorInputs() {
     
 }
+static constexpr float AUTOPILOT_NEAR_DISTANCE = 500.0f;
+
+bool SCStrike::alreadyNear(Vector3D destination) {
+    Vector3D position(this->player_plane->x, this->player_plane->y, this->player_plane->z);
+    float distance = (destination - position).Length();
+    if (distance >= AUTOPILOT_NEAR_DISTANCE || this->current_mission->findSceneAt(position) != this->current_mission->findSceneAt(destination)) {
+        return false;
+    }
+    printf("AUTOPILOTE: refuse, deja a %.0f m du point\n", distance);
+    return true;
+}
+
+Vector2D SCStrike::autopilotStop(Vector2D origin, Vector2D destination, float altitude) {
+    SCMissionScene *found = this->current_mission->findSceneAt({destination.x, altitude, destination.y});
+    if (found == nullptr || found->scene->cast.empty()) {
+        return destination;
+    }
+    float dx = destination.x - origin.x;
+    float dz = destination.y - origin.y;
+    float distance = sqrtf(dx * dx + dz * dz);
+    if (distance <= AUTOPILOT_NEAR_DISTANCE) {
+        return origin;
+    }
+    float part = (distance - AUTOPILOT_NEAR_DISTANCE) / distance;
+    printf("AUTOPILOTE: arret a %.0f m du point, la scene contient %d objets\n", AUTOPILOT_NEAR_DISTANCE, (int)found->scene->cast.size());
+    return Vector2D(origin.x + dx * part, origin.y + dz * part);
+}
+
+void SCStrike::applyArrivalPoint(Vector3D reached) {
+    const int no_heading = -1;
+    SCMissionScene *found = this->current_mission->findSceneAt(reached);
+    if (found == nullptr || !found->scene->has_arrival_point) {
+        printf("AUTOPILOTE: arrivee en %.0f %.0f %.0f, pas de point d'arrivee dans la scene\n", reached.x, reached.y, reached.z);
+        return;
+    }
+    MISN_SCEN *scene = found->scene;
+    this->player_plane->x = scene->arrival_position.x;
+    this->player_plane->y = scene->arrival_position.y;
+    this->player_plane->z = scene->arrival_position.z;
+    if (scene->arrival_heading != no_heading) {
+        this->autopilot_target_azimuth = 360.0f - (float)scene->arrival_heading;
+    }
+    printf("AUTOPILOTE: scene de la zone %d, point d'arrivee %.0f %.0f %.0f, cap %d\n", scene->area_id, scene->arrival_position.x, scene->arrival_position.y, scene->arrival_position.z, scene->arrival_heading);
+}
+
 void SCStrike::autopilotCompute() {
     // correction : sans point de navigation (mission sans plan de vol du joueur), pas de pilote automatique au lieu
     // d'une lecture hors du tableau
@@ -147,6 +192,10 @@ void SCStrike::autopilotCompute() {
     }
     Vector2D destination = {this->current_mission->waypoints[this->nav_point_id]->spot->position.x,
                             this->current_mission->waypoints[this->nav_point_id]->spot->position.z};
+    if (this->alreadyNear(this->current_mission->waypoints[this->nav_point_id]->spot->position)) {
+        this->cockpit->showStatus("Already near");
+        return;
+    }
     this->autopilot_target_azimuth = atan2(this->player_plane->x-destination.x, this->player_plane->z-destination.y);
     this->autopilot_target_azimuth = radToDegree(this->autopilot_target_azimuth);
     this->player_plane->yaw = 0.0f;
@@ -295,8 +344,9 @@ void SCStrike::autopilotCompute() {
     } else {
         printf("No intersection points found in path.\n");
         
-        this->player_plane->x = destination.x;
-        this->player_plane->z = destination.y;
+        Vector2D stop = this->autopilotStop(origine, destination, dest_y);
+        this->player_plane->x = stop.x;
+        this->player_plane->z = stop.y;
     }
     float dest_min_altitude = this->current_mission->area->getY(this->player_plane->x, this->player_plane->z);
     if (dest_y<dest_min_altitude) {
@@ -304,6 +354,7 @@ void SCStrike::autopilotCompute() {
     } else {
         this->player_plane->y = dest_y;    
     }
+    this->applyArrivalPoint({this->player_plane->x, dest_y, this->player_plane->z});
     
     
     
@@ -1953,6 +2004,11 @@ void SCStrike::runFrame(void) {
             for (auto team: this->current_mission->friendlies) {
                 if (team->is_active) {
                     if (team->plane != nullptr && team->plane != this->player_plane) {                       
+                        Vector3D place(team->plane->x - new_position.x, 0.0f, team->plane->z - new_position.z);
+                        place = place.RotateAzimuth(-this->autopilot_target_azimuth);
+                        team->plane->x = new_position.x + place.x;
+                        team->plane->z = new_position.z + place.z;
+                        printf("AUTOPILOTE: %s place a %.0f m du joueur\n", team->actor_name.c_str(), place.Length());
                         team->plane->yaw=this->autopilot_target_azimuth * 10.0f;
                         team->plane->Simulate();
                         team->plane->alignVelocityToNose();

@@ -131,6 +131,9 @@ protected:
     void renderVirtualCockpit();
     void initCockpit();
     void autopilotCompute();
+    void applyArrivalPoint(Vector3D reached);
+    bool alreadyNear(Vector3D destination);
+    Vector2D autopilotStop(Vector2D origin, Vector2D destination, float altitude);
     void findTarget();
     virtual bool hasTargetLock() { return true; }
     void refreshTargetOptions();
