@@ -32,6 +32,12 @@ public:
     void keyViewBehind() override;
     void keyViewExternal() override;
     void keyViewTarget() override;
+    void keyLookForward() override;
+    void afterCameraPlaced() override;
+    void afterCockpitSceneRendered() override;
+    PSMissionActorsTurret *gunnerTurret();
+    void leaveTurret();
+    void steerTurret();
     void keyViewWeapons() override;
     void keyMfdTargetCamera() override;
     void keySpecKey1() override;
@@ -43,4 +49,7 @@ public:
     void showStatus(const std::string &text);
     bool isSystemLost(const char *name);
     bool hasTargetLock() override { return false; }
+
+private:
+    PSMissionActorsTurret *manned_turret{ nullptr };
 };

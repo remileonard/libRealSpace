@@ -2,6 +2,8 @@
 #include "PSBrain.h"
 #include "PSEntity.h"
 #include "PSMission.h"
+#include "PSTurretShell.h"
+#include "../engine/gametimer.h"
 
 // Radio_SendMessage_EA0E forcé : envoyé même en silence radio
 void PSMissionActors::forcedMessage(uint8_t message) {
@@ -137,29 +139,57 @@ bool PSMissionActorsTurret::parentActive() {
     return true;
 }
 
-// Vecteur du repère du modèle du porteur (nez, haut, droite) vers le monde, avec l'orientation que le rendu donne à son
-// objet : (360 - cap + 90) autour de Y, puis tangage autour de Z, puis -roulis autour de X.
+Vector3D PSMissionActorsTurret::parentPosition() {
+    SCPlane *plane = this->parent->plane;
+    if (plane != nullptr) {
+        return Vector3D(plane->x, plane->y, plane->z);
+    }
+    return this->parent->object->position;
+}
+
+Vector3D PSMissionActorsTurret::parentVelocity() {
+    if (this->parent->plane != nullptr) {
+        return this->parent->plane->worldVelocity();
+    }
+    return Vector3D(0.0f, 0.0f, 0.0f);
+}
+
+static Vector3D turnAboutNose(Vector3D v, float angle) {
+    return Vector3D(v.x, v.y * cosf(angle) - v.z * sinf(angle), v.y * sinf(angle) + v.z * cosf(angle));
+}
+
+static Vector3D turnAboutUp(Vector3D v, float angle) {
+    return Vector3D(v.x * cosf(angle) + v.z * sinf(angle), v.y, -v.x * sinf(angle) + v.z * cosf(angle));
+}
+
+static Vector3D turnAboutRight(Vector3D v, float angle) {
+    return Vector3D(v.x * cosf(angle) - v.y * sinf(angle), v.x * sinf(angle) + v.y * cosf(angle), v.z);
+}
+
 Vector3D PSMissionActorsTurret::parentToWorld(Vector3D model) {
     MISN_PART *part = this->parent->object;
-    float heading = (360.0f - (float)part->azymuth + 90.0f) * (float)M_PI / 180.0f;
-    float pitch = (float)(int16_t)part->pitch * (float)M_PI / 180.0f;
-    float roll = -(float)(int16_t)part->roll * (float)M_PI / 180.0f;
-    Vector3D rolled = {
-        model.x,
-        model.y * cosf(roll) - model.z * sinf(roll),
-        model.y * sinf(roll) + model.z * cosf(roll)
-    };
-    Vector3D pitched = {
-        rolled.x * cosf(pitch) - rolled.y * sinf(pitch),
-        rolled.x * sinf(pitch) + rolled.y * cosf(pitch),
-        rolled.z
-    };
-    Vector3D world = {
-        pitched.x * cosf(heading) + pitched.z * sinf(heading),
-        pitched.y,
-        -pitched.x * sinf(heading) + pitched.z * cosf(heading)
-    };
-    return world;
+    SCPlane *plane = this->parent->plane;
+    float heading = degreeToRad(360.0f - (float)part->azymuth + 90.0f);
+    float pitch = degreeToRad((float)(int16_t)part->pitch);
+    float roll = -degreeToRad((float)(int16_t)part->roll);
+    if (plane != nullptr) {
+        heading = tenthOfDegreeToRad(plane->yaw + 900);
+        pitch = tenthOfDegreeToRad(plane->pitch);
+        roll = -tenthOfDegreeToRad(plane->roll);
+    }
+    return turnAboutUp(turnAboutRight(turnAboutNose(model, roll), pitch), heading);
+}
+
+Vector3D PSMissionActorsTurret::mountToWorld(Vector3D local) {
+    Vector3D turned = turnAboutUp(local, degreeToRad(this->mount->yaw));
+    turned = turnAboutNose(turned, degreeToRad(this->mount->roll));
+    turned = turnAboutRight(turned, degreeToRad(this->mount->pitch));
+    return this->parentToWorld(turned);
+}
+
+Vector3D PSMissionActorsTurret::barrelToWorld(Vector3D local) {
+    Vector3D raised = turnAboutRight(local, degreeToRad(this->elevation));
+    return this->mountToWorld(turnAboutUp(raised, degreeToRad(this->azimuth)));
 }
 
 void PSMissionActorsTurret::onMissionUpdate(const MissionUpdateEvent &event) {
@@ -172,12 +202,7 @@ void PSMissionActorsTurret::onMissionUpdate(const MissionUpdateEvent &event) {
         }
     }
     if (active) {
-        Vector3D offset = {
-            this->mount->z,
-            this->mount->y,
-            this->mount->x
-        };
-        this->object->position = this->parent->object->position + this->parentToWorld(offset);
+        this->object->position = this->gunPosition();
         this->team_id = this->parent->team_id;
     }
     SCMissionActorsSwpn::onMissionUpdate(event);
@@ -188,8 +213,6 @@ void PSMissionActorsTurret::onMissionUpdate(const MissionUpdateEvent &event) {
 // un autre objet dans weapons_shooted. La tourelle reste le tireur (camp, coups portés).
 void PSMissionActorsTurret::giveShotsToParent() {
     for (auto shot : this->weapons_shooted) {
-        Vector3D delta = this->aiming_vector;
-        printf("TURRET %s de %s#%d : tire sur %s, a %.0f m, %.0f m au-dessus de la tourelle, altitudes porteur %.1f tourelle %.1f cible %.1f, munitions %d\n", this->actor_name.c_str(), this->parent->actor_name.c_str(), this->parent->actor_id, this->target != nullptr ? this->target->actor_name.c_str() : "none", delta.Length(), delta.y, this->parent->object->position.y, this->object->position.y, this->object->position.y + this->aiming_vector.y, this->object->entity->swpn_data->weapons_round);
         if (this->parent->plane != nullptr) {
             this->parent->plane->weaps_object.push_back(shot);
         } else {
@@ -199,47 +222,193 @@ void PSMissionActorsTurret::giveShotsToParent() {
     this->weapons_shooted.clear();
 }
 
-// Swpn_TurretUpdate_403A8 et Swpn_TurretSlewClamp_40C5B : direction de la cible dans le repère du montage, élévation
-// et gisement (positif vers la gauche) bornés par le chunk GARC ; un axe dont une borne atteint 180 ou -180 est libre.
-// Axes du montage dans le modèle du porteur : lacet autour du haut, puis tangage autour de la droite ainsi tournée.
-bool PSMissionActorsTurret::inFiringArc(const Vector3D &to_target) {
+Vector3D PSMissionActorsTurret::gunPosition() {
+    return this->parentPosition() + this->parentToWorld(Vector3D(this->mount->z, this->mount->y, this->mount->x));
+}
+
+void PSMissionActorsTurret::steer(float new_azimuth, float new_elevation) {
     PSEntity *entity = static_cast<PSEntity *>(this->object->entity);
-    float yaw = this->mount->yaw * (float)M_PI / 180.0f;
-    float pitch = this->mount->pitch * (float)M_PI / 180.0f;
-    Vector3D yawed_forward = {
-        cosf(yaw),
-        0.0f,
-        sinf(yaw)
-    };
-    Vector3D mount_right = {
-        -sinf(yaw),
-        0.0f,
-        cosf(yaw)
-    };
-    Vector3D mount_forward = {
-        yawed_forward.x * cosf(pitch),
-        sinf(pitch),
-        yawed_forward.z * cosf(pitch)
-    };
-    Vector3D mount_up = {
-        -yawed_forward.x * sinf(pitch),
-        cosf(pitch),
-        -yawed_forward.z * sinf(pitch)
-    };
-    float forward = Vector3D::Dot(to_target, this->parentToWorld(mount_forward));
-    float right = Vector3D::Dot(to_target, this->parentToWorld(mount_right));
-    float up = Vector3D::Dot(to_target, this->parentToWorld(mount_up));
-    float azimuth = atan2f(-right, forward) * 180.0f / (float)M_PI;
-    float elevation = atan2f(up, sqrtf(forward * forward + right * right)) * 180.0f / (float)M_PI;
-    bool elevation_free = entity->arc_elevation_max >= 180.0f || entity->arc_elevation_min <= -180.0f;
-    bool azimuth_free = entity->arc_azimuth_max >= 180.0f || entity->arc_azimuth_min <= -180.0f;
-    bool elevation_ok = elevation_free || (elevation <= entity->arc_elevation_max && elevation >= entity->arc_elevation_min);
-    bool azimuth_ok = azimuth_free || (azimuth <= entity->arc_azimuth_max && azimuth >= entity->arc_azimuth_min);
-    if (!elevation_ok || !azimuth_ok) {
-        printf("TURRET %s de %s#%d : %s hors secteur, elevation %.1f [%.0f, %.0f], gisement %.1f [%.0f, %.0f], altitudes porteur %.1f tourelle %.1f cible %.1f, porteur cap %d tangage %d roulis %d\n", this->actor_name.c_str(), this->parent->actor_name.c_str(), this->parent->actor_id, this->target != nullptr ? this->target->actor_name.c_str() : "none", elevation, entity->arc_elevation_min, entity->arc_elevation_max, azimuth, entity->arc_azimuth_min, entity->arc_azimuth_max, this->parent->object->position.y, this->object->position.y, this->aiming_vector.y + this->object->position.y, (int)this->parent->object->azymuth, (int)(int16_t)this->parent->object->pitch, (int)(int16_t)this->parent->object->roll);
-        return false;
+    this->azimuth = (std::clamp)(new_azimuth, entity->arc_azimuth_min, entity->arc_azimuth_max);
+    this->elevation = (std::clamp)(new_elevation, entity->arc_elevation_min, entity->arc_elevation_max);
+}
+
+void PSMissionActorsTurret::manualFire(bool unlimited) {
+    auto *data = this->object->entity->swpn_data;
+    if (this->fire_wait > 0.0f || data->weapons_round <= 0 || data->weapon_entity == nullptr || data->weapon_entity->tracer_info == nullptr) {
+        return;
     }
-    return true;
+    float late = this->fire_wait;
+    this->fire(0.0f, SoundEffectIds::GUN_FIRE);
+    this->gun_sounding = true;
+    this->fire_wait = late + ORIGINAL_FRAME_SECONDS;
+    if (unlimited) {
+        data->weapons_round++;
+    }
+}
+
+bool PSMissionActorsTurret::targetLost() {
+    SCMissionActors *wanted = this->target;
+    bool active = wanted->is_active || wanted == this->mission->player;
+    return wanted->plane == nullptr || !active || wanted->is_destroyed || !wanted->object->alive || wanted->plane->ejected;
+}
+
+Vector3D PSMissionActorsTurret::aimPoint(float lead) {
+    const float gravity = 9.8f;
+    SCPlane *plane = this->target->plane;
+    Vector3D point(plane->x, plane->y, plane->z);
+    if (this->team_id == 255 && this->mission->difficulty == SCMission::ENEMY_ROOKIE) {
+        return point;
+    }
+    float whole_seconds = floorf(lead);
+    point = point + (plane->worldVelocity() - this->parentVelocity()) * lead;
+    point.y += gravity * whole_seconds * (whole_seconds + 1.0f) / 2.0f;
+    return point;
+}
+
+static float shortestTurn(float angle) {
+    angle = fmodf(angle + 180.0f, 360.0f);
+    if (angle < 0.0f) {
+        angle += 360.0f;
+    }
+    return angle - 180.0f;
+}
+
+bool PSMissionActorsTurret::turnTowards(Vector3D to_target, float dt) {
+    const float rate_unit = 10.0f;
+    PSEntity *entity = static_cast<PSEntity *>(this->object->entity);
+    Vector3D nose = this->mountToWorld(Vector3D(1.0f, 0.0f, 0.0f));
+    Vector3D up = this->mountToWorld(Vector3D(0.0f, 1.0f, 0.0f));
+    Vector3D right = this->mountToWorld(Vector3D(0.0f, 0.0f, 1.0f));
+    float ahead = to_target.DotProduct(&nose);
+    float above = to_target.DotProduct(&up);
+    float beside = to_target.DotProduct(&right);
+    float azimuth_turn = radToDegree(atan2f(-beside, ahead)) - this->azimuth;
+    float elevation_turn = radToDegree(atan2f(above, sqrtf(ahead * ahead + beside * beside))) - this->elevation;
+    bool azimuth_free = entity->arc_azimuth_max >= 180.0f || entity->arc_azimuth_min <= -180.0f;
+    bool elevation_free = entity->arc_elevation_max >= 180.0f || entity->arc_elevation_min <= -180.0f;
+    if (azimuth_free) {
+        azimuth_turn = shortestTurn(azimuth_turn);
+    }
+    float turn = sqrtf(azimuth_turn * azimuth_turn + elevation_turn * elevation_turn);
+    float most = (float)entity->swpn_data->dispersion * rate_unit * dt;
+    bool aligned = turn <= most;
+    if (!aligned) {
+        azimuth_turn *= most / turn;
+        elevation_turn *= most / turn;
+    }
+    this->azimuth += azimuth_turn;
+    this->elevation += elevation_turn;
+    if (azimuth_free) {
+        this->azimuth = shortestTurn(this->azimuth);
+    } else if (this->azimuth > entity->arc_azimuth_max || this->azimuth < entity->arc_azimuth_min) {
+        this->azimuth = (std::clamp)(this->azimuth, entity->arc_azimuth_min, entity->arc_azimuth_max);
+        aligned = false;
+    }
+    if (!elevation_free && (this->elevation > entity->arc_elevation_max || this->elevation < entity->arc_elevation_min)) {
+        this->elevation = (std::clamp)(this->elevation, entity->arc_elevation_min, entity->arc_elevation_max);
+        aligned = false;
+    }
+    return aligned;
+}
+
+void PSMissionActorsTurret::fireBarrel(Vector3D barrel, float lead) {
+    RSEntity *weapon = this->object->entity->swpn_data->weapon_entity;
+    auto *tracer = weapon->tracer_info;
+    Vector3D position = this->gunPosition();
+    if (!this->manned) {
+        position = position + this->barrelToWorld(barrel);
+    }
+    Vector3D velocity = this->barrelToWorld(Vector3D(1.0f, 0.0f, 0.0f)) * tracer->muzzle_speed;
+    velocity = velocity + this->parentToWorld(Vector3D(1.0f, 0.0f, 0.0f)) + this->parentVelocity();
+    velocity = velocity - this->barrelToWorld(Vector3D(0.0f, 0.0f, 1.0f)) * floorf(barrel.z);
+    if (tracer->start_jitter > 0.0f) {
+        velocity.x += tracer->start_jitter * (2.0f * (float)std::rand() / (float)RAND_MAX - 1.0f);
+        velocity.y += tracer->start_jitter * (2.0f * (float)std::rand() / (float)RAND_MAX - 1.0f);
+        velocity.z += tracer->start_jitter * (2.0f * (float)std::rand() / (float)RAND_MAX - 1.0f);
+    }
+    PSTurretShell *shell = new PSTurretShell();
+    shell->obj = weapon;
+    shell->shooter = this->parent;
+    shell->mission = this->mission;
+    shell->x = position.x;
+    shell->y = position.y;
+    shell->z = position.z;
+    shell->vx = velocity.x;
+    shell->vy = velocity.y;
+    shell->vz = velocity.z;
+    shell->bursts = tracer->lifetime <= 0.0f;
+    shell->life = shell->bursts ? lead : tracer->lifetime;
+    this->weapons_shooted.push_back(shell);
+    this->mission->onWeaponSpawned(shell);
+}
+
+void PSMissionActorsTurret::fire(float lead, SoundEffectIds sound) {
+    PSEntity *entity = static_cast<PSEntity *>(this->object->entity);
+    auto *data = entity->swpn_data;
+    this->fireBarrel(Vector3D((float)data->launch_offset, 0.0f, 0.0f), lead);
+    for (const Vector3D &barrel : entity->extra_barrels) {
+        this->fireBarrel(barrel, lead);
+    }
+    data->weapons_round--;
+    this->fire_wait = data->fire_interval;
+    this->mission->playOrUpdateEffect(sound, this, this->object->position);
+}
+
+void PSMissionActorsTurret::updateFire() {
+    const int longest_pause = 5;
+    const float widest_error = 0.25f;
+    auto *data = this->object->entity->swpn_data;
+    bool enemy = this->team_id == 255;
+    float dt = GameTimer::getInstance().getDeltaTime();
+    if (this->manned) {
+        this->target = nullptr;
+        this->fire_wait = (std::max)(this->fire_wait - dt, -ORIGINAL_FRAME_SECONDS);
+    }
+    if (this->gun_sounding && (!this->manned || this->fire_wait <= -ORIGINAL_FRAME_SECONDS)) {
+        this->gun_sounding = false;
+        this->mission->stopEffect(SoundEffectIds::GUN_FIRE, this);
+    }
+    if (this->manned) {
+        return;
+    }
+    if (data->weapons_round <= 0 || data->weapon_entity == nullptr || data->weapon_entity->tracer_info == nullptr) {
+        this->target = nullptr;
+        return;
+    }
+    if (enemy) {
+        this->mission->radio_events.enemy_ground_active = true;
+    }
+    this->fire_wait -= this->mission->difficulty == SCMission::ENEMY_ACE ? 2.0f * dt : dt;
+    if (this->target != nullptr && this->targetLost()) {
+        this->target = nullptr;
+    }
+    if (this->fire_wait > 0.0f) {
+        return;
+    }
+    this->fire_wait = 0.0f;
+    if (this->target == nullptr) {
+        this->target = this->findTarget();
+        if (this->target == nullptr) {
+            this->fire_wait = (float)(std::rand() % longest_pause + 1);
+            return;
+        }
+        printf("TURRET %s de %s#%d : vise %s, munitions %d\n", this->actor_name.c_str(), this->parent->actor_name.c_str(), this->parent->actor_id, this->target->actor_name.c_str(), data->weapons_round);
+    }
+    SCPlane *plane = this->target->plane;
+    Vector3D to_target = Vector3D(plane->x, plane->y, plane->z) - this->object->position;
+    this->aiming_vector = to_target;
+    if (to_target.Length() >= (float)data->effective_range) {
+        this->target = nullptr;
+        return;
+    }
+    float error = widest_error * (2.0f * (float)std::rand() / (float)RAND_MAX - 1.0f);
+    if (enemy) {
+        error *= 1.0f + (float)this->mission->difficulty;
+    }
+    float lead = to_target.Length() / data->weapon_entity->tracer_info->muzzle_speed + error;
+    if (this->turnTowards(this->aimPoint(lead) - this->object->position, dt)) {
+        this->fire(lead, SoundEffectIds::TURRET_FIRE);
+    }
 }
 
 struct ShipSystem {

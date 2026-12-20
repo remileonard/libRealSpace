@@ -134,6 +134,10 @@ public:
     float rated_altitude_m{ 0.0f };
     // Chunk GARC d'un SWPN (Swpn_LoadModel_B0710) : secteur de tir de la tourelle en degrés, dans le repère de son
     // montage ; un axe dont une borne atteint 180 ou -180 est libre. Gisement positif vers la gauche.
+    std::vector<CHLD *> turret_mounts;
+    std::string gunner_turret;
+    std::string gunner_cockpit;
+    std::vector<Vector3D> extra_barrels;
     bool has_gun_arc{ false };
     float arc_elevation_max{ 180.0f };
     float arc_elevation_min{ -180.0f };
@@ -143,11 +147,13 @@ public:
 protected:
     void parseREAL_OBJT(uint8_t *data, size_t size) override;
     void parseREAL_OBJT_JETP(uint8_t *data, size_t size);
+    void parseREAL_OBJT_JETP_TCPT(uint8_t *data, size_t size);
     void parseREAL_OBJT_GRND(uint8_t *data, size_t size);
     void parseREAL_OBJT_ORNT(uint8_t *data, size_t size);
     void parseREAL_OBJT_SWPN(uint8_t *data, size_t size);
     void parseREAL_OBJT_SWPN_GARC(uint8_t *data, size_t size);
     void parseREAL_OBJT_SWPN_DATA(uint8_t *data, size_t size);
+    void parseREAL_OBJT_SWPN_XBRL(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_CHLD(uint8_t *data, size_t size);
     void parseREAL_OBJT_XMIT(uint8_t *data, size_t size);
     void parseREAL_OBJT_BOMB(uint8_t *data, size_t size);

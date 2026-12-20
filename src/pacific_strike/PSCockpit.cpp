@@ -422,6 +422,32 @@ size_t PSCockpit::artImage(CockpitFace face) {
     }
 }
 
+PSCockpitDef *PSCockpit::loadDefinition(const std::string &name) {
+    TreEntry *entry = Assets.GetEntryByName("..\\..\\DATA\\OBJECTS\\" + name + ".IFF");
+    if (entry == nullptr) {
+        printf("PSCockpit: fichier de cockpit %s introuvable\n", name.c_str());
+        return nullptr;
+    }
+    PSCockpitDef *loaded = new PSCockpitDef();
+    loaded->InitFromRam(entry->data, entry->size);
+    return loaded;
+}
+
+void PSCockpit::openGunnerSeat(const std::string &name) {
+    if (this->gunner_cockpit == nullptr) {
+        this->gunner_cockpit = this->loadDefinition(name);
+    }
+    this->gunner_seat = this->gunner_cockpit != nullptr;
+}
+
+void PSCockpit::closeGunnerSeat() {
+    this->gunner_seat = false;
+}
+
+PSCockpitDef *PSCockpit::gunnerSeat() {
+    return this->gunner_seat ? this->gunner_cockpit : nullptr;
+}
+
 void PSCockpit::Render(CockpitFace face) {
     this->face = face;
     VGA.activate();
@@ -432,7 +458,9 @@ void PSCockpit::Render(CockpitFace face) {
     VGA.wide_screen = false;
     FrameBuffer *fb = VGA.getFrameBuffer();
     fb->clear();
-    if (this->ps_cockpit != nullptr && this->artImage(this->face) < this->ps_cockpit->ARTP.GetNumImages()) {
+    if (this->gunner_seat) {
+        fb->drawShape(this->gunner_cockpit->ARTP.GetShape(0));
+    } else if (this->ps_cockpit != nullptr && this->artImage(this->face) < this->ps_cockpit->ARTP.GetNumImages()) {
         fb->drawShape(this->ps_cockpit->ARTP.GetShape(this->artImage(this->face)));
         if (this->face == CockpitFace::CP_FRONT || this->face == CockpitFace::CP_BIG) {
             for (auto instrument : this->ps_cockpit->instruments) {
@@ -498,7 +526,7 @@ void PSCockpit::Render(CockpitFace face) {
         comm_position.y = 200;
         this->RenderCommMessages(comm_position, fb);
     }
-    if (this->mouse_control) {
+    if (this->mouse_control && !this->gunner_seat) {
         Mouse.draw();
     }
     VGA.vSync();

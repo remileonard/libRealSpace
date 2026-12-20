@@ -79,6 +79,8 @@ public:
     void InitLoadout() override;
     int isOnRunWay() override;
     int systemDamagePercent(const std::string &name);
+    float stickSide(int full) const;
+    float stickHeight(int full) const;
     void takeZoneDamage(const std::string &hit_zone, int points);
     int systemsLeft();
     bool seriouslyDamaged();

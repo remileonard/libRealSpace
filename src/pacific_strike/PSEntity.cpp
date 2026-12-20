@@ -64,9 +64,20 @@ void PSEntity::parseREAL_OBJT_JETP(uint8_t *data, size_t size) {
     handlers["DYNM"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_DYNM, this, std::placeholders::_1, std::placeholders::_2);
     handlers["WEAP"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_WEAP, this, std::placeholders::_1, std::placeholders::_2);
     handlers["CKPT"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_CKPT, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["TCPT"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_TCPT, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
     handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
+}
+
+void PSEntity::parseREAL_OBJT_JETP_TCPT(uint8_t *data, size_t size) {
+    ByteStream bs(data, size);
+    bs.ReadString(10);
+    bs.ReadString(8);
+    this->gunner_turret = bs.ReadString(8);
+    this->gunner_cockpit = bs.ReadString(8);
+    std::transform(this->gunner_turret.begin(), this->gunner_turret.end(), this->gunner_turret.begin(), ::toupper);
+    std::transform(this->gunner_cockpit.begin(), this->gunner_cockpit.end(), this->gunner_cockpit.begin(), ::toupper);
 }
 
 void PSEntity::parseREAL_OBJT_GRND(uint8_t *data, size_t size) {
@@ -96,6 +107,7 @@ void PSEntity::parseREAL_OBJT_ORNT(uint8_t *data, size_t size) {
     handlers["SIGN"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_SIGN, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
     handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["CHLD"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_CHLD, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 
@@ -113,9 +125,22 @@ void PSEntity::parseREAL_OBJT_SWPN(uint8_t *data, size_t size) {
     handlers["DATA"] = std::bind(&PSEntity::parseREAL_OBJT_SWPN_DATA, this, std::placeholders::_1, std::placeholders::_2);
     handlers["ALGN"] = std::bind(&PSEntity::parseREAL_OBJT_SWPN_ALGN, this, std::placeholders::_1, std::placeholders::_2);
     handlers["GARC"] = std::bind(&PSEntity::parseREAL_OBJT_SWPN_GARC, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["XBRL"] = std::bind(&PSEntity::parseREAL_OBJT_SWPN_XBRL, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
     handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
+}
+
+void PSEntity::parseREAL_OBJT_SWPN_XBRL(uint8_t *data, size_t size) {
+    const size_t record_size = 12;
+    ByteStream bs(data, size);
+    for (size_t i = 0; i < size / record_size; i++) {
+        Vector3D barrel;
+        barrel.z = bs.ReadFixedFloatLE();
+        barrel.x = bs.ReadFixedFloatLE();
+        barrel.y = bs.ReadFixedFloatLE();
+        this->extra_barrels.push_back(barrel);
+    }
 }
 
 void PSEntity::parseREAL_OBJT_SWPN_GARC(uint8_t *data, size_t size) {
@@ -175,7 +200,11 @@ void PSEntity::parseREAL_OBJT_JETP_CHLD(uint8_t *data, size_t size) {
         if (entry != nullptr) {
             objct->InitFromRAM(entry->data, entry->size, chld->name);
             chld->objct = objct;
-            this->chld.push_back(chld);
+            if (objct->entity_type == EntityType::swpn) {
+                this->turret_mounts.push_back(chld);
+            } else {
+                this->chld.push_back(chld);
+            }
         }
     }
 }

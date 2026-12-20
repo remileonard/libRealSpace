@@ -99,12 +99,12 @@ public:
 class SCMissionActorsSwpn : public SCMissionActors {
     float target_search_delay{0.0f};
     float fire_delay{0.0f};
-    SCMissionActors *findTarget();
     void fireMissile();
     void fireGun();
-    void updateFire();
 
 protected:
+    SCMissionActors *findTarget();
+    virtual void updateFire();
     virtual bool inFiringArc(const Vector3D &to_target);
 
 public:

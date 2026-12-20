@@ -12,6 +12,7 @@
 #include "../../wings_of_glory/WOGGameFlowParser.h"
 #include "R4DebugGame.h"
 #include "TerrainDiag.h"
+#include "../../pacific_strike/PSEntity.h"
 #include "r4/scene/isect.h"
 #include "../../r4game/R4Renderer.h"
 
@@ -483,7 +484,13 @@ void R4DebugObjectViewer::resetGraph() {
 void R4DebugObjectViewer::loadObject(int index) {
     const ObjectEntry &o = this->objects_[index];
     Uint64 t0 = SDL_GetPerformanceCounter();
-    this->entity_ = std::make_unique<RSEntity>();
+    const R4DebugGame *engine = R4DebugGame::current();
+    this->turrets_.clear();
+    if (engine != nullptr && engine->game() == R4DebugGame::Game::PACIFIC_STRIKE) {
+        this->entity_ = std::make_unique<PSEntity>();
+    } else {
+        this->entity_ = std::make_unique<RSEntity>();
+    }
     this->entity_->InitFromRAM(o.entry->data, o.entry->size, o.label);
     this->model_ = r4bridge::toModel(this->entity_.get(), *this->palette_.GetColorPalette(), this->palette_.ranges, this->lighting_, r4bridge::Axes::R4, &this->face_sources_);
     this->model_nodes_.clear();
@@ -491,6 +498,7 @@ void R4DebugObjectViewer::loadObject(int index) {
     if (this->model_) {
         group->addChild(this->renderer_->upload(*this->model_, &this->model_nodes_));
     }
+    this->makeTurrets(*group);
     this->root_ = group;
     this->load_ms_ = (SDL_GetPerformanceCounter() - t0) * 1000.0 / SDL_GetPerformanceFrequency();
     this->bounds_ = this->root_->bounds();
@@ -867,6 +875,138 @@ void R4DebugObjectViewer::markerLabel(r4::ui::Context &gui, r4::Vec2 at, const s
     this->marker_labels_.push_back(box);
     gui.fill(box, shade);
     gui.text(box.x + 3.0f, box.y + 1.0f, text.c_str(), color, r4::ui::Font::SMALL);
+}
+
+void R4DebugObjectViewer::makeTurrets(r4::scene::Group &parent) {
+    const r4::Vec3 right(0.0f, -1.0f, 0.0f);
+    const r4::Vec3 forward(1.0f, 0.0f, 0.0f);
+    const r4::Vec3 up(0.0f, 0.0f, 1.0f);
+    const PSEntity *carrier = dynamic_cast<const PSEntity *>(this->entity_.get());
+    if (carrier == nullptr) {
+        return;
+    }
+    for (const RSEntity::CHLD *child : carrier->turret_mounts) {
+        Turret turret;
+        turret.mount = child;
+        turret.rest = r4::translate(r4::axes::fromYUp({ child->z, child->y, child->x }));
+        turret.rest = turret.rest * r4::rotate(r4::radians(child->pitch), right);
+        turret.rest = turret.rest * r4::rotate(r4::radians(child->roll), forward);
+        turret.rest = turret.rest * r4::rotate(r4::radians(child->yaw), up);
+        if (const PSEntity *gun = dynamic_cast<const PSEntity *>(child->objct)) {
+            turret.has_arc = gun->has_gun_arc;
+            turret.azimuth_min = gun->arc_azimuth_min;
+            turret.azimuth_max = gun->arc_azimuth_max;
+            turret.elevation_min = gun->arc_elevation_min;
+            turret.elevation_max = gun->arc_elevation_max;
+        }
+        turret.node = r4::scene::make<r4::scene::Group>();
+        turret.node->setName("turret " + std::to_string(this->turrets_.size() + 1));
+        const auto model = r4bridge::toModel(child->objct, *this->palette_.GetColorPalette(), this->palette_.ranges, this->lighting_);
+        if (model) {
+            turret.node->addChild(this->renderer_->upload(*model));
+        }
+        turret.node->setMask(this->show_turrets_ ? ~0u : 0u);
+        parent.addChild(turret.node);
+        this->turrets_.push_back(turret);
+        this->aimTurret(this->turrets_.back());
+        const r4::Vec3 aim = this->turretDirection(turret, 0.0f, 0.0f);
+        printf("R4DebugObjectViewer: turret %zu %s, forward %.2f up %.2f right %.2f m, pitch %.1f roll %.1f yaw %.1f, aims forward %.2f up %.2f right %.2f\n", this->turrets_.size(), child->name.c_str(), child->z, child->y, child->x, child->pitch, child->roll, child->yaw, aim.x, aim.z, -aim.y);
+    }
+}
+
+void R4DebugObjectViewer::aimTurret(Turret &turret) {
+    const r4::Vec3 right(0.0f, -1.0f, 0.0f);
+    const r4::Vec3 up(0.0f, 0.0f, 1.0f);
+    turret.node->setMatrix(turret.rest * r4::rotate(r4::radians(turret.azimuth), up) * r4::rotate(r4::radians(turret.elevation), right));
+}
+
+r4::Vec3 R4DebugObjectViewer::turretDirection(const Turret &turret, float azimuth, float elevation) const {
+    const float a = r4::radians(azimuth);
+    const float e = r4::radians(elevation);
+    const r4::Vec4 direction = turret.rest * r4::Vec4(std::cos(a) * std::cos(e), std::sin(a) * std::cos(e), std::sin(e), 0.0f);
+    return r4::Vec3(direction.x, direction.y, direction.z);
+}
+
+void R4DebugObjectViewer::drawTurretArcs(r4::ui::Context &gui) {
+    if (!this->show_turrets_ || !this->show_turret_arcs_) {
+        return;
+    }
+    const int steps = 24;
+    const float reach = std::max(4.0f, this->bounds_.radius * 0.5f);
+    const r4::ui::Color edge = r4::ui::Color::rgb(0.4f, 1.0f, 0.5f);
+    const r4::ui::Color faint = r4::ui::Color::rgb(0.4f, 1.0f, 0.5f, 0.45f);
+    const r4::ui::Color rest = r4::ui::Color::rgb(1.0f, 1.0f, 1.0f);
+    const r4::ui::Color aim = r4::ui::Color::rgb(1.0f, 0.4f, 0.3f);
+    for (size_t i = 0; i < this->turrets_.size(); i++) {
+        const Turret &turret = this->turrets_[i];
+        const r4::Vec3 at(turret.rest[3][0], turret.rest[3][1], turret.rest[3][2]);
+        for (int k = 0; k < steps && turret.has_arc; k++) {
+            const float from = (float)k / (float)steps;
+            const float to = (float)(k + 1) / (float)steps;
+            const float azimuth_from = turret.azimuth_min + (turret.azimuth_max - turret.azimuth_min) * from;
+            const float azimuth_to = turret.azimuth_min + (turret.azimuth_max - turret.azimuth_min) * to;
+            const float elevation_from = turret.elevation_min + (turret.elevation_max - turret.elevation_min) * from;
+            const float elevation_to = turret.elevation_min + (turret.elevation_max - turret.elevation_min) * to;
+            for (float elevation : { turret.elevation_min, turret.elevation_max }) {
+                this->worldLine(gui, at + this->turretDirection(turret, azimuth_from, elevation) * reach, at + this->turretDirection(turret, azimuth_to, elevation) * reach, edge, 1.5f);
+            }
+            for (float azimuth : { turret.azimuth_min, turret.azimuth_max }) {
+                this->worldLine(gui, at + this->turretDirection(turret, azimuth, elevation_from) * reach, at + this->turretDirection(turret, azimuth, elevation_to) * reach, edge, 1.5f);
+            }
+        }
+        for (float azimuth : { turret.azimuth_min, turret.azimuth_max }) {
+            for (float elevation : { turret.elevation_min, turret.elevation_max }) {
+                if (turret.has_arc) {
+                    this->worldLine(gui, at, at + this->turretDirection(turret, azimuth, elevation) * reach, faint, 1.0f);
+                }
+            }
+        }
+        this->worldLine(gui, at, at + this->turretDirection(turret, 0.0f, 0.0f) * reach, rest, 1.0f);
+        this->worldLine(gui, at, at + this->turretDirection(turret, turret.azimuth, turret.elevation) * reach, aim, 2.0f);
+        r4::Vec2 label;
+        if (this->onScreen(at, label)) {
+            this->markerLabel(gui, r4::Vec2(label.x + 8.0f, label.y - 18.0f), fmt("turret %zu", i + 1), edge);
+        }
+    }
+}
+
+void R4DebugObjectViewer::turretPanel(r4::ui::Context &gui) {
+    const float degrees_per_step = 10.0f;
+    gui.columns(2);
+    if (gui.toggle("Show the Turrets", this->show_turrets_)) {
+        for (Turret &turret : this->turrets_) {
+            turret.node->setMask(this->show_turrets_ ? ~0u : 0u);
+        }
+    }
+    gui.toggle("Firing Arcs", this->show_turret_arcs_);
+    gui.columns(1);
+    gui.message("white: at rest   red: the barrel   green: the firing arc");
+    for (size_t i = 0; i < this->turrets_.size(); i++) {
+        Turret &turret = this->turrets_[i];
+        const RSEntity::CHLD &mount = *turret.mount;
+        const size_t slash = mount.name.rfind('\\');
+        const std::string name = slash == std::string::npos ? mount.name : mount.name.substr(slash + 1);
+        gui.label(fmt("%zu: %s", i + 1, name.c_str()).c_str(), r4::ui::Font::BOLD);
+        bool moved = gui.slider(fmt("%zu: azimuth (left +)", i + 1).c_str(), turret.azimuth, turret.azimuth_min, turret.azimuth_max, "%.0f");
+        moved |= gui.slider(fmt("%zu: elevation (up +)", i + 1).c_str(), turret.elevation, turret.elevation_min, turret.elevation_max, "%.0f");
+        if (moved) {
+            this->aimTurret(turret);
+        }
+        if (gui.button(fmt("%zu: at rest", i + 1).c_str())) {
+            turret.azimuth = 0.0f;
+            turret.elevation = 0.0f;
+            this->aimTurret(turret);
+        }
+        std::vector<std::pair<std::string, std::string>> rows;
+        rows.push_back(row("Place (m)", fmt("forward %.2f  up %.2f  right %.2f", mount.z, mount.y, mount.x)));
+        rows.push_back(row("Mount (degrees)", fmt("pitch %.1f  roll %.1f  yaw %.1f", mount.pitch, mount.roll, mount.yaw)));
+        rows.push_back(row("Arc", turret.has_arc ? fmt("azimuth %.0f to %.0f, elevation %.0f to %.0f", turret.azimuth_min, turret.azimuth_max, turret.elevation_min, turret.elevation_max) : std::string("no GARC")));
+        if (mount.objct->swpn_data != nullptr) {
+            rows.push_back(row("Turn rate", fmt("%.0f degrees/s", (float)mount.objct->swpn_data->dispersion * degrees_per_step)));
+            rows.push_back(row("Ammunition / range", fmt("%d / %d m", (int)mount.objct->swpn_data->weapons_round, (int)mount.objct->swpn_data->effective_range)));
+        }
+        gui.table(rows);
+    }
 }
 
 int R4DebugObjectViewer::shownLod() const {
@@ -1282,6 +1422,7 @@ void R4DebugObjectViewer::faceTexture(r4::ui::Context &gui, uint16_t texture) {
 void R4DebugObjectViewer::drawMarkers(r4::ui::Context &gui) {
     this->marker_labels_.clear();
     if (this->mode_ == 0) {
+        this->drawTurretArcs(gui);
         this->drawSelectedFace(gui);
         return;
     }
@@ -1844,6 +1985,9 @@ void R4DebugObjectViewer::viewPanel(r4::ui::Context &gui, r4::ui::Rect area) {
         if (gui.section(fmt("Map Objects (%zu)", world.mapObjects().size()).c_str(), this->open_map_objects_)) {
             this->itemList(gui, world.mapObjects());
         }
+    }
+    if (this->mode_ == 0 && !this->turrets_.empty() && gui.section(fmt("Turrets (%zu)", this->turrets_.size()).c_str(), this->open_turrets_)) {
+        this->turretPanel(gui);
     }
     if (this->mode_ == 0 && this->entity_ && gui.section("Polygon", this->open_face_)) {
         this->facePanel(gui);

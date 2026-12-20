@@ -777,3 +777,11 @@ bool PSPlane::criticallyDamaged() {
     }
     return this->systemDamagePercent("ELEVATOR") > 90;
 }
+
+float PSPlane::stickSide(int full) const {
+    return this->stick_normalized ? this->stick_norm_x : (float)this->control_stick_x / (float)full;
+}
+
+float PSPlane::stickHeight(int full) const {
+    return this->stick_normalized ? this->stick_norm_y : (float)this->control_stick_y / (float)full;
+}

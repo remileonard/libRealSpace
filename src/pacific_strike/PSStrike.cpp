@@ -4,6 +4,8 @@
 #include "PSPlane.h"
 #include "PSState.h"
 #include "PSEntity.h"
+#include "PSMissionActors.h"
+#include "../engine/gametimer.h"
 #include "../engine/EventManager.h"
 #include "../engine/keyboard.h"
 
@@ -20,6 +22,7 @@ void PSStrike::setMission(char const *missionName) {
         Mixer.stopSound(5);
     }
     Mixer.stopMusic();
+    this->manned_turret = nullptr;
     SCStrike::setMission(missionName);
     this->placePlayerOnGround();
     this->selectFirstWeapon();
@@ -90,6 +93,10 @@ SCVirtualCockpit *PSStrike::createVirtualCockpit(SCCockpit *cockpit) {
 
 // Tir de l'arme choisie ; un canon ou une bombe n'ont pas besoin de cible.
 void PSStrike::firePrimary() {
+    if (this->manned_turret != nullptr) {
+        this->manned_turret->manualFire(this->player_plane->infinite_ammo);
+        return;
+    }
     if (this->player_plane->selected_weapon < 0 || (size_t)this->player_plane->selected_weapon >= this->player_plane->weaps_load.size()) {
         return;
     }
@@ -336,7 +343,112 @@ void PSStrike::keyViewExternal() {
 }
 
 void PSStrike::keyViewTarget() {
-    printf("CAMERA: poste du mitrailleur pas encore porte\n");
+    if (this->manned_turret != nullptr) {
+        return;
+    }
+    PSMissionActorsTurret *turret = this->gunnerTurret();
+    if (turret == nullptr) {
+        printf("CAMERA: pas de poste de mitrailleur sur cet avion\n");
+        return;
+    }
+    PSCockpit *cockpit = static_cast<PSCockpit *>(this->cockpit);
+    cockpit->openGunnerSeat(static_cast<PSEntity *>(this->player_plane->object->entity)->gunner_cockpit);
+    this->manned_turret = turret;
+    turret->manned = true;
+    turret->steer(0.0f, 0.0f);
+    this->camera_mode = View::FRONT;
+    this->cockpit->is_3d_cockpit = false;
+    this->zoom_cockpit = false;
+    this->pilote_lookat.x = 0;
+    printf("CAMERA: poste du mitrailleur, %s, munitions %d\n", turret->actor_name.c_str(), turret->object->entity->swpn_data->weapons_round);
+}
+
+PSMissionActorsTurret *PSStrike::gunnerTurret() {
+    PSEntity *entity = static_cast<PSEntity *>(this->player_plane->object->entity);
+    PSMission *mission = dynamic_cast<PSMission *>(this->current_mission);
+    if (entity->gunner_turret.empty() || mission == nullptr) {
+        return nullptr;
+    }
+    const std::string name = Assets.object_root_path + entity->gunner_turret + ".IFF";
+    for (PSMissionActorsTurret *turret : mission->turrets) {
+        if (turret->parent == mission->player && turret->mount->name == name) {
+            return turret;
+        }
+    }
+    return nullptr;
+}
+
+void PSStrike::leaveTurret() {
+    if (this->manned_turret == nullptr) {
+        return;
+    }
+    this->manned_turret->manned = false;
+    this->manned_turret = nullptr;
+    static_cast<PSCockpit *>(this->cockpit)->closeGunnerSeat();
+    printf("CAMERA: poste du mitrailleur quitte\n");
+}
+
+void PSStrike::keyLookForward() {
+    if (this->manned_turret != nullptr) {
+        this->leaveTurret();
+        return;
+    }
+    SCStrike::keyLookForward();
+}
+
+void PSStrike::steerTurret() {
+    const float degrees_per_second = 75.0f;
+    const float mouse_range = 180.0f;
+    PSMissionActorsTurret *turret = this->manned_turret;
+    SCPlane *plane = this->player_plane;
+    if (!this->pause_simu) {
+        if (this->mouse_control) {
+            float side = (float)plane->control_stick_x / ((float)Screen->logical_width / 2.0f);
+            float height = (float)plane->control_stick_y / ((float)Screen->logical_height / 2.0f);
+            turret->steer(-side * mouse_range, -height * mouse_range);
+        } else {
+            PSPlane *flown = static_cast<PSPlane *>(plane);
+            float side = flown->stickSide(this->max_stick_x);
+            float height = flown->stickHeight(this->max_stick_y);
+            float step = degrees_per_second * GameTimer::getInstance().getDeltaTime();
+            turret->steer(turret->azimuth - side * step, turret->elevation + height * step);
+        }
+    }
+    plane->SetNormalizedStick(false, 0.0f, 0.0f);
+    plane->control_stick_x = 0;
+    plane->control_stick_y = 0;
+}
+
+void PSStrike::afterCameraPlaced() {
+    SCStrike::afterCameraPlaced();
+    if (this->manned_turret == nullptr) {
+        return;
+    }
+    const float far_away = 10000.0f;
+    Vector3D position = this->manned_turret->gunPosition();
+    Vector3D aim = position + this->manned_turret->barrelToWorld(Vector3D(1.0f, 0.0f, 0.0f)) * far_away;
+    Vector3D up = this->manned_turret->barrelToWorld(Vector3D(0.0f, 1.0f, 0.0f));
+    this->camera->SetPosition(&position);
+    this->camera->lookAt(&aim, &up);
+}
+
+void PSStrike::afterCockpitSceneRendered() {
+    PSCockpitDef *seat = static_cast<PSCockpit *>(this->cockpit)->gunnerSeat();
+    if (this->manned_turret == nullptr || seat == nullptr || seat->REAL.OBJS == nullptr) {
+        return;
+    }
+    const size_t offset_size = 12;
+    Vector3D offset(0.0f, 0.0f, 0.0f);
+    if (seat->REAL.INFO.size() >= offset_size) {
+        ByteStream bs(seat->REAL.INFO.data(), seat->REAL.INFO.size());
+        offset.z = bs.ReadFixedFloatLE();
+        offset.x = bs.ReadFixedFloatLE();
+        offset.y = bs.ReadFixedFloatLE();
+    }
+    SCPlane *plane = this->player_plane;
+    Vector3D position = this->manned_turret->gunPosition() + this->manned_turret->parentToWorld(offset);
+    Vector3D orientation(tenthOfDegreeToRad(plane->yaw + 900), tenthOfDegreeToRad(plane->pitch), -tenthOfDegreeToRad(plane->roll));
+    Renderer.drawModel(seat->REAL.OBJS, position, orientation);
 }
 
 void PSStrike::keyViewWeapons() {
@@ -365,6 +477,13 @@ void PSStrike::keySpecKey1() {
 
 void PSStrike::afterInput() {
     SCStrike::afterInput();
+    if (this->manned_turret != nullptr) {
+        if (this->camera_mode != View::FRONT || this->isPlayerKilled() || this->player_plane->ejected) {
+            this->leaveTurret();
+        } else {
+            this->steerTurret();
+        }
+    }
     if (this->flight_options != nullptr && this->flight_options->is_open) {
         return;
     }

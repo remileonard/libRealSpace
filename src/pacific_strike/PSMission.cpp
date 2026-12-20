@@ -242,12 +242,8 @@ void PSMission::createTurrets(SCMissionActors *actor) {
     if (actor->object->entity == nullptr) {
         return;
     }
-    EntityType type = actor->object->entity->entity_type;
-    if (type != EntityType::jet && type != EntityType::ship && type != EntityType::carr) {
-        return;
-    }
-    for (auto child : actor->object->entity->chld) {
-        if (child->objct == nullptr || child->objct->entity_type != EntityType::swpn || child->objct->swpn_data == nullptr) {
+    for (auto child : static_cast<PSEntity *>(actor->object->entity)->turret_mounts) {
+        if (child->objct->swpn_data == nullptr) {
             continue;
         }
         MISN_PART *part = new MISN_PART();
@@ -268,9 +264,6 @@ void PSMission::createTurrets(SCMissionActors *actor) {
         turret->mount = child;
         PSEntity *entity = static_cast<PSEntity *>(child->objct);
         printf("PSMission: tourelle %s sur %s#%d, decalage nez %.3f haut %.3f droite %.3f m, tangage %.1f roulis %.1f lacet %.1f, secteur %s elevation [%.0f, %.0f] gisement [%.0f, %.0f], munitions %d, portee %d\n", child->name.c_str(), actor->actor_name.c_str(), actor->actor_id, child->z, child->y, child->x, child->pitch, child->roll, child->yaw, entity->has_gun_arc ? "GARC" : "absent", entity->arc_elevation_min, entity->arc_elevation_max, entity->arc_azimuth_min, entity->arc_azimuth_max, child->objct->swpn_data->weapons_round, child->objct->swpn_data->effective_range);
-        if (child->roll != 0.0f) {
-            printf("PSMission: tourelle %s, roulis de montage %.1f non applique\n", child->name.c_str(), child->roll);
-        }
         this->turrets.push_back(turret);
     }
 }

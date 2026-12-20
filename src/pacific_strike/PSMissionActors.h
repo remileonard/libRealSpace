@@ -51,13 +51,30 @@ public:
     // Enregistrement CHLD du porteur : décalage (nez = z, haut = y, droite = x) ; lacet positif vers la droite, tangage
     // positif vers le haut.
     RSEntity::CHLD *mount{ nullptr };
+    float azimuth{ 0.0f };
+    float elevation{ 0.0f };
+    bool manned{ false };
+    Vector3D gunPosition();
+    Vector3D barrelToWorld(Vector3D local);
+    Vector3D parentToWorld(Vector3D model);
+    void steer(float new_azimuth, float new_elevation);
+    void manualFire(bool unlimited);
     void onMissionUpdate(const MissionUpdateEvent &event) override;
 
 protected:
-    bool inFiringArc(const Vector3D &to_target) override;
+    void updateFire() override;
 
 private:
+    float fire_wait{ 0.0f };
+    bool gun_sounding{ false };
     bool parentActive();
-    Vector3D parentToWorld(Vector3D model);
+    Vector3D parentPosition();
+    Vector3D parentVelocity();
+    Vector3D mountToWorld(Vector3D local);
+    bool targetLost();
+    Vector3D aimPoint(float lead);
+    bool turnTowards(Vector3D to_target, float dt);
+    void fireBarrel(Vector3D barrel, float lead);
+    void fire(float lead, SoundEffectIds sound);
     void giveShotsToParent();
 };

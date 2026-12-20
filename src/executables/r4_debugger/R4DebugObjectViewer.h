@@ -53,6 +53,24 @@ private:
         r4::Mat4 selectedParent{ 1.0f };
     };
 
+    struct Turret {
+        const RSEntity::CHLD *mount{ nullptr };
+        std::shared_ptr<r4::scene::Group> node;
+        r4::Mat4 rest{ 1.0f };
+        bool has_arc{ false };
+        float azimuth_min{ -180.0f };
+        float azimuth_max{ 180.0f };
+        float elevation_min{ -180.0f };
+        float elevation_max{ 180.0f };
+        float azimuth{ 0.0f };
+        float elevation{ 0.0f };
+    };
+
+    void makeTurrets(r4::scene::Group &parent);
+    r4::Vec3 turretDirection(const Turret &turret, float azimuth, float elevation) const;
+    void aimTurret(Turret &turret);
+    void turretPanel(r4::ui::Context &gui);
+    void drawTurretArcs(r4::ui::Context &gui);
     void listObjects();
     void loadObject(int index);
     void selectObject(int index);
@@ -119,6 +137,10 @@ private:
     r4bridge::FaceSource selected_face_;
     bool face_selected_{ false };
     bool show_edges_{ false };
+    std::vector<Turret> turrets_;
+    bool show_turrets_{ true };
+    bool show_turret_arcs_{ true };
+    bool open_turrets_{ true };
     bool light_edges_{ false };
     bool show_face_normals_{ false };
     bool show_vertex_normals_{ false };
