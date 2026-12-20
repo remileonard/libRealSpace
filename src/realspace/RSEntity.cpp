@@ -1104,7 +1104,7 @@ void RSEntity::parseREAL_APPR_POLY_TRIS_FACE(uint8_t *data, size_t size) {
     size_t numTriangle = size / 8;
     ByteStream stream(data, size);
 
-    Triangle triangle;
+    Triangle triangle{};
     for (int i = 0; i < numTriangle; i++) {
         triangle.property = stream.ReadByte();
         triangle.color = stream.ReadByte();
