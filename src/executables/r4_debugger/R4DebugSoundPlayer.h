@@ -13,6 +13,7 @@
 #include "../../r4game/R4Mixer.h"
 #include "R4DebugView.h"
 
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -37,9 +38,20 @@ private:
     // the effects of the mixer: again after they are rendered with another synthesizer
     void listEffects();
     void play(const Item &item);
+    void useMusicSet();
+    void voicesPanel(r4::ui::Context &gui, r4::ui::Rect area);
+    void drawOplChannels(r4::ui::Context &gui, r4::ui::Rect area, const R4MusicState &state);
+    void drawChannelHeaders(r4::ui::Context &gui, r4::ui::Rect area, const R4MusicState &state, const std::vector<int> &channels);
+    void drawNotes(r4::ui::Context &gui, r4::ui::Rect area, const R4MusicState &state, const std::vector<int> &channels);
+    void updateSpectrum(const R4MusicState &state);
+    void drawSpectrum(r4::ui::Context &gui, r4::ui::Rect area);
+    void drawLevels(r4::ui::Context &gui, r4::ui::Rect area, const R4MusicState &state, const std::vector<int> &channels);
     void listPanel(r4::ui::Context &gui, r4::ui::Rect area);
     void playerPanel(r4::ui::Context &gui, r4::ui::Rect area);
 
+    static const int SPECTRUM_BANDS = 40;
+    std::array<float, SPECTRUM_BANDS> spectrum_{};
+    float frame_seconds_{ 0.0f };
     R4Mixer *mixer_{ nullptr };
     std::vector<Item> xmidi_;
     std::vector<R4SoundPcm> voc_pcm_;
@@ -54,7 +66,9 @@ private:
     bool passing_{ false };
     float pass_x_{ 0.0f };
     float speed_{ 250.0f };
+    static const int BANK_COUNT = 3;
     int bank_{ 0 };
+    int sets_[BANK_COUNT]{};
     int track_{ -1 };
     float music_volume_{ 100.0f };
     float user_music_{ 100.0f };

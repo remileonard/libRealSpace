@@ -239,6 +239,9 @@ void AILXmidiDriver::resetSequence(XmidiSequence *s) {
 
 void AILXmidiDriver::send(int st, int d1, int d2) {
     device->send(st, d1, d2);
+    if (observer) {
+        observer(st, d1, d2);
+    }
 }
 
 void AILXmidiDriver::xmidiVolume(XmidiSequence *s) /* sub_311D */
@@ -667,6 +670,7 @@ void grad(int *percent, int target, uint32_t *accum, uint32_t period) {
 } // namespace
 
 void AILXmidiDriver::serve() {
+    serveTicks++;
     for (int h = 0; h < XMI_NSEQS; h++) {
         XmidiSequence *s = &seq[h];
         if (!s->used || s->status != SEQ_PLAYING) {

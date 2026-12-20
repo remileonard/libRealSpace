@@ -13,6 +13,7 @@
 //
 #pragma once
 
+#include "R4MusicMonitor.h"
 #include "R4SoundFx.h"
 #include "engine/RSMixer.h"
 #include "r4/audio/audio.h"
@@ -89,6 +90,8 @@ public:
     r4::audio::Context *context() const {
         return context_.get();
     }
+    R4MusicState musicState();
+    void clearMusicMonitor();
 
 private:
     // a VOC played on a channel, as Mix_PlayChannel: loops plays left after this one (-1: without end)
@@ -110,6 +113,11 @@ private:
     // or when fxMaxInstances_ sources of it play
     bool effectAccepted(const std::shared_ptr<r4::audio::Sound> &sound, const r4::Vec3 &position, float distance);
 
+    void onMusicMessage(int status, int data1, int data2);
+    R4MusicMonitor monitor_;
+    uint32_t monitorRow_ = 0;
+    std::array<float, R4MusicState::SAMPLES> lastSamples_{};
+    size_t lastSample_ = 0;
     std::unique_ptr<r4::audio::Context> context_;
     std::shared_ptr<r4::audio::Stream> music_;
     std::vector<std::shared_ptr<r4::audio::Sound>> effects_;

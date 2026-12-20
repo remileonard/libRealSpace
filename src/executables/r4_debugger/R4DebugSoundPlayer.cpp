@@ -6,6 +6,7 @@
 #include "R4DebugGame.h"
 
 #include <cmath>
+#include <complex>
 #include <cstdio>
 
 namespace {
@@ -104,6 +105,69 @@ std::vector<float> envelope(const R4SoundPcm &pcm, int count) {
     return peaks;
 }
 
+const float kRowNumberWidth = 30.0f;
+const float kRowHeight = 18.0f;
+
+std::string noteName(int note) {
+    static const char *const names[12] = {
+        "C-",
+        "C#",
+        "D-",
+        "D#",
+        "E-",
+        "F-",
+        "F#",
+        "G-",
+        "G#",
+        "A-",
+        "A#",
+        "B-"
+    };
+    return names[note % 12] + std::to_string(note / 12 - 1);
+}
+
+void drawBar(r4::ui::Context &gui, float x, float bottom, float width, float height, float full) {
+    const float segment = 3.0f;
+    for (float y = 0.0f; y < height; y += segment) {
+        const float part = y / full;
+        const float red = std::min(1.0f, part * 2.0f);
+        const float green = std::min(1.0f, 2.0f - part * 2.0f);
+        gui.fill(rect(x, bottom - y - segment, width, segment), r4::ui::Color::rgb(red, green, 0.05f));
+    }
+}
+
+const float kLowestFrequency = 50.0f;
+const float kHighestFrequency = 16000.0f;
+
+void fourier(std::vector<std::complex<float>> &values) {
+    const size_t count = values.size();
+    size_t swapped = 0;
+    for (size_t i = 1; i < count; i++) {
+        size_t bit = count >> 1;
+        while ((swapped & bit) != 0) {
+            swapped ^= bit;
+            bit >>= 1;
+        }
+        swapped ^= bit;
+        if (i < swapped) {
+            std::swap(values[i], values[swapped]);
+        }
+    }
+    for (size_t size = 2; size <= count; size *= 2) {
+        const std::complex<float> step = std::polar(1.0f, -2.0f * 3.14159265f / (float)size);
+        for (size_t start = 0; start < count; start += size) {
+            std::complex<float> turn(1.0f, 0.0f);
+            for (size_t k = 0; k < size / 2; k++) {
+                const std::complex<float> even = values[start + k];
+                const std::complex<float> odd = values[start + k + size / 2] * turn;
+                values[start + k] = even + odd;
+                values[start + k + size / 2] = even - odd;
+                turn *= step;
+            }
+        }
+    }
+}
+
 } // namespace
 
 R4DebugSoundPlayer::R4DebugSoundPlayer() {
@@ -128,6 +192,9 @@ void R4DebugSoundPlayer::init(void) {
     this->user_effects_ = 100.0f * audio.groupGain(R4Mixer::GROUP_EFFECTS);
     this->synth_ = this->mixer_->effectSynth() == "MT-32" ? 1 : 0;
     this->listEffects();
+    if (this->mixer_->music != nullptr) {
+        this->useMusicSet();
+    }
     RSSound &sounds = RSSound::getInstance();
     this->voc_pcm_.resize(sounds.sounds.size());
     for (size_t i = 0; i < sounds.sounds.size(); i++) {
@@ -181,6 +248,7 @@ void R4DebugSoundPlayer::runFrame(void) {
     const Uint64 now = SDL_GetPerformanceCounter();
     const float dt = std::min(0.1f, (float)(now - this->last_) / (float)SDL_GetPerformanceFrequency());
     this->last_ = now;
+    this->frame_seconds_ = dt;
     if (!this->source_) {
         return;
     }
@@ -227,6 +295,7 @@ void R4DebugSoundPlayer::debugPanels(r4::ui::Context &gui, r4::ui::Rect windows,
     }
     const float list_width = std::min(420.0f, windows.w * 0.6f);
     this->listPanel(gui, rect(windows.x, windows.y, list_width, windows.h));
+    this->voicesPanel(gui, rect(windows.x + list_width, windows.y, windows.w - list_width, windows.h));
     this->playerPanel(gui, side);
 }
 
@@ -277,6 +346,220 @@ void R4DebugSoundPlayer::listPanel(r4::ui::Context &gui, r4::ui::Rect area) {
     }
     gui.endBox();
     gui.endPanel();
+}
+
+void R4DebugSoundPlayer::voicesPanel(r4::ui::Context &gui, r4::ui::Rect area) {
+    const float opl_height = 76.0f;
+    const float header_height = 40.0f;
+    const R4MusicState state = this->mixer_->musicState();
+    gui.beginPanel("voices", area, "Voices");
+    if (state.has_opl) {
+        this->drawOplChannels(gui, gui.next(opl_height), state);
+    }
+    std::vector<int> channels;
+    for (int c = 0; c < R4MusicMonitor::CHANNELS; c++) {
+        if (state.monitor.channel(c).used) {
+            channels.push_back(c);
+        }
+    }
+    if (channels.empty()) {
+        gui.message("Play a music to see its channels.");
+        gui.endPanel();
+        return;
+    }
+    this->drawChannelHeaders(gui, gui.next(header_height), state, channels);
+    const int rows = std::max(4, (int)(gui.remainingHeight() / 2.0f / kRowHeight));
+    const r4::ui::Rect grid = gui.next((float)rows * kRowHeight);
+    gui.beginCanvas("notes", grid);
+    this->drawNotes(gui, grid, state, channels);
+    this->drawLevels(gui, grid, state, channels);
+    gui.endCanvas();
+    this->updateSpectrum(state);
+    const r4::ui::Rect analyzer = gui.next(std::max(100.0f, gui.remainingHeight() - 8.0f));
+    gui.beginCanvas("spectrum", analyzer);
+    this->drawSpectrum(gui, analyzer);
+    gui.endCanvas();
+    gui.endPanel();
+}
+
+void R4DebugSoundPlayer::drawOplChannels(r4::ui::Context &gui, r4::ui::Rect area, const R4MusicState &state) {
+    const r4::ui::Color text = r4::ui::Color::rgb(0.05f, 0.05f, 0.08f);
+    const r4::ui::Color lit = r4::ui::Color::rgb(0.25f, 0.85f, 0.35f);
+    const r4::ui::Color released = r4::ui::Color::rgb(0.85f, 0.75f, 0.25f);
+    const r4::ui::Color dark = r4::ui::Color::rgb(0.2f, 0.2f, 0.25f);
+    char label[96];
+    std::snprintf(label, sizeof label, "AdLib: %d voices, %d waiting for an OPL channel", state.opl_voices, state.opl_waiting);
+    gui.text(area.x + 4, area.y + 2, label, text, r4::ui::Font::BOLD);
+    const float width = area.w / (float)R4MusicState::OPL_CHANNELS;
+    for (int i = 0; i < R4MusicState::OPL_CHANNELS; i++) {
+        const R4MusicState::OplChannel &channel = state.opl[(size_t)i];
+        const r4::ui::Rect box = rect(area.x + width * (float)i + 1, area.y + 20, width - 2, area.h - 22);
+        gui.bevel(box, true);
+        std::snprintf(label, sizeof label, "OPL %d", i + 1);
+        gui.text(box.x + 5, box.y + 3, label, text, r4::ui::Font::SMALL);
+        r4::ui::Color light = dark;
+        if (channel.active) {
+            light = channel.released ? released : lit;
+            gui.text(box.x + 5, box.y + 18, noteName(channel.note).c_str(), text, r4::ui::Font::BOLD);
+            std::snprintf(label, sizeof label, "ch %d", channel.midi_channel + 1);
+            gui.text(box.x + 5, box.y + 36, label, text, r4::ui::Font::SMALL);
+        }
+        gui.fill(rect(box.x + box.w - 12, box.y + 5, 7, 7), light);
+    }
+}
+
+void R4DebugSoundPlayer::drawChannelHeaders(r4::ui::Context &gui, r4::ui::Rect area, const R4MusicState &state, const std::vector<int> &channels) {
+    const r4::ui::Color text = r4::ui::Color::rgb(0.05f, 0.05f, 0.08f);
+    const r4::ui::Color playing = r4::ui::Color::rgb(0.25f, 0.85f, 0.35f);
+    const float width = (area.w - kRowNumberWidth) / (float)channels.size();
+    char label[64];
+    for (size_t i = 0; i < channels.size(); i++) {
+        const R4MusicMonitor::Channel &channel = state.monitor.channel(channels[i]);
+        const r4::ui::Rect box = rect(area.x + kRowNumberWidth + width * (float)i, area.y, width, area.h);
+        gui.bevel(box, false);
+        std::snprintf(label, sizeof label, "Ch %d", channels[i] + 1);
+        gui.text(box.x + 5, box.y + 3, label, text, r4::ui::Font::BOLD, width - 10);
+        std::snprintf(label, sizeof label, "prog %d", channel.program);
+        gui.text(box.x + 5, box.y + 21, label, text, r4::ui::Font::SMALL, width - 10);
+        if (channel.held > 0) {
+            gui.fill(rect(box.x + box.w - 12, box.y + 6, 7, 7), playing);
+        }
+    }
+}
+
+void R4DebugSoundPlayer::drawNotes(r4::ui::Context &gui, r4::ui::Rect area, const R4MusicState &state, const std::vector<int> &channels) {
+    const r4::ui::Color black = r4::ui::Color::rgb(0.0f, 0.0f, 0.0f);
+    const r4::ui::Color blue = r4::ui::Color::rgb(0.2f, 0.4f, 1.0f);
+    const r4::ui::Color faint = r4::ui::Color::rgb(0.1f, 0.18f, 0.45f);
+    const r4::ui::Color bar = r4::ui::Color::rgb(0.6f, 0.6f, 0.65f);
+    const r4::ui::Color separator = r4::ui::Color::rgb(0.4f, 0.4f, 0.45f);
+    const float width = (area.w - kRowNumberWidth) / (float)channels.size();
+    const int above = std::min((int)std::lround(area.h / kRowHeight) - 1, R4MusicMonitor::ROWS - 1);
+    const float current = area.y + (float)above * kRowHeight;
+    gui.fill(area, black);
+    gui.fill(rect(area.x, current, area.w, kRowHeight), bar);
+    char label[64];
+    for (int line = 0; line <= above && (uint32_t)line <= state.row; line++) {
+        const uint32_t number = state.row - (uint32_t)line;
+        const R4MusicMonitor::Row *row = state.monitor.row(number);
+        const float y = current - (float)line * kRowHeight;
+        const r4::ui::Color color = line == 0 ? black : blue;
+        const r4::ui::Color empty = line == 0 ? black : faint;
+        std::snprintf(label, sizeof label, "%02u", number % 100);
+        gui.text(area.x + 5, y + 2, label, color);
+        for (size_t i = 0; i < channels.size(); i++) {
+            const float x = area.x + kRowNumberWidth + width * (float)i + 5;
+            if (row == nullptr || row->cells[(size_t)channels[i]].count == 0) {
+                gui.text(x, y + 2, "---", empty);
+                continue;
+            }
+            const R4MusicMonitor::Cell &cell = row->cells[(size_t)channels[i]];
+            std::string note = noteName(cell.note) + " " + std::to_string(cell.program);
+            if (cell.count > 1) {
+                note += " +" + std::to_string(cell.count - 1);
+            }
+            gui.text(x, y + 2, note.c_str(), color, r4::ui::Font::REGULAR, width - 8);
+        }
+    }
+    for (size_t i = 0; i < channels.size(); i++) {
+        const float x = area.x + kRowNumberWidth + width * (float)i;
+        gui.line(x, area.y, x, area.y + area.h, separator);
+    }
+}
+
+void R4DebugSoundPlayer::drawLevels(r4::ui::Context &gui, r4::ui::Rect area, const R4MusicState &state, const std::vector<int> &channels) {
+    const float bar_width = 12.0f;
+    const float width = (area.w - kRowNumberWidth) / (float)channels.size();
+    const int above = std::min((int)std::lround(area.h / kRowHeight) - 1, R4MusicMonitor::ROWS - 1);
+    const float current = area.y + (float)above * kRowHeight;
+    const float full = (current - area.y) * 0.8f;
+    for (size_t i = 0; i < channels.size(); i++) {
+        const float height = full * state.monitor.level(channels[i], state.tick);
+        const float x = area.x + kRowNumberWidth + width * (float)(i + 1) - bar_width - 4;
+        drawBar(gui, x, current, bar_width, height, full);
+    }
+}
+
+void R4DebugSoundPlayer::updateSpectrum(const R4MusicState &state) {
+    const float floor_db = -72.0f;
+    const float top_db = -12.0f;
+    const float fall_per_second = 1.5f;
+    const size_t count = state.samples.size();
+    std::vector<std::complex<float>> values(count);
+    for (size_t i = 0; i < count; i++) {
+        const float window = 0.5f - 0.5f * std::cos(2.0f * 3.14159265f * (float)i / (float)count);
+        values[i] = state.samples[i] * window;
+    }
+    fourier(values);
+    const float bin_width = (float)state.sample_rate / (float)count;
+    const float ratio = std::pow(kHighestFrequency / kLowestFrequency, 1.0f / (float)SPECTRUM_BANDS);
+    float low = kLowestFrequency;
+    for (float &band : this->spectrum_) {
+        const float high = low * ratio;
+        const size_t first = (size_t)(low / bin_width);
+        const size_t last = std::max(first + 1, (size_t)(high / bin_width));
+        float strongest = 0.0f;
+        for (size_t bin = first; bin < last; bin++) {
+            strongest = std::max(strongest, std::abs(values[bin]) * 4.0f / (float)count);
+        }
+        const float db = 20.0f * std::log10(strongest + 0.000001f);
+        const float level = std::clamp((db - floor_db) / (top_db - floor_db), 0.0f, 1.0f);
+        band = std::max(level, band - fall_per_second * this->frame_seconds_);
+        low = high;
+    }
+}
+
+void R4DebugSoundPlayer::drawSpectrum(r4::ui::Context &gui, r4::ui::Rect area) {
+    const r4::ui::Color black = r4::ui::Color::rgb(0.0f, 0.0f, 0.0f);
+    const r4::ui::Color grid = r4::ui::Color::rgb(0.18f, 0.18f, 0.22f);
+    const r4::ui::Color text = r4::ui::Color::rgb(0.6f, 0.6f, 0.65f);
+    const float label_height = 18.0f;
+    const float title_height = 20.0f;
+    const float bottom = area.y + area.h - label_height;
+    const float full = bottom - area.y - title_height;
+    const float width = area.w / (float)SPECTRUM_BANDS;
+    gui.fill(area, black);
+    for (int i = 1; i <= 4; i++) {
+        const float y = bottom - full * (float)i / 4.0f;
+        gui.line(area.x, y, area.x + area.w, y, grid);
+    }
+    for (int i = 0; i < SPECTRUM_BANDS; i++) {
+        drawBar(gui, area.x + width * (float)i + 1, bottom, width - 2, full * this->spectrum_[(size_t)i], full);
+    }
+    gui.text(area.x + 5, area.y + 2, "Spectrum analyzer", text, r4::ui::Font::BOLD);
+    const std::vector<std::pair<float, const char *>> marks = {
+        {
+            100.0f,
+            "100 Hz"
+        },
+        {
+            1000.0f,
+            "1 kHz"
+        },
+        {
+            10000.0f,
+            "10 kHz"
+        }
+    };
+    for (const auto &mark : marks) {
+        const float x = area.x + area.w * std::log(mark.first / kLowestFrequency) / std::log(kHighestFrequency / kLowestFrequency);
+        gui.line(x, bottom, x, bottom + 4, text);
+        gui.text(x + 4, bottom + 2, mark.second, text, r4::ui::Font::SMALL);
+    }
+}
+
+void R4DebugSoundPlayer::useMusicSet() {
+    RSMusic &music = *this->mixer_->music;
+    const uint8_t bank = (uint8_t)this->bank_;
+    const size_t set = (size_t)this->sets_[this->bank_];
+    this->mixer_->stopMusic();
+    this->mixer_->switchBank(bank);
+    this->mixer_->clearMusicMonitor();
+    if (set < music.bank_files[bank].size()) {
+        music.SelectSet(bank, set);
+    }
+    this->track_ = -1;
+    printf("R4DebugSoundPlayer: bank %d, set %zu of %zu, %zu tracks\n", this->bank_, set, music.bank_files[bank].size(), music.musics[bank].size());
 }
 
 void R4DebugSoundPlayer::playerPanel(r4::ui::Context &gui, r4::ui::Rect area) {
@@ -335,12 +618,23 @@ void R4DebugSoundPlayer::playerPanel(r4::ui::Context &gui, r4::ui::Rect area) {
         banks.push_back("0: midgames");
         banks.push_back("1: gameflow");
         banks.push_back("2: combat");
-        gui.radio("Bank", this->bank_, banks);
-        if (gui.button("Use this bank")) {
-            this->mixer_->stopMusic();
-            this->mixer_->switchBank((uint8_t)this->bank_);
-            this->track_ = -1;
-            printf("R4DebugSoundPlayer: bank %d\n", this->bank_);
+        int bank = this->bank_;
+        gui.radio("Bank", bank, banks);
+        if (bank != this->bank_) {
+            this->bank_ = bank;
+            this->useMusicSet();
+        }
+        const std::vector<RSMusicSet *> &files = this->mixer_->music->bank_files[(uint8_t)this->bank_];
+        if (files.size() > 1) {
+            std::vector<std::string> sets;
+            for (size_t i = 0; i < files.size(); i++) {
+                sets.push_back("set " + std::to_string(i) + ": " + std::to_string(files[i]->tracks.size()) + " tracks in the file");
+            }
+            int chosen = this->sets_[this->bank_];
+            if (gui.select("Set", chosen, sets) && chosen >= 0) {
+                this->sets_[this->bank_] = chosen;
+                this->useMusicSet();
+            }
         }
         if (gui.button("Stop the music")) {
             this->mixer_->stopMusic();
@@ -349,7 +643,7 @@ void R4DebugSoundPlayer::playerPanel(r4::ui::Context &gui, r4::ui::Rect area) {
         if (gui.slider("Volume", this->music_volume_, 0, 100, "%.0f")) {
             this->mixer_->setVolume((int)(this->music_volume_ * MIX_MAX_VOLUME / 100));
         }
-        gui.message("Select a bank, then a track in the list.");
+        gui.message("Select a bank and its set, then a track in the list.");
     } else {
         gui.message("Select a sound in the list.");
     }
