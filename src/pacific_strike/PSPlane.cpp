@@ -141,6 +141,10 @@ void PSPlane::ShootDirect(int weapon_hard_point_id, SCMissionActors *target, SCM
 
 
 void PSPlane::launchFromHardpoint(int hardpoint, SCMissionActors *target, SCMission *mission) {
+    if (weaponMask(this->weaps_load[hardpoint]->objct) == PS_MASK_TORPEDO) {
+        this->launchTorpedo(hardpoint, mission);
+        return;
+    }
     // SCPlane::launchDirect place deja le projectile au point d'emport (SCPlane::hardpointOffset)
     this->launchDirect(hardpoint, target, mission);
 }
@@ -552,11 +556,32 @@ void PSPlane::takeZoneDamage(const std::string &hit_zone, int points) {
     PSDamage::apply(this->object->entity, this->system_health, hit_zone, points);
 }
 
-SCSimulatedObject *PSPlane::createBomb(RSEntity *weapon) {
-    if (PSEntity::weaponId(weapon) == PS_WEAPON_TORPEDO) {
-        return new PSTorpedo();
+void PSPlane::launchTorpedo(int hardpoint, SCMission *mission) {
+    SCWeaponLoadoutHardPoint *station = this->weaps_load[hardpoint];
+    if (station->nb_weap <= 0) {
+        return;
     }
-    return SCPlane::createBomb(weapon);
+    Vector3D velocity = this->getWeaponIntialVector(1.0f);
+    Vector3D offset = this->hardpointOffset(hardpoint);
+    PSTorpedo *torpedo = new PSTorpedo();
+    torpedo->mission = mission;
+    torpedo->shooter = this->pilot;
+    torpedo->obj = station->objct;
+    torpedo->x = this->x + offset.x;
+    torpedo->y = this->y + offset.y;
+    torpedo->z = this->z + offset.z;
+    torpedo->azimuthf = this->yaw;
+    torpedo->elevationf = this->pitch;
+    torpedo->vx = velocity.x;
+    torpedo->vy = velocity.y;
+    torpedo->vz = velocity.z;
+    torpedo->weight = station->objct->weight_in_kg;
+    if (!this->infinite_ammo) {
+        station->nb_weap--;
+    }
+    mission->playEffect(SoundEffectIds::MK82_DROP, this->position);
+    this->weaps_object.push_back(torpedo);
+    mission->onWeaponSpawned(torpedo);
 }
 
 void PSPlane::computeDrag() {

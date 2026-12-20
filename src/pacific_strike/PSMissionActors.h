@@ -39,6 +39,7 @@ private:
     void initSystems();
     bool systemLost(const std::string &zone, const std::string &name);
     void checkSystems();
+    void burnAt(const std::string &zone);
     void placeHull();
 };
 

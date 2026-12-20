@@ -643,7 +643,55 @@ void PSMission::loadMission() {
     printf("PSMission: %zu acteurs, scene globale %s, scene courante %s\n", this->actors.size(), this->global_scene != nullptr ? "presente" : "absente", this->current_scene != nullptr ? "presente" : "absente");
 }
 void PSMission::update() {
+    for (auto &smoke : this->placed_smokes) {
+        smoke.part->position.y = smoke.height;
+    }
     SCMission::update();
+    this->createSmokes();
+}
+
+void PSMission::addSmoke(Vector3D position, uint16_t azymuth) {
+    PendingSmoke smoke;
+    smoke.position = position;
+    smoke.azymuth = azymuth;
+    this->pending_smokes.push_back(smoke);
+}
+
+void PSMission::createSmokes() {
+    if (this->pending_smokes.empty()) {
+        return;
+    }
+    if (this->smoke_entity == nullptr) {
+        this->smoke_entity = this->LoadEntity("SMOKEGEN");
+    }
+    std::vector<PendingSmoke> smokes;
+    smokes.swap(this->pending_smokes);
+    if (this->smoke_entity == nullptr) {
+        printf("PSMission: SMOKEGEN introuvable\n");
+        return;
+    }
+    for (auto &smoke : smokes) {
+        MISN_PART *part = new MISN_PART();
+        part->member_name = "SMOKEGEN";
+        part->entity = this->smoke_entity;
+        part->position = smoke.position;
+        part->azymuth = smoke.azymuth;
+        part->alive = false;
+        SCMissionActors *actor = new SCMissionActors();
+        actor->actor_name = "SMOKEGEN";
+        actor->actor_id = SMOKE_ACTOR_ID;
+        actor->object = part;
+        actor->mission = this;
+        actor->is_active = false;
+        actor->is_destroyed = true;
+        actor->is_hidden = false;
+        actor->startSmokeGenerator();
+        this->actors.push_back(actor);
+        PlacedSmoke placed;
+        placed.part = part;
+        placed.height = smoke.position.y;
+        this->placed_smokes.push_back(placed);
+    }
 }
 
 SCProg *PSMission::createProg(SCMissionActors *actor, std::vector<PROG> prog, uint8_t prog_id) {

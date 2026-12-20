@@ -66,7 +66,7 @@ protected:
     float wreckRollRate(float servoStep) override;
     void onPlaneWreck(const PlaneWreckEvent &event) override;
     Vector3D gunInitialVelocity(int weapon_hard_point_id) override;
-    SCSimulatedObject *createBomb(RSEntity *weapon) override;
+    void launchTorpedo(int hardpoint, SCMission *mission);
     float groundSteeringSpeed() override;
     void updateVelocity() override;
     void rotateAttitude(float pitch_rad, float yaw_rad, float roll_rad, float dt) override;

@@ -1,6 +1,7 @@
 #include "PSMissionActors.h"
 #include "PSBrain.h"
 #include "PSEntity.h"
+#include "PSMission.h"
 
 // Radio_SendMessage_EA0E forcé : envoyé même en silence radio
 void PSMissionActors::forcedMessage(uint8_t message) {
@@ -304,7 +305,43 @@ bool PSMissionActorsShip::systemLost(const std::string &zone, const std::string 
     return system != found->second.end() && system->second == 0;
 }
 
+void PSMissionActorsShip::burnAt(const std::string &zone) {
+    const std::string bridge = "SBRIDGE";
+    RSEntity *entity = this->object->entity;
+    float center[3] = {
+        0.0f,
+        0.0f,
+        0.0f
+    };
+    bool has_bridge = false;
+    for (auto &box : entity->hit_boxes) {
+        if (box.zone == zone) {
+            center[0] = (box.minimum[0] + box.maximum[0]) / 2.0f;
+            center[1] = (box.minimum[1] + box.maximum[1]) / 2.0f;
+        }
+        if (box.zone == bridge && !has_bridge) {
+            center[2] = box.minimum[2];
+            has_bridge = true;
+        }
+    }
+    if (!has_bridge) {
+        return;
+    }
+    Vector3D origin;
+    Vector3D right;
+    Vector3D up;
+    Vector3D back;
+    SCSimulatedObject::modelFrame(this, origin, right, up, back);
+    Vector3D position = origin + right * center[0] - back * center[1] + up * center[2];
+    if (entity->explos != nullptr && entity->explos->objct != nullptr) {
+        this->mission->explosions.push_back(new SCExplosion(entity->explos->objct, position));
+    }
+    dynamic_cast<PSMission *>(this->mission)->addSmoke(position, this->object->azymuth);
+    printf("NAVIRE: %s#%d brule sur %s, fumee en (%.0f, %.0f, %.0f)\n", this->actor_name.c_str(), this->actor_id, zone.c_str(), position.x, position.y, position.z);
+}
+
 void PSMissionActorsShip::checkSystems() {
+    std::string burning;
     for (const ShipSystem &hull : HULL_SYSTEMS) {
         if (!this->systemLost(hull.zone, hull.name)) {
             continue;
@@ -313,9 +350,13 @@ void PSMissionActorsShip::checkSystems() {
             continue;
         }
         this->lost_systems.push_back(hull.name);
+        burning = hull.zone;
         this->list += hull.side * this->ship.list_step;
         this->depth += this->ship.depth_step;
         printf("NAVIRE: %s#%d perd le flanc %s, gite %.0f degres, enfoncement %.0f m\n", this->actor_name.c_str(), this->actor_id, hull.name, this->list, this->depth);
+    }
+    if (!burning.empty()) {
+        this->burnAt(burning);
     }
     if (!this->ship.present || this->state != SHIP_AFLOAT) {
         return;

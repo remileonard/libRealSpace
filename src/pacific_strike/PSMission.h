@@ -14,6 +14,7 @@ public:
     void finishScenes() override;
     RSEntity *createEntity() override;
     bool applyFlightOptions();
+    void addSmoke(Vector3D position, uint16_t azymuth);
     static bool isRunwayName(const std::string &name);
     RSEntity *createRunwayEntity(MISN_PART *part);
     SCProg *createProg(SCMissionActors *actor, std::vector<PROG> prog, uint8_t prog_id) override;
@@ -43,6 +44,19 @@ protected:
     bool musicIsPunctuation(int tune) override;
 
 private:
+    struct PendingSmoke {
+        Vector3D position;
+        uint16_t azymuth{ 0 };
+    };
+    struct PlacedSmoke {
+        MISN_PART *part{ nullptr };
+        float height{ 0.0f };
+    };
+    std::vector<PendingSmoke> pending_smokes;
+    std::vector<PlacedSmoke> placed_smokes;
+    static const uint8_t SMOKE_ACTOR_ID = 254;
+    RSEntity *smoke_entity{ nullptr };
+    void createSmokes();
     bool musicTuneLocked();
     bool musicTargetWithinRange();
 };

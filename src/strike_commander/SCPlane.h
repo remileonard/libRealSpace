@@ -187,7 +187,6 @@ protected:
     SCWeaponPredictor* weapon_predictor = nullptr;
     Vector3D applyGunSpread(Vector3D velocity, float spreadDeg);
     virtual Vector3D gunInitialVelocity(int weapon_hard_point_id);
-    virtual SCSimulatedObject *createBomb(RSEntity *weapon);
     // Trajectoire actuellement affichée
     bool is_showing_trajectory{false};
     int trajectory_display_counter{0};
