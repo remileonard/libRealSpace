@@ -12,22 +12,19 @@
 #include "../../wings_of_glory/WOGGameFlowParser.h"
 #include "R4DebugGame.h"
 #include "TerrainDiag.h"
+#include "r4/scene/isect.h"
+#include "../../r4game/R4Renderer.h"
 
 #include "r4/axes.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
+#include <set>
 #include <cstdio>
 
 namespace {
 
-const float kForestDensity[] = {
-    0.0f,
-    0.4f,
-    1.0f,
-    2.5f,
-};
 const float kShadowRanges[] = {
     0.0f,
     500.0f,
@@ -205,6 +202,91 @@ r4::ui::Color typeColor(r4::scene::NodeType t) {
     }
 }
 
+enum FaceType {
+    FACE_EDGES = 0,
+    FACE_PLAIN = 1,
+    FACE_TRANSLUCENT = 2,
+    FACE_GOURAUD = 3,
+    FACE_FLAT_LIT = 4,
+    FACE_PLAIN_ALT = 5,
+    FACE_TEXTURE_ONLY = 6,
+    FACE_TEXTURE_FLAT = 7,
+    FACE_TEXTURE_GOURAUD = 8,
+    FACE_LIT_UNREAD = 9
+};
+
+const char *faceTypeName(int type) {
+    switch (type) {
+    case FACE_EDGES:
+        return "its edges only, not lit";
+    case FACE_TRANSLUCENT:
+        return "translucent";
+    case FACE_GOURAUD:
+        return "Gouraud, lit by vertex";
+    case FACE_FLAT_LIT:
+        return "flat, lit by face";
+    case FACE_TEXTURE_ONLY:
+        return "texture alone, not lit";
+    case FACE_TEXTURE_FLAT:
+        return "texture on a flat color, lit by face";
+    case FACE_TEXTURE_GOURAUD:
+        return "texture on Gouraud, lit by vertex";
+    case FACE_LIT_UNREAD:
+        return "lit by face, drawing not read";
+    case FACE_PLAIN:
+    case FACE_PLAIN_ALT:
+    default:
+        return "plain color, not lit";
+    }
+}
+
+r4::ui::Color actorColor(const WorldScene::Item &part) {
+    if (part.player) {
+        return r4::ui::Color::rgb(1.0f, 1.0f, 0.3f);
+    }
+    if (part.friendly) {
+        return r4::ui::Color::rgb(0.35f, 0.75f, 1.0f);
+    }
+    return r4::ui::Color::rgb(1.0f, 0.35f, 0.3f);
+}
+
+r4::ui::Color sceneColor(size_t scene, float alpha) {
+    static const float colors[][3] = {
+        {
+            0.4f,
+            1.0f,
+            0.5f
+        },
+        {
+            1.0f,
+            0.55f,
+            0.95f
+        },
+        {
+            0.4f,
+            0.95f,
+            0.95f
+        },
+        {
+            1.0f,
+            0.65f,
+            0.3f
+        },
+        {
+            0.75f,
+            0.65f,
+            1.0f
+        },
+        {
+            0.8f,
+            1.0f,
+            0.3f
+        }
+    };
+    const float *color = colors[scene % (sizeof(colors) / sizeof(colors[0]))];
+    return r4::ui::Color::rgb(color[0], color[1], color[2], alpha);
+}
+
 } // namespace
 
 R4DebugObjectViewer::R4DebugObjectViewer() {
@@ -226,6 +308,11 @@ R4DebugObjectViewer::~R4DebugObjectViewer() {
     this->selection_.reset();
     this->selection_sphere_.reset();
     this->selection_box_.reset();
+    this->inspection_.reset();
+    this->edges_.reset();
+    this->face_normals_.reset();
+    this->vertex_normals_.reset();
+    this->model_nodes_.clear();
     this->renderer_.reset();
     this->device_->endHostInterop();
 }
@@ -317,8 +404,14 @@ void R4DebugObjectViewer::init(void) {
     this->top_ = r4::scene::make<r4::scene::Group>();
     this->top_->setName("view");
     this->world_ = std::make_unique<WorldScene>(assets, this->palette_, *this->renderer_);
-    this->world_->setForestDensity(kForestDensity[this->forests_]);
-    this->world_->setForestMode((r4bridge::ForestMode)this->woods_);
+    if (R4Renderer *game_renderer = R4Renderer::current()) {
+        const R4Settings &settings = game_renderer->settings();
+        this->renderer_->options().lodScale = settings.lodScale;
+        this->renderer_->options().anisotropy = settings.anisotropy;
+        this->renderer_->options().shadowStrength = settings.shadowStrength;
+        this->shadows_ = settings.shadows;
+        this->tree_shadows_ = settings.treeShadows;
+    }
     int start = 0;
     for (size_t i = 0; i < this->objects_.size(); i++) {
         if (this->objects_[i].label == "F-16DES") {
@@ -391,10 +484,11 @@ void R4DebugObjectViewer::loadObject(int index) {
     Uint64 t0 = SDL_GetPerformanceCounter();
     this->entity_ = std::make_unique<RSEntity>();
     this->entity_->InitFromRAM(o.entry->data, o.entry->size, o.label);
-    this->model_ = r4bridge::toModel(this->entity_.get(), *this->palette_.GetColorPalette(), this->palette_.ranges, this->lighting_);
+    this->model_ = r4bridge::toModel(this->entity_.get(), *this->palette_.GetColorPalette(), this->palette_.ranges, this->lighting_, r4bridge::Axes::R4, &this->face_sources_);
+    this->model_nodes_.clear();
     auto group = r4::scene::make<r4::scene::Group>();
     if (this->model_) {
-        group->addChild(this->renderer_->upload(*this->model_));
+        group->addChild(this->renderer_->upload(*this->model_, &this->model_nodes_));
     }
     this->root_ = group;
     this->load_ms_ = (SDL_GetPerformanceCounter() - t0) * 1000.0 / SDL_GetPerformanceFrequency();
@@ -402,6 +496,7 @@ void R4DebugObjectViewer::loadObject(int index) {
     if (this->bounds_.radius <= 0) {
         this->bounds_.radius = 1;
     }
+    this->makeInspection();
     this->model_vertices_ = 0;
     this->model_triangles_ = 0;
     if (this->model_) {
@@ -447,6 +542,8 @@ void R4DebugObjectViewer::loadObject(int index) {
 
 void R4DebugObjectViewer::selectObject(int index) {
     this->resetGraph();
+    this->face_selected_ = false;
+    this->faces_under_click_.clear();
     this->current_ = index;
     this->loadObject(index);
     this->target_ = this->bounds_.center;
@@ -464,10 +561,6 @@ void R4DebugObjectViewer::sunFrom(r4::Vec3 towards) {
     this->sun_elevation_ = r4::axes::pitchOf(towards);
 }
 
-float R4DebugObjectViewer::relief() const {
-    return (float)(1 << this->relief_choice_);
-}
-
 void R4DebugObjectViewer::loadWorld(int index) {
     this->current_world_ = index;
     this->world_error_.clear();
@@ -483,9 +576,6 @@ void R4DebugObjectViewer::loadWorld(int index) {
     this->world_->showBuildings(this->show_buildings_);
     if (this->world_->hasLight) {
         this->sunFrom(this->world_->lightTowards);
-    }
-    if (this->world_->terrainLightDynamic() != this->dynamic_terrain_light_ || this->world_->terrainRelief() != this->relief()) {
-        this->world_->setTerrainLight(this->dynamic_terrain_light_, this->relief());
     }
     this->show_scenes_.assign(this->world_->scenes().size() + 1, true);
     this->show_scenes_.back() = false;
@@ -573,7 +663,7 @@ void R4DebugObjectViewer::navigate(float seconds) {
             r = r4::normalize(r);
         }
         float speed = std::max(50.0f, this->distance_) * (fast ? 3.0f : 0.8f);
-        this->target_ += (f * fwd + r * side) * (speed * seconds);
+        this->moveTarget((f * fwd + r * side) * (speed * seconds));
     }
     if (turn != 0) {
         float h;
@@ -586,9 +676,23 @@ void R4DebugObjectViewer::navigate(float seconds) {
         this->distance_ *= std::exp(zoom * seconds * (fast ? 2.5f : 1.2f));
     }
     float ground = 0;
-    if (this->follow_ground_ && this->world_->groundHeight(this->target_, ground)) {
-        this->target_ = this->target_ - r4::axes::kUp * r4::axes::heightOf(this->target_) + r4::axes::kUp * ground;
+    if (this->follow_ground_ && this->world_->groundHeight(this->target_, ground) && r4::axes::heightOf(this->target_) < ground) {
+        this->target_ += r4::axes::kUp * (ground - r4::axes::heightOf(this->target_));
     }
+}
+
+void R4DebugObjectViewer::moveTarget(r4::Vec3 move) {
+    float before = 0.0f;
+    float after = 0.0f;
+    if (this->mode_ != 1 || !this->follow_ground_ || !this->world_->groundHeight(this->target_, before)) {
+        this->target_ += move;
+        return;
+    }
+    move -= r4::axes::kUp * r4::axes::heightOf(move);
+    if (this->world_->groundHeight(this->target_ + move, after)) {
+        move += r4::axes::kUp * (after - before);
+    }
+    this->target_ += move;
 }
 
 void R4DebugObjectViewer::runFrame(void) {
@@ -603,6 +707,9 @@ void R4DebugObjectViewer::runFrame(void) {
     this->last_frame_ = now;
     const float seconds = std::min(0.1f, this->frame_ms_.back() / 1000.0f);
     this->navigate(seconds);
+    if (this->world_->refreshArea()) {
+        this->resetGraph();
+    }
     this->device_->beginHostInterop();
     R4Screen::countInterop();
     this->applyRequests();
@@ -646,10 +753,12 @@ void R4DebugObjectViewer::render() {
     if (!shown) {
         return;
     }
-    if (this->top_->children().size() != 2 || this->top_->children()[0] != shown) {
+    this->updateInspection();
+    if (this->top_->children().size() != 3 || this->top_->children()[0] != shown || this->top_->children()[2] != this->inspection_) {
         this->top_->removeAllChildren();
         this->top_->addChild(shown);
         this->top_->addChild(this->selection_);
+        this->top_->addChild(this->inspection_);
     }
     if (this->graph_.selected && this->show_graph_) {
         auto *selected = const_cast<r4::scene::Node *>(this->graph_.selected);
@@ -693,25 +802,680 @@ void R4DebugObjectViewer::debugPanels(r4::ui::Context &gui, r4::ui::Rect windows
         return;
     }
     const float list_width = 230;
+    this->window_width_ = side.x + side.w;
+    this->window_height_ = side.y + side.h;
     this->listPanel(gui, rect(windows.x, windows.y, list_width, windows.h));
     this->viewControls(gui, rect(windows.x + list_width, windows.y, windows.w - list_width, windows.h));
     this->viewPanel(gui, side);
 }
 
 // the mouse on the view, between the panels: the left button turns, Shift + the left button moves, the wheel zooms
+bool R4DebugObjectViewer::partShown(const WorldScene::Item &part) const {
+    if (!this->show_parts_) {
+        return false;
+    }
+    if (part.player) {
+        return true;
+    }
+    const size_t layer = part.scene >= 0 ? (size_t)part.scene : this->show_scenes_.size() - 1;
+    return this->show_scenes_[layer];
+}
+
+r4::Vec4 R4DebugObjectViewer::toClip(r4::Vec3 point) const {
+    return this->camera_.projection * this->camera_.view * r4::Vec4(point, 1.0f);
+}
+
+r4::Vec2 R4DebugObjectViewer::toWindow(r4::Vec4 clip) const {
+    return r4::Vec2((clip.x / clip.w * 0.5f + 0.5f) * this->window_width_, (0.5f - clip.y / clip.w * 0.5f) * this->window_height_);
+}
+
+bool R4DebugObjectViewer::onScreen(r4::Vec3 point, r4::Vec2 &at) const {
+    const r4::Vec4 clip = this->toClip(point);
+    if (clip.w < this->camera_.znear) {
+        return false;
+    }
+    at = this->toWindow(clip);
+    return at.x > -100.0f && at.y > -100.0f && at.x < this->window_width_ + 100.0f && at.y < this->window_height_ + 100.0f;
+}
+
+void R4DebugObjectViewer::worldLine(r4::ui::Context &gui, r4::Vec3 from, r4::Vec3 to, r4::ui::Color color, float width) {
+    const float nearest = this->camera_.znear;
+    r4::Vec4 a = this->toClip(from);
+    r4::Vec4 b = this->toClip(to);
+    if (a.w < nearest && b.w < nearest) {
+        return;
+    }
+    if (a.w < nearest) {
+        a = a + (b - a) * ((nearest - a.w) / (b.w - a.w));
+    } else if (b.w < nearest) {
+        b = b + (a - b) * ((nearest - b.w) / (a.w - b.w));
+    }
+    const r4::Vec2 start = this->toWindow(a);
+    const r4::Vec2 end = this->toWindow(b);
+    gui.line(start.x, start.y, end.x, end.y, color, width);
+}
+
+void R4DebugObjectViewer::markerLabel(r4::ui::Context &gui, r4::Vec2 at, const std::string &text, r4::ui::Color color) {
+    const r4::ui::Color shade = r4::ui::Color::rgb(0.0f, 0.0f, 0.0f, 0.65f);
+    const r4::ui::Rect box = rect(at.x, at.y, gui.textWidth(text.c_str(), r4::ui::Font::SMALL) + 6.0f, 15.0f);
+    for (const r4::ui::Rect &other : this->marker_labels_) {
+        if (box.x < other.x + other.w && other.x < box.x + box.w && box.y < other.y + other.h && other.y < box.y + box.h) {
+            return;
+        }
+    }
+    this->marker_labels_.push_back(box);
+    gui.fill(box, shade);
+    gui.text(box.x + 3.0f, box.y + 1.0f, text.c_str(), color, r4::ui::Font::SMALL);
+}
+
+int R4DebugObjectViewer::shownLod() const {
+    if (!this->model_ || this->model_->nodes.size() < 2 || this->model_->nodes[1].kind != r4::assets::NodeKind::LOD) {
+        return 0;
+    }
+    const std::vector<float> &ranges = this->model_->nodes[1].lodRanges;
+    const float distance = r4::length(this->orbit_.eye() - this->bounds_.center) * this->renderer_->options().lodScale;
+    int shown = 0;
+    for (size_t i = 0; i + 1 < ranges.size(); i++) {
+        if (distance >= ranges[i] && distance < ranges[i + 1]) {
+            shown = (int)i;
+        }
+    }
+    return shown;
+}
+
+size_t R4DebugObjectViewer::shownNode() const {
+    if (this->model_->nodes.size() < 2 || this->model_->nodes[1].kind != r4::assets::NodeKind::LOD) {
+        return 0;
+    }
+    return (size_t)this->model_->nodes[1].children[(size_t)this->shownLod()];
+}
+
+std::vector<r4bridge::FaceSource> R4DebugObjectViewer::facesOfLod(size_t lod) const {
+    const RSEntity &entity = *this->entity_;
+    std::vector<uint16_t> keys;
+    if (lod < entity.lods.size()) {
+        keys.assign(entity.lods[lod].triangleIDs, entity.lods[lod].triangleIDs + entity.lods[lod].numTriangles);
+    } else {
+        for (size_t i = 0; i < entity.triangles.size(); i++) {
+            keys.push_back((uint16_t)i);
+        }
+    }
+    std::vector<r4bridge::FaceSource> faces;
+    for (uint16_t key : keys) {
+        r4bridge::FaceSource face;
+        face.face = key;
+        if (entity.attrs.empty()) {
+            if (key < entity.triangles.size()) {
+                faces.push_back(face);
+            }
+            face.quad = true;
+            if (key < entity.quads.size()) {
+                faces.push_back(face);
+            }
+            continue;
+        }
+        auto found = entity.attrs.find(key);
+        if (found == entity.attrs.end() || found->second == nullptr || (found->second->type != 'T' && found->second->type != 'Q')) {
+            continue;
+        }
+        face.quad = found->second->type == 'Q';
+        face.face = found->second->id;
+        faces.push_back(face);
+    }
+    return faces;
+}
+
+bool R4DebugObjectViewer::faceVertices(const r4bridge::FaceSource &face, std::vector<uint16_t> &ids) const {
+    const RSEntity &entity = *this->entity_;
+    ids.clear();
+    if (face.quad) {
+        if (face.face >= entity.quads.size()) {
+            return false;
+        }
+        ids.assign(entity.quads[face.face]->ids, entity.quads[face.face]->ids + 4);
+    } else {
+        if (face.face >= entity.triangles.size()) {
+            return false;
+        }
+        ids.assign(entity.triangles[face.face].ids, entity.triangles[face.face].ids + 3);
+    }
+    for (uint16_t id : ids) {
+        if (id >= entity.vertices.size()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+r4::Vec3 R4DebugObjectViewer::vertexPosition(uint16_t vertex) const {
+    const Point3D &v = this->entity_->vertices[vertex];
+    return r4::axes::fromYUp({ v.x, v.y, v.z });
+}
+
+r4::Vec3 R4DebugObjectViewer::faceNormal(const std::vector<uint16_t> &ids, size_t first, size_t second) const {
+    const r4::Vec3 a = this->vertexPosition(ids[0]);
+    const r4::Vec3 b = this->vertexPosition(ids[first]);
+    const r4::Vec3 c = this->vertexPosition(ids[second]);
+    const r4::Vec3 normal = r4::cross(a - b, c - b);
+    const float length = r4::length(normal);
+    return length > 0.0f ? normal / length : normal;
+}
+
+void R4DebugObjectViewer::addInspection(r4::scene::Switch &layer, const r4::assets::Mesh &lines) {
+    r4::assets::Material material;
+    material.name = "inspection";
+    material.shading = r4::assets::Shading::UNLIT;
+    material.vertexColors = true;
+    material.castShadows = false;
+    auto geode = r4::scene::make<r4::scene::Geode>();
+    if (!lines.indices.empty()) {
+        geode->addDrawable({ this->renderer_->uploadMesh(lines), this->renderer_->createMaterial(material) });
+    }
+    layer.addChild(geode);
+}
+
+void R4DebugObjectViewer::makeInspection() {
+    const uint32_t edge_color = this->light_edges_ ? 0xffffffffu : 0xff000000u;
+    const uint32_t face_normal_color = 0xffffff40u;
+    const uint32_t vertex_normal_color = 0xff40ffffu;
+    const float normal_length = this->bounds_.radius * 0.05f;
+    this->inspection_ = r4::scene::make<r4::scene::Group>();
+    this->inspection_->setName("inspection");
+    this->edges_ = r4::scene::make<r4::scene::Switch>();
+    this->face_normals_ = r4::scene::make<r4::scene::Switch>();
+    this->vertex_normals_ = r4::scene::make<r4::scene::Switch>();
+    this->inspection_->addChild(this->edges_);
+    this->inspection_->addChild(this->face_normals_);
+    this->inspection_->addChild(this->vertex_normals_);
+    if (!this->model_) {
+        return;
+    }
+    std::vector<r4::Vec3> vertex_normals(this->entity_->vertices.size(), r4::Vec3(0.0f, 0.0f, 0.0f));
+    std::vector<uint16_t> ids;
+    for (size_t i = 0; i < this->entity_->triangles.size() + this->entity_->quads.size(); i++) {
+        r4bridge::FaceSource face;
+        face.quad = i >= this->entity_->triangles.size();
+        face.face = (uint16_t)(face.quad ? i - this->entity_->triangles.size() : i);
+        if (!this->faceVertices(face, ids)) {
+            continue;
+        }
+        for (size_t k = 1; k + 1 < ids.size(); k++) {
+            const r4::Vec3 normal = this->faceNormal(ids, k, k + 1);
+            vertex_normals[ids[0]] += normal;
+            vertex_normals[ids[k]] += normal;
+            vertex_normals[ids[k + 1]] += normal;
+        }
+    }
+    const size_t levels = std::max<size_t>(1, this->entity_->lods.size());
+    for (size_t level = 0; level < levels; level++) {
+        r4::assets::Mesh edges;
+        r4::assets::Mesh face_normals;
+        r4::assets::Mesh normals_of_vertices;
+        edges.primitive = r4::assets::Primitive::LINES;
+        face_normals.primitive = r4::assets::Primitive::LINES;
+        normals_of_vertices.primitive = r4::assets::Primitive::LINES;
+        std::set<std::pair<uint16_t, uint16_t>> drawn_edges;
+        std::set<uint16_t> drawn_vertices;
+        for (const r4bridge::FaceSource &face : this->facesOfLod(level)) {
+            if (!this->faceVertices(face, ids)) {
+                continue;
+            }
+            r4::Vec3 center(0.0f, 0.0f, 0.0f);
+            for (size_t k = 0; k < ids.size(); k++) {
+                const uint16_t from = ids[k];
+                const uint16_t to = ids[(k + 1) % ids.size()];
+                center += this->vertexPosition(from) / (float)ids.size();
+                if (drawn_edges.insert(std::minmax(from, to)).second) {
+                    addLine(edges, this->vertexPosition(from), this->vertexPosition(to), edge_color);
+                }
+                const float length = r4::length(vertex_normals[from]);
+                if (length > 0.0f && drawn_vertices.insert(from).second) {
+                    addLine(normals_of_vertices, this->vertexPosition(from), this->vertexPosition(from) + vertex_normals[from] * (normal_length / length), vertex_normal_color);
+                }
+            }
+            addLine(face_normals, center, center + this->faceNormal(ids, 1, 2) * normal_length, face_normal_color);
+        }
+        edges.computeBounds();
+        face_normals.computeBounds();
+        normals_of_vertices.computeBounds();
+        this->addInspection(*this->edges_, edges);
+        this->addInspection(*this->face_normals_, face_normals);
+        this->addInspection(*this->vertex_normals_, normals_of_vertices);
+    }
+}
+
+void R4DebugObjectViewer::updateInspection() {
+    const float nearer = 0.999f;
+    const bool shown = this->mode_ == 0 && this->model_;
+    const int none = r4::scene::Switch::kNone;
+    const int lod = shown ? this->shownLod() : 0;
+    this->edges_->setValue(shown && this->show_edges_ ? lod : none);
+    this->face_normals_->setValue(shown && this->show_face_normals_ ? lod : none);
+    this->vertex_normals_->setValue(shown && this->show_vertex_normals_ ? lod : none);
+    this->inspection_->setMatrix(r4::translate(this->camera_.position) * r4::scale(r4::Vec3(nearer)) * r4::translate(-this->camera_.position));
+}
+
+void R4DebugObjectViewer::watchClick(r4::ui::Context &gui, r4::ui::Rect area) {
+    const float still = 3.0f;
+    const bool down = (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) != 0;
+    if (down && !this->mouse_down_) {
+        this->press_in_view_ = gui.hovered(area);
+        this->press_x_ = gui.mouseX();
+        this->press_y_ = gui.mouseY();
+    }
+    const bool released = !down && this->mouse_down_ && this->press_in_view_;
+    this->mouse_down_ = down;
+    if (this->mode_ != 0 || !released) {
+        return;
+    }
+    if (std::abs(gui.mouseX() - this->press_x_) < still && std::abs(gui.mouseY() - this->press_y_) < still) {
+        this->pickFace(gui.mouseX(), gui.mouseY());
+    }
+}
+
+void R4DebugObjectViewer::pickFace(float x, float y) {
+    this->faces_under_click_.clear();
+    this->face_selected_ = false;
+    if (!this->model_) {
+        return;
+    }
+    const r4::Vec4 far_point = glm::inverse(this->camera_.projection * this->camera_.view) * r4::Vec4(x / this->window_width_ * 2.0f - 1.0f, 1.0f - y / this->window_height_ * 2.0f, 1.0f, 1.0f);
+    const r4::Vec3 through(far_point.x / far_point.w, far_point.y / far_point.w, far_point.z / far_point.w);
+    const float reach = r4::length(this->camera_.position - this->bounds_.center) + this->bounds_.radius * 2.0f;
+    const r4::scene::Segment segment = r4::scene::ray(this->camera_.position, through - this->camera_.position, reach);
+    const size_t node = this->shownNode();
+    for (const r4::scene::Hit &hit : r4::scene::intersectAll(*this->model_nodes_[node], segment, 0xffffffffu, r4::scene::Faces::SHOWN)) {
+        const int mesh = this->model_->nodes[node].meshes[(size_t)hit.drawable];
+        const r4bridge::FaceSource face = this->face_sources_[(size_t)mesh][hit.triangle];
+        if (std::find(this->faces_under_click_.begin(), this->faces_under_click_.end(), face) == this->faces_under_click_.end()) {
+            this->faces_under_click_.push_back(face);
+        }
+    }
+    if (!this->faces_under_click_.empty()) {
+        this->selectFace(this->faces_under_click_.front());
+    }
+}
+
+void R4DebugObjectViewer::selectFace(const r4bridge::FaceSource &face) {
+    this->selected_face_ = face;
+    this->face_selected_ = true;
+    this->open_face_ = true;
+    printf("R4DebugObjectViewer: polygon of %s\n", this->objects_[(size_t)this->current_].label.c_str());
+    for (const auto &line : this->faceRows()) {
+        printf("  %s: %s\n", line.first.c_str(), line.second.c_str());
+    }
+}
+
+void R4DebugObjectViewer::drawSelectedFace(r4::ui::Context &gui) {
+    std::vector<uint16_t> ids;
+    if (!this->face_selected_ || !this->entity_ || !this->faceVertices(this->selected_face_, ids)) {
+        return;
+    }
+    const r4::ui::Color color = r4::ui::Color::rgb(1.0f, 0.9f, 0.2f);
+    const r4::ui::Color fill = r4::ui::Color::rgb(1.0f, 0.9f, 0.2f, 0.25f);
+    const r4::ui::Color normal_color = r4::ui::Color::rgb(0.3f, 1.0f, 1.0f);
+    std::vector<r4::Vec2> points;
+    r4::Vec3 center(0.0f, 0.0f, 0.0f);
+    for (size_t k = 0; k < ids.size(); k++) {
+        const r4::Vec3 from = this->vertexPosition(ids[k]);
+        center += from / (float)ids.size();
+        this->worldLine(gui, from, this->vertexPosition(ids[(k + 1) % ids.size()]), color, 2.5f);
+        r4::Vec2 at;
+        if (this->onScreen(from, at)) {
+            points.push_back(at);
+            gui.fillCircle(at.x, at.y, 3.5f, color);
+        }
+    }
+    if (points.size() == ids.size()) {
+        for (size_t k = 1; k + 1 < points.size(); k++) {
+            gui.triangle(points[0].x, points[0].y, points[k].x, points[k].y, points[k + 1].x, points[k + 1].y, fill);
+        }
+        for (size_t k = 0; k < points.size(); k++) {
+            this->markerLabel(gui, r4::Vec2(points[k].x + 6.0f, points[k].y - 16.0f), fmt("%zu: vertex %u", k, (unsigned)ids[k]), color);
+        }
+    }
+    this->worldLine(gui, center, center + this->faceNormal(ids, 1, 2) * (this->bounds_.radius * 0.1f), normal_color, 2.0f);
+}
+
+std::vector<std::pair<std::string, std::string>> R4DebugObjectViewer::faceRows() const {
+    std::vector<std::pair<std::string, std::string>> rows;
+    std::vector<uint16_t> ids;
+    if (!this->face_selected_ || !this->faceVertices(this->selected_face_, ids)) {
+        return rows;
+    }
+    const RSEntity &entity = *this->entity_;
+    const r4bridge::FaceSource &face = this->selected_face_;
+    const uint8_t property = face.quad ? entity.quads[face.face]->property : entity.triangles[face.face].property;
+    const uint8_t color = face.quad ? entity.quads[face.face]->color : entity.triangles[face.face].color;
+    const uint8_t *flags = face.quad ? entity.quads[face.face]->flags : entity.triangles[face.face].flags;
+    const uint8_t drawn = (uint8_t)(face.quad || property == RSEntity::SC_TRANSPARENT ? color - 1 : color);
+    const Texel &rgb = this->paletteColor(drawn);
+    rows.push_back(row("Polygon", fmt("%s %u", face.quad ? "quad" : "triangle", (unsigned)face.face)));
+    rows.push_back(row("Type (property)", fmt("%d: %s", property, faceTypeName(property))));
+    rows.push_back(row("Color", fmt("%d, drawn %d (R %d G %d B %d)", color, drawn, rgb.r, rgb.g, rgb.b)));
+    rows.push_back(row("Flags", fmt("%d, %d, %d", flags[0], flags[1], flags[2])));
+    for (const auto &attribute : entity.attrs) {
+        const Attr *a = attribute.second;
+        if (a != nullptr && a->id == face.face && a->type == (face.quad ? 'Q' : 'T')) {
+            rows.push_back(row("ATTR", fmt("line %u, type %c, values %d and %d", (unsigned)attribute.first, a->type, a->props1, a->props2)));
+        }
+    }
+    std::string levels;
+    for (size_t level = 0; level < std::max<size_t>(1, entity.lods.size()); level++) {
+        const std::vector<r4bridge::FaceSource> faces = this->facesOfLod(level);
+        if (std::find(faces.begin(), faces.end(), face) != faces.end()) {
+            levels += (levels.empty() ? "" : ", ") + std::to_string(level);
+        }
+    }
+    rows.push_back(row("In the LODs", fmt("%s (shown: %d)", levels.empty() ? "none" : levels.c_str(), this->shownLod())));
+    for (size_t k = 0; k < ids.size(); k++) {
+        const Point3D &v = entity.vertices[ids[k]];
+        rows.push_back(row(fmt("%zu: vertex %u", k, (unsigned)ids[k]), fmt("X %.3f  Y %.3f  Z %.3f", v.x, v.y, v.z)));
+    }
+    const r4::Vec3 normal = this->faceNormal(ids, 1, 2);
+    rows.push_back(row("Normal", fmt("X %.3f  Y %.3f  Z %.3f", normal.x, normal.z, -normal.y)));
+    float surface = 0.0f;
+    for (size_t k = 1; k + 1 < ids.size(); k++) {
+        const r4::Vec3 origin = this->vertexPosition(ids[0]);
+        surface += r4::length(r4::cross(this->vertexPosition(ids[k]) - origin, this->vertexPosition(ids[k + 1]) - origin)) * 0.5f;
+    }
+    rows.push_back(row("Surface", fmt("%.3f m2", surface)));
+    if (face.quad) {
+        const float cosine = std::clamp(r4::dot(normal, this->faceNormal(ids, 2, 3)), -1.0f, 1.0f);
+        rows.push_back(row("Fold of the quad", fmt("%.1f degrees", std::acos(cosine) * 180.0f / 3.14159265f)));
+    }
+    if (!face.quad) {
+        for (const uvxyEntry &uv : entity.uvs) {
+            if (uv.triangleID == face.face) {
+                rows.push_back(row("Texture", this->textureText(uv.textureID, uv.uvs, 3)));
+            }
+        }
+    } else {
+        for (const qmapuvxyEntry *uv : entity.qmapuvs) {
+            if (uv != nullptr && uv->triangleID == face.face) {
+                rows.push_back(row("Texture", this->textureText(uv->textureID, uv->uvs, 4)));
+            }
+        }
+    }
+    const size_t node = this->shownNode();
+    for (int mesh : this->model_->nodes[node].meshes) {
+        const std::vector<r4bridge::FaceSource> &sources = this->face_sources_[(size_t)mesh];
+        if (std::find(sources.begin(), sources.end(), face) != sources.end()) {
+            rows.push_back(row("Drawn by", this->model_->meshes[(size_t)mesh].name));
+        }
+    }
+    return rows;
+}
+
+std::string R4DebugObjectViewer::textureText(uint16_t texture, const UV *uvs, int count) const {
+    std::string text;
+    if (texture < this->entity_->images.size() && this->entity_->images[texture] != nullptr) {
+        const RSImage *image = this->entity_->images[texture];
+        text = fmt("%u %s %dx%d, uv", (unsigned)texture, image->name, (int)image->width, (int)image->height);
+    } else {
+        text = fmt("%u (no image), uv", (unsigned)texture);
+    }
+    for (int k = 0; k < count; k++) {
+        text += fmt(" (%d, %d)", uvs[k].u, uvs[k].v);
+    }
+    return text;
+}
+
+const Texel &R4DebugObjectViewer::paletteColor(uint8_t index) const {
+    return const_cast<RSPalette &>(this->palette_).GetColorPalette()->colors[index];
+}
+
+void R4DebugObjectViewer::facePanel(r4::ui::Context &gui) {
+    const std::vector<std::pair<std::string, std::string>> rows = this->faceRows();
+    if (rows.empty()) {
+        gui.message("Click on the object to select a polygon.");
+        return;
+    }
+    const float swatch_height = 18.0f;
+    const bool quad = this->selected_face_.quad;
+    const uint16_t face = this->selected_face_.face;
+    const uint8_t property = quad ? this->entity_->quads[face]->property : this->entity_->triangles[face].property;
+    const uint8_t color = quad ? this->entity_->quads[face]->color : this->entity_->triangles[face].color;
+    const Texel &rgb = this->paletteColor((uint8_t)(quad || property == RSEntity::SC_TRANSPARENT ? color - 1 : color));
+    gui.fill(gui.next(swatch_height), r4::ui::Color{ rgb.r, rgb.g, rgb.b, 255 });
+    gui.table(rows);
+    if (gui.button("Copy the Information")) {
+        std::string text = "Object " + this->objects_[(size_t)this->current_].label + "\n";
+        for (const auto &line : rows) {
+            text += line.first + ": " + line.second + "\n";
+        }
+        SDL_SetClipboardText(text.c_str());
+    }
+    for (const uvxyEntry &uv : this->entity_->uvs) {
+        if (!quad && uv.triangleID == face) {
+            this->faceTexture(gui, uv.textureID);
+        }
+    }
+    for (const qmapuvxyEntry *uv : this->entity_->qmapuvs) {
+        if (quad && uv != nullptr && uv->triangleID == face) {
+            this->faceTexture(gui, uv->textureID);
+        }
+    }
+    if (this->faces_under_click_.size() > 1) {
+        gui.label("Polygons under the click, from the nearest", r4::ui::Font::SMALL);
+        const std::vector<r4bridge::FaceSource> faces = this->faces_under_click_;
+        for (const r4bridge::FaceSource &other : faces) {
+            if (gui.selectable(fmt("%s %u", other.quad ? "quad" : "triangle", (unsigned)other.face).c_str(), other == this->selected_face_)) {
+                this->selectFace(other);
+            }
+        }
+    }
+}
+
+void R4DebugObjectViewer::faceTexture(r4::ui::Context &gui, uint16_t texture) {
+    if (texture >= this->entity_->images.size() || this->entity_->images[texture] == nullptr) {
+        return;
+    }
+    const std::string name = this->entity_->images[texture]->name;
+    for (const Thumb &thumb : this->thumbs_) {
+        if (thumb.name == name) {
+            gui.image(thumb.texture, (float)thumb.width / (float)thumb.height, 120.0f);
+            return;
+        }
+    }
+}
+
+void R4DebugObjectViewer::drawMarkers(r4::ui::Context &gui) {
+    this->marker_labels_.clear();
+    if (this->mode_ == 0) {
+        this->drawSelectedFace(gui);
+        return;
+    }
+    if (this->current_world_ < 0) {
+        return;
+    }
+    if (this->show_area_markers_) {
+        this->drawAreas(gui);
+    }
+    if (this->show_scene_markers_) {
+        this->drawScenes(gui);
+    }
+    if (this->show_actor_markers_) {
+        this->drawActors(gui);
+    }
+}
+
+void R4DebugObjectViewer::drawAreas(r4::ui::Context &gui) {
+    const int meridian_points = 48;
+    const r4::ui::Color color = r4::ui::Color::rgb(1.0f, 0.85f, 0.2f);
+    const r4::ui::Color faint = r4::ui::Color::rgb(1.0f, 0.85f, 0.2f, 0.4f);
+    for (const WorldScene::AreaShape &shape : this->world_->areaShapes()) {
+        const r4::Vec3 up = r4::axes::kUp * shape.height;
+        const size_t count = shape.outline.size();
+        const size_t posts = std::max<size_t>(1, count / 8);
+        for (size_t i = 0; i < count; i++) {
+            const r4::Vec3 from = shape.outline[i];
+            const r4::Vec3 to = shape.outline[(i + 1) % count];
+            this->worldLine(gui, from, to, color, 2.0f);
+            if (shape.height > 0.0f) {
+                this->worldLine(gui, from + up, to + up, faint, 1.0f);
+                if (i % posts == 0) {
+                    this->worldLine(gui, from, from + up, faint, 1.0f);
+                }
+            }
+        }
+        for (int i = 0; i < meridian_points && shape.sphere_radius > 0.0f; i++) {
+            const float a = 2.0f * 3.14159265f * (float)i / (float)meridian_points;
+            const float b = 2.0f * 3.14159265f * (float)(i + 1) / (float)meridian_points;
+            const r4::Vec3 from = r4::axes::kUp * std::sin(a);
+            const r4::Vec3 to = r4::axes::kUp * std::sin(b);
+            this->worldLine(gui, shape.center + (r4::axes::kRight * std::cos(a) + from) * shape.sphere_radius, shape.center + (r4::axes::kRight * std::cos(b) + to) * shape.sphere_radius, faint, 1.0f);
+            this->worldLine(gui, shape.center + (r4::axes::kForward * std::cos(a) + from) * shape.sphere_radius, shape.center + (r4::axes::kForward * std::cos(b) + to) * shape.sphere_radius, faint, 1.0f);
+        }
+        r4::Vec2 at;
+        if (this->onScreen(shape.center, at)) {
+            gui.line(at.x - 8.0f, at.y, at.x + 8.0f, at.y, color, 2.0f);
+            gui.line(at.x, at.y - 8.0f, at.x, at.y + 8.0f, color, 2.0f);
+            this->markerLabel(gui, r4::Vec2(at.x + 10.0f, at.y - 18.0f), shape.label, color);
+        }
+    }
+}
+
+void R4DebugObjectViewer::drawScenes(r4::ui::Context &gui) {
+    const float line_height = 16.0f;
+    const std::vector<WorldScene::Scene> &scenes = this->world_->scenes();
+    std::map<int, int> rows;
+    for (size_t s = 0; s < scenes.size(); s++) {
+        if (!this->show_scenes_[s]) {
+            continue;
+        }
+        const WorldScene::Scene &scene = scenes[s];
+        const r4::ui::Color color = sceneColor(s, 1.0f);
+        const r4::ui::Color link = sceneColor(s, 0.45f);
+        r4::Vec3 center(0.0f, 0.0f, 0.0f);
+        if (scene.area >= 0) {
+            center = this->world_->areaShapes()[(size_t)scene.area].center;
+        } else {
+            for (const WorldScene::Item &part : this->world_->parts()) {
+                if (part.scene == (int)s) {
+                    center += part.position / (float)scene.parts;
+                }
+            }
+        }
+        for (const WorldScene::Item &part : this->world_->parts()) {
+            if (part.scene == (int)s && this->partShown(part)) {
+                this->worldLine(gui, center, part.position, link, 1.0f);
+            }
+        }
+        r4::Vec2 at;
+        if (!this->onScreen(center, at)) {
+            continue;
+        }
+        const int row = rows[scene.area]++;
+        const std::string label = fmt("Scene %zu: %zu actors%s%s", s, scene.parts, scene.area < 0 ? ", no area" : "", scene.enabled ? "" : ", disabled");
+        gui.fillCircle(at.x, at.y, 4.0f, color);
+        this->markerLabel(gui, r4::Vec2(at.x + 10.0f, at.y + line_height * (float)row), label, color);
+    }
+}
+
+void R4DebugObjectViewer::drawActors(r4::ui::Context &gui) {
+    const float reach = 9.0f;
+    const WorldScene::Item *pointed = nullptr;
+    for (const WorldScene::Item &part : this->world_->parts()) {
+        r4::Vec2 at;
+        if (!this->partShown(part) || !this->onScreen(part.position, at)) {
+            continue;
+        }
+        this->drawActor(gui, part);
+        const r4::ui::Rect box = rect(at.x - reach, at.y - reach, reach * 2.0f, reach * 2.0f);
+        if (gui.clickable(&part, box)) {
+            this->target_ = part.position;
+            this->distance_ = std::max(part.radius * 4.0f, 60.0f);
+        }
+        if (gui.hovered(box)) {
+            pointed = &part;
+        }
+    }
+    if (pointed != nullptr) {
+        this->drawActorDetails(gui, *pointed);
+    }
+}
+
+void R4DebugObjectViewer::drawActor(r4::ui::Context &gui, const WorldScene::Item &part) {
+    const r4::ui::Color black = r4::ui::Color::rgb(0.0f, 0.0f, 0.0f);
+    const r4::ui::Color color = actorColor(part);
+    r4::Vec2 at;
+    this->onScreen(part.position, at);
+    float ground = 0.0f;
+    if (part.aircraft && this->world_->groundHeight(part.position, ground)) {
+        const r4::Vec3 foot = part.position + r4::axes::kUp * (ground - r4::axes::heightOf(part.position));
+        this->worldLine(gui, part.position, foot, color, 1.0f);
+    }
+    if (part.aircraft) {
+        const float heading = r4::radians(part.heading);
+        const r4::Vec3 nose = r4::axes::kRight * std::sin(heading) + r4::axes::kForward * std::cos(heading);
+        const r4::Vec4 ahead = this->toClip(part.position + nose * std::max(1.0f, this->distance_ * 0.01f));
+        r4::Vec2 direction(0.0f, -1.0f);
+        if (ahead.w >= this->camera_.znear) {
+            const r4::Vec2 moved = this->toWindow(ahead) - at;
+            const float length = std::sqrt(moved.x * moved.x + moved.y * moved.y);
+            if (length > 0.01f) {
+                direction = moved / length;
+            }
+        }
+        const r4::Vec2 across(-direction.y, direction.x);
+        for (int pass = 0; pass < 2; pass++) {
+            const float size = pass == 0 ? 10.0f : 7.5f;
+            const r4::Vec2 tip = at + direction * (size * 1.2f);
+            const r4::Vec2 left = at - direction * size * 0.8f + across * size * 0.8f;
+            const r4::Vec2 right = at - direction * size * 0.8f - across * size * 0.8f;
+            gui.triangle(tip.x, tip.y, left.x, left.y, right.x, right.y, pass == 0 ? black : color);
+        }
+    } else {
+        gui.fill(rect(at.x - 6.0f, at.y - 6.0f, 12.0f, 12.0f), black);
+        gui.fill(rect(at.x - 4.5f, at.y - 4.5f, 9.0f, 9.0f), color);
+    }
+    if (this->show_actor_names_) {
+        this->markerLabel(gui, r4::Vec2(at.x + 10.0f, at.y - 7.0f), part.name, color);
+    }
+}
+
+void R4DebugObjectViewer::drawActorDetails(r4::ui::Context &gui, const WorldScene::Item &part) {
+    const float line_height = 16.0f;
+    const r4::ui::Color shade = r4::ui::Color::rgb(0.05f, 0.05f, 0.08f, 0.92f);
+    const r4::ui::Color text = r4::ui::Color::rgb(0.95f, 0.95f, 0.95f);
+    std::vector<std::string> lines;
+    lines.push_back(fmt("%s, part %d", part.name.c_str(), part.id));
+    lines.push_back(fmt("team %d%s", part.team, part.player ? "" : part.friendly ? ", side of the player" : ", other side"));
+    lines.push_back(part.scene >= 0 ? fmt("scene %d%s", part.scene, part.by_script ? ", by its scripts" : "") : std::string("no scene"));
+    lines.push_back(part.area >= 0 ? fmt("area %d%s", part.area, part.from_player ? ", placed from the player" : "") : std::string(part.from_player ? "no area, placed from the player" : "no area"));
+    lines.push_back(fmt("X %.0f  Y %.0f  Z %.0f m", part.position.x, part.position.z, -part.position.y));
+    lines.push_back(fmt("heading %.0f, speed %d m/s", part.heading, part.speed));
+    if (!part.found) {
+        lines.push_back("no model in the TRE");
+    }
+    float width = 0.0f;
+    for (const std::string &line : lines) {
+        width = std::max(width, gui.textWidth(line.c_str()));
+    }
+    const r4::ui::Rect box = rect(gui.mouseX() + 16.0f, gui.mouseY() + 12.0f, width + 12.0f, line_height * (float)lines.size() + 8.0f);
+    gui.fill(box, shade);
+    gui.rect(box, actorColor(part));
+    for (size_t i = 0; i < lines.size(); i++) {
+        gui.text(box.x + 6.0f, box.y + 4.0f + line_height * (float)i, lines[i].c_str(), text);
+    }
+}
+
 void R4DebugObjectViewer::viewControls(r4::ui::Context &gui, r4::ui::Rect area) {
     gui.beginCanvas("view3d", area);
+    this->drawMarkers(gui);
     float dx = 0;
     float dy = 0;
     if (gui.drag(this, area, dx, dy)) {
         const bool pan = (SDL_GetModState() & KMOD_SHIFT) != 0;
         if (pan) {
             float k = this->distance_ * 0.0015f;
-            this->target_ += this->orbit_.right() * (-dx * k) + this->orbit_.up() * (dy * k);
+            this->moveTarget(this->orbit_.right() * (-dx * k) + this->orbit_.up() * (dy * k));
         } else {
             this->orbit_.turn(dx * 0.4f, dy * 0.4f);
         }
     }
+    this->watchClick(gui, area);
     const float notches = gui.wheel(area);
     if (notches != 0) {
         this->distance_ *= std::exp(-notches * 0.12f);
@@ -874,6 +1638,14 @@ void R4DebugObjectViewer::viewPanel(r4::ui::Context &gui, r4::ui::Rect area) {
         gui.columns(2);
         gui.toggle("Wireframe", this->wireframe_);
         gui.toggle("Textures", renderer.options().textures);
+        if (this->mode_ == 0) {
+            gui.toggle("Polygon Edges", this->show_edges_);
+            if (gui.toggle("Light Edges", this->light_edges_)) {
+                this->request_reload_ = true;
+            }
+            gui.toggle("Face Normals", this->show_face_normals_);
+            gui.toggle("Vertex Normals", this->show_vertex_normals_);
+        }
         gui.columns(1);
         if (gui.toggle("Flat Shading", this->flat_)) {
             renderer.options().flatShading = this->flat_;
@@ -953,18 +1725,9 @@ void R4DebugObjectViewer::viewPanel(r4::ui::Context &gui, r4::ui::Rect area) {
         gui.slider("Sun Heading", this->sun_heading_, -180, 180, "%.0f");
         gui.slider("Sun Elevation", this->sun_elevation_, -10, 90, "%.0f");
         if (in_world) {
-            gui.columns(2);
             if (gui.button("World's Light", this->world_->hasLight)) {
                 this->sunFrom(this->world_->lightTowards);
             }
-            if (gui.toggle("Lit Terrain", this->dynamic_terrain_light_)) {
-                this->world_->setTerrainLight(this->dynamic_terrain_light_, this->relief());
-            }
-            gui.columns(1);
-            if (this->dynamic_terrain_light_ && gui.menu("Relief of the Light", this->relief_choice_, names("x1 (as it is)", "x2", "x4", "x8", "x16"))) {
-                this->world_->setTerrainLight(true, this->relief());
-            }
-            gui.label(this->dynamic_terrain_light_ ? "terrain: its ramps lit by the sun" : "terrain: the light of the data (RSArea)", r4::ui::Font::SMALL);
         }
         gui.toggle("Cast Shadows", this->shadows_);
         if (this->shadows_) {
@@ -1023,12 +1786,13 @@ void R4DebugObjectViewer::viewPanel(r4::ui::Context &gui, r4::ui::Rect area) {
                 world.setOnGround(this->on_ground_);
             }
             gui.columns(1);
-            if (gui.menu("Forest Source", this->woods_, names("Green Terrain + Noise", "Woods of the Textures"))) {
-                world.setForestMode((r4bridge::ForestMode)this->woods_);
-            }
-            if (gui.menu("Forest Density", this->forests_, names("None", "Sparse", "Normal", "Dense"))) {
-                world.setForestDensity(kForestDensity[this->forests_]);
-            }
+            gui.label("Markers (always the same size on the screen)", r4::ui::Font::SMALL);
+            gui.columns(2);
+            gui.toggle("Actor Markers", this->show_actor_markers_);
+            gui.toggle("Actor Names", this->show_actor_names_);
+            gui.toggle("Area Markers", this->show_area_markers_);
+            gui.toggle("Scene Markers", this->show_scene_markers_);
+            gui.columns(1);
             if (gui.menu("Terrain Detail", this->terrain_lod_, names("By Distance (LOD)", "Fine (400 per block)", "Medium (100)", "Coarse (25)"))) {
                 world.setTerrainLod(this->terrain_lod_);
             }
@@ -1047,7 +1811,7 @@ void R4DebugObjectViewer::viewPanel(r4::ui::Context &gui, r4::ui::Rect area) {
             rows.push_back(row("Terrain textures", fmt("%zu", world.terrainTextures)));
             rows.push_back(row("Runway triangles", fmt("%zu", world.overlayTriangles)));
             rows.push_back(row("Buildings", fmt("%zu", world.buildings)));
-            rows.push_back(row("Trees (chunks of 2 km)", fmt("%zu (%zu)", world.forestTrees, world.forestChunks)));
+            rows.push_back(row("Trees (config.ini)", fmt("%zu", world.forestTrees)));
             rows.push_back(row("Map objects", fmt("%zu", world.mapObjects().size())));
             rows.push_back(row("Mission parts", fmt("%zu", world.parts().size())));
             rows.push_back(row("Objects not in the TRE", fmt("%zu", missing)));
@@ -1082,19 +1846,13 @@ void R4DebugObjectViewer::viewPanel(r4::ui::Context &gui, r4::ui::Rect area) {
             this->itemList(gui, world.mapObjects());
         }
     }
+    if (this->mode_ == 0 && this->entity_ && gui.section("Polygon", this->open_face_)) {
+        this->facePanel(gui);
+    }
     if (this->mode_ == 0 && this->entity_ && gui.section("Object", this->open_object_)) {
         const ObjectEntry &o = this->objects_[this->current_];
         const float eye_distance = r4::length(this->orbit_.eye() - this->bounds_.center);
-        int shown_lod = 0;
-        if (this->model_ && this->model_->nodes.size() > 1 && this->model_->nodes[1].kind == r4::assets::NodeKind::LOD) {
-            const std::vector<float> &ranges = this->model_->nodes[1].lodRanges;
-            float d = eye_distance * renderer.options().lodScale;
-            for (size_t i = 0; i + 1 < ranges.size(); i++) {
-                if (d >= ranges[i] && d < ranges[i + 1]) {
-                    shown_lod = (int)i;
-                }
-            }
-        }
+        const int shown_lod = this->shownLod();
         std::vector<std::pair<std::string, std::string>> rows;
         rows.push_back(row("File", fmt("%s, %u bytes", o.label.c_str(), (unsigned)o.entry->size)));
         rows.push_back(row("Vertices", fmt("%zu", this->entity_->vertices.size())));

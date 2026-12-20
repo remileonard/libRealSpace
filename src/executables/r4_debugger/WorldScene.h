@@ -5,6 +5,7 @@
 
 #include "../../r4bridge/R4Bridge.h"
 #include "../../r4bridge/R4World.h"
+#include "../../r4game/R4WOGDecor.h"
 
 #include "r4/render/renderer.h"
 #include "r4/scene/node.h"
@@ -56,14 +57,7 @@ public:
     bool load(const WorldEntry &entry, std::string &error);
     // 0 by distance (the LOD nodes), 1..3 a fixed level everywhere (the world_detail of the game)
     void setTerrainLod(int mode);
-    // baked (the colors of RSArea) or dynamic (the sun on normals from the relief)
-    void setTerrainLight(bool dynamic, float relief = 4);
-    float terrainRelief() const {
-        return terrainRelief_;
-    }
-    bool terrainLightDynamic() const {
-        return terrainDynamic_;
-    }
+    bool refreshArea();
     // R4nkine's axes; false out of the map
     bool groundHeight(r4::Vec3 p, float &height) const;
     // the map, without the skirts that run to the edge of the world
@@ -89,20 +83,7 @@ public:
     void showForests(bool on);
     void showBuildings(bool on);
     size_t buildings = 0; // in the cities
-    // 0: none
-    void setForestDensity(float density);
-    void setForestMode(r4bridge::ForestMode mode);
-    r4bridge::ForestMode forestMode() const {
-        return forestMode_;
-    }
-    float forestDensity() const {
-        return forestDensity_;
-    }
     size_t forestTrees = 0;
-    size_t forestChunks = 0;
-    // the detailed trees up to the first distance, the simple ones up to the second
-    const float kTreeNear = 1500;
-    const float kTreeFar = 6000;
     // scene -1: the parts of no scene
     void showScene(int scene, bool on);
 
@@ -112,10 +93,32 @@ public:
         float radius;
         bool found;     // its object is in the TRE
         int scene = -2; // the scene that makes it appear; -1: none, -2: not a part
+        int id = -1;
+        int team = -1;
+        int area = -1;
+        int speed = 0;
+        float heading = 0;
+        bool player = false;
+        bool friendly = false;
+        bool aircraft = false;
+        bool from_player = false;
+        bool by_script = false;
     };
+    struct AreaShape {
+        std::string label;
+        r4::Vec3 center{0, 0, 0};
+        std::vector<r4::Vec3> outline;
+        float height = 0;
+        float sphere_radius = 0;
+    };
+    const std::vector<AreaShape> &areaShapes() const {
+        return areaShapes_;
+    }
     struct Scene {
         std::string label;
         size_t parts = 0;
+        int area = -1;
+        bool enabled = false;
     };
     const std::vector<Scene> &scenes() const {
         return scenes_;
@@ -137,7 +140,6 @@ public:
     size_t terrainTextures = 0;
     size_t overlayTriangles = 0;
     size_t terrainBlocks = 0;
-    const std::vector<float> kTerrainRanges{0, 40000, 100000, 1e30f};
     double loadMs = 0;
     bool hasLight = false;
     r4::Vec3 lightTowards{0, 0, 1}; // R4nkine's axes, towards the light
@@ -150,8 +152,9 @@ private:
     void clear();
     // as the game makes them appear
     void placeParts();
-    void buildTerrain();
-    void buildForests();
+    void useArea();
+    void releaseArea();
+    void readTerrain(r4::scene::Node &terrain);
 
     AssetManager &assets_;
     RSPalette &palette_;
@@ -186,18 +189,10 @@ private:
     std::vector<Item> parts_;
     std::vector<Item> mapObjects_;
     std::vector<Item> areas_;
-    bool terrainDynamic_ = false;
-    float terrainRelief_ = 4;
-    float forestDensity_ = 1;
-    r4bridge::ForestMode forestMode_ = r4bridge::ForestMode::NOISE;
+    std::vector<AreaShape> areaShapes_;
     int terrainLod_ = 0;
-    std::vector<r4::scene::LOD *> terrainLods_;
-    // the quadtree over the blocks: its LODs and their ranges by distance
+    std::vector<std::pair<r4::scene::LOD *, std::vector<float>>> terrainLods_;
     std::vector<std::pair<r4::scene::LOD *, std::vector<float>>> terrainQuads_;
-    struct ForestNode {
-        r4bridge::ForestChunk chunk;
-        std::shared_ptr<r4::scene::Instancer> trees[r4bridge::TREE_SPECIES_COUNT];
-    };
-    std::vector<ForestNode> forestNodes_;
-    r4bridge::ForestSettings forestSettings_;
+    uint64_t areaVersion_ = 0;
+    R4WOGDecor decor_;
 };

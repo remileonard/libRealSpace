@@ -18,6 +18,9 @@
 #include "../../wings_of_glory/WOGMissionParser.h"
 
 #include "../../r4bridge/R4World.h"
+#include "../../strike_commander/SCenums.h"
+#include "../../r4game/R4Renderer.h"
+#include "../../r4game/R4Screen.h"
 
 #include <SDL.h>
 
@@ -25,8 +28,139 @@
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <set>
 
 namespace {
+
+size_t trianglesOf(const r4::scene::Node &root) {
+    size_t triangles = 0;
+    std::vector<const r4::scene::Node *> stack{&root};
+    while (!stack.empty()) {
+        const r4::scene::Node *n = stack.back();
+        stack.pop_back();
+        if (n->type() == r4::scene::NodeType::GEODE) {
+            for (const r4::scene::Drawable &d : static_cast<const r4::scene::Geode *>(n)->drawables()) {
+                triangles += d.mesh ? d.mesh->indexCount / 3 : 0;
+            }
+        }
+        for (const auto &c : n->children()) {
+            stack.push_back(c.get());
+        }
+    }
+    return triangles;
+}
+
+struct PartInvocation {
+    int scene = -1;
+    bool by_script = false;
+};
+
+void activatedBy(const MISN &data, int program, std::set<int> &programs, std::set<int> &objects) {
+    if (program < 0 || program >= (int)data.prog.size() || !programs.insert(program).second) {
+        return;
+    }
+    for (const PROG &instruction : *data.prog[program]) {
+        if (instruction.opcode == OP_ACTIVATE_OBJ) {
+            objects.insert(instruction.arg);
+        } else if (instruction.opcode == OP_EXEC_SUB_PROG) {
+            activatedBy(data, instruction.arg, programs, objects);
+        }
+    }
+}
+
+void invokeParts(const MISN &data, int scene_index, std::vector<PartInvocation> &invocations) {
+    const MISN_SCEN &scene = *data.scenes[scene_index];
+    std::set<int> programs;
+    std::set<int> objects;
+    activatedBy(data, scene.on_is_activated, programs, objects);
+    activatedBy(data, scene.on_mission_update, programs, objects);
+    activatedBy(data, scene.on_leaving, programs, objects);
+    std::set<size_t> read;
+    bool added = true;
+    while (added) {
+        added = false;
+        for (size_t i = 0; i < data.parts.size(); i++) {
+            const MISN_PART &part = *data.parts[i];
+            PartInvocation &invocation = invocations[i];
+            if (invocation.scene < 0 && objects.count(part.id) != 0) {
+                invocation.scene = scene_index;
+                invocation.by_script = true;
+            }
+            if (invocation.scene != scene_index || !read.insert(i).second) {
+                continue;
+            }
+            added = true;
+            for (uint8_t program : part.progs_id) {
+                if (program != r4bridge::AREA_NONE) {
+                    activatedBy(data, program, programs, objects);
+                }
+            }
+        }
+    }
+}
+
+std::vector<PartInvocation> invocationsOf(const MISN &data) {
+    std::vector<PartInvocation> invocations(data.parts.size());
+    for (size_t s = 0; s < data.scenes.size(); s++) {
+        for (uint16_t cast : data.scenes[s]->cast) {
+            if (cast < data.parts.size() && invocations[cast].scene < 0) {
+                invocations[cast].scene = (int)s;
+            }
+        }
+    }
+    for (size_t s = 0; s < data.scenes.size(); s++) {
+        if (data.scenes[s]->area_id >= 0) {
+            invokeParts(data, (int)s, invocations);
+        }
+    }
+    for (size_t s = 0; s < data.scenes.size(); s++) {
+        if (data.scenes[s]->area_id < 0) {
+            invokeParts(data, (int)s, invocations);
+        }
+    }
+    return invocations;
+}
+
+Vector3D activationOrigin(const MISN &data, const MISN_PART &part, const AREA &area, bool uses_spots) {
+    if (uses_spots) {
+        for (const SPOT *spot : data.spots) {
+            if (spot->area_id == part.area_id) {
+                return area.position + spot->position;
+            }
+        }
+    }
+    return area.position;
+}
+
+WorldScene::AreaShape shapeOf(const AREA &area, const std::string &label, r4::Vec3 center) {
+    const int circle_points = 48;
+    WorldScene::AreaShape shape;
+    shape.label = label;
+    shape.center = center;
+    shape.height = area.height;
+    if (const WOGPolygonArea *polygon = dynamic_cast<const WOGPolygonArea *>(&area)) {
+        for (const Vector3D &point : polygon->points) {
+            shape.outline.push_back({point.x, -point.z, center.z});
+        }
+        return shape;
+    }
+    if (area.AreaType == 'B') {
+        shape.outline.push_back({center.x - area.west, center.y - area.south, center.z});
+        shape.outline.push_back({center.x + area.east, center.y - area.south, center.z});
+        shape.outline.push_back({center.x + area.east, center.y + area.north, center.z});
+        shape.outline.push_back({center.x - area.west, center.y + area.north, center.z});
+        return shape;
+    }
+    if (area.AreaType == 'S') {
+        shape.sphere_radius = area.radius;
+        shape.height = 0;
+    }
+    for (int i = 0; i < circle_points; i++) {
+        const float angle = 2.0f * 3.14159265f * (float)i / (float)circle_points;
+        shape.outline.push_back({center.x + std::cos(angle) * area.radius, center.y + std::sin(angle) * area.radius, center.z});
+    }
+    return shape;
+}
 
 std::string upper(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), ::toupper);
@@ -196,23 +330,21 @@ WorldScene::WorldScene(AssetManager &assets, RSPalette &palette, r4::render::Ren
 
 WorldScene::~WorldScene() {
     clear();
+    R4Renderer *renderer = R4Renderer::current();
+    if (renderer != nullptr && renderer->mapDecor() == &decor_) {
+        renderer->setMapDecor(nullptr);
+    }
 }
 
 void WorldScene::clear() {
-    terrain_->removeAllChildren();
-    overlays_->removeAllChildren();
-    forests_->removeAllChildren();
-    forestNodes_.clear();
-    forestTrees = forestChunks = 0;
-    buildings_->removeAllChildren();
-    buildings = 0;
+    releaseArea();
     mapLayer_->removeAllChildren();
     partsLayer_->removeAllChildren();
     sceneLayers_.clear();
     scenes_.clear();
     partsWithoutScene = 0;
     areas_.clear();
-    overlayTriangles = 0;
+    areaShapes_.clear();
     objects_.clear();
     parts_.clear();
     mapObjects_.clear();
@@ -289,6 +421,7 @@ bool WorldScene::load(const WorldEntry &entry, std::string &error) {
         if (r4::length(d) > 0) {
             lightTowards = r4::normalize(d);
         }
+        SCRenderer::instance().setObjectLight(world_->light_ambient_weight, world_->light_weight, world_->light_direction[0], world_->light_direction[1], world_->light_direction[2]);
     }
 
     if (!assets_.GetEntryByName(assets_.txm_filename) || !assets_.GetEntryByName(assets_.acc_filename)) {
@@ -307,14 +440,6 @@ bool WorldScene::load(const WorldEntry &entry, std::string &error) {
         area_ = std::make_unique<RSArea>();
         area_->InitFromPAKFileName(entry.terrain.c_str());
     }
-    buildTerrain();
-    if (auto overlays = r4bridge::overlayModel(area_.get(), *palette_.GetColorPalette(), area_->objectOverlay, r4bridge::OVERLAY_IMAGE_BASE, 128.0f, false)) {
-        for (const r4::assets::Mesh &m : overlays->meshes) {
-            overlayTriangles += m.indices.size() / 3;
-        }
-        overlays_->addChild(renderer_.upload(*overlays));
-    }
-
     for (MapObject &o : area_->objects) {
         float radius = 0;
         std::string name(o.name, strnlen(o.name, sizeof o.name));
@@ -337,37 +462,21 @@ bool WorldScene::load(const WorldEntry &entry, std::string &error) {
     if (mission_) {
         placeParts();
     }
-    std::vector<r4::Vec3> keepOut;
-    for (const auto *list : {&parts_, &mapObjects_}) {
-        for (const Item &it : *list) {
-            keepOut.push_back({it.position.x, -it.position.y, std::max(it.radius * 1.2f, 40.0f)});
-        }
-    }
-    if (auto city = r4bridge::cityModel(area_.get(), *palette_.GetColorPalette(), lighting, keepOut, &buildings)) {
-        buildings_->addChild(renderer_.upload(*city));
-    }
-    buildForests();
+    renderer_.device().endHostInterop();
+    useArea();
+    renderer_.device().beginHostInterop();
+    R4Screen::countInterop();
     loadMs = (SDL_GetPerformanceCounter() - t0) * 1000.0 / SDL_GetPerformanceFrequency();
     return true;
 }
 
-// as SCMission::loadMission and SCMissionScene::spawnCast: the player in its area; the others in the area of the first scene whose cast holds them,
-// placement 1 as SCMission::placeRelativeToPlayer with the center of that area, heading north, in place of the player; then on the ground when under it;
-// the parts of no scene in a hidden layer of their own
 void WorldScene::placeParts() {
     MISN &data = mission_->mission_data;
     MISN_PART *player = mission_->getPlayerCoord();
     auto areaOf = [&](int id) -> AREA * {
         return id >= 0 && id < (int)data.areas.size() ? data.areas[id] : nullptr;
     };
-    std::vector<int> sceneOf(data.parts.size(), -1);
-    for (size_t s = 0; s < data.scenes.size(); s++) {
-        for (uint16_t cast : data.scenes[s]->cast) {
-            if (cast < data.parts.size() && sceneOf[cast] < 0) {
-                sceneOf[cast] = (int)s;
-            }
-        }
-    }
+    const std::vector<PartInvocation> invocations = invocationsOf(data);
 
     auto isAircraft = [&](MISN_PART *part) {
         auto it = entities_.find(part->member_name);
@@ -392,16 +501,27 @@ void WorldScene::placeParts() {
             continue;
         }
         if (part->placement != r4bridge::PLACEMENT_IN_AREA) {
-            int s = sceneOf[i];
-            AREA *a = s >= 0 ? areaOf(data.scenes[s]->area_id) : areaOf(part->area_id);
+            const int s = invocations[i].scene;
+            AREA *a = s >= 0 ? areaOf(data.scenes[s]->area_id) : nullptr;
+            if (a == nullptr) {
+                a = areaOf(part->area_id);
+            }
             if (a) {
                 part->position = a->position + part->relative_position;
                 part->azymuth = part->relative_azymuth % 360;
             }
         } else if (AREA *a = areaOf(part->area_id)) {
-            part->position += a->position;
+            if (invocations[i].by_script) {
+                part->position += activationOrigin(data, *part, *a, ps_mission_ == nullptr);
+            } else {
+                part->position += a->position;
+            }
         }
         onGround(part);
+        if (invocations[i].by_script || part->placement != r4bridge::PLACEMENT_IN_AREA) {
+            const int s = invocations[i].scene;
+            printf("WorldScene: part %d %s, scene %d%s, %s, at (%.0f, %.0f, %.0f)\n", part->id, part->member_name.c_str(), s, invocations[i].by_script ? " by its scripts" : "", part->placement != r4bridge::PLACEMENT_IN_AREA ? "from the center of the area" : "in its area", part->position.x, part->position.y, part->position.z);
+        }
     }
 
     for (size_t a = 0; a < data.areas.size(); a++) {
@@ -409,6 +529,7 @@ void WorldScene::placeParts() {
         r4::Vec3 at = r4::transformPoint(r4bridge::realSpaceToR4(), {ar->position.x, ar->position.y, ar->position.z});
         float radius = std::max(1000.0f, 0.5f * (float)std::max(ar->AreaWidth, ar->AreaHeight));
         areas_.push_back({"Area " + std::to_string(a) + ": " + ar->AreaName, at, radius, true});
+        areaShapes_.push_back(shapeOf(*ar, areas_.back().name, at));
     }
     std::map<int, std::shared_ptr<r4::scene::Group>> areaNodes;
     auto areaNode = [&](int id) {
@@ -427,6 +548,8 @@ void WorldScene::placeParts() {
         AREA *a = areaOf(id);
         Scene sc;
         sc.label = (a ? std::string(a->AreaName) : std::string("No area")) + " / Scene " + std::to_string(s);
+        sc.area = a ? id : -1;
+        sc.enabled = data.scenes[s]->is_enabled != 0;
         scenes_.push_back(sc);
         auto layer = r4::scene::make<r4::scene::Switch>();
         layer->setName("Scene " + std::to_string(s));
@@ -445,7 +568,7 @@ void WorldScene::placeParts() {
         float radius = 0;
         r4::scene::NodePtr node = object(part->member_name, &radius);
         part->entity = entities_.count(part->member_name) ? entities_[part->member_name].get() : nullptr;
-        int s = sceneOf[i];
+        int s = invocations[i].scene;
         if (s < 0) {
             partsWithoutScene++;
         } else {
@@ -465,6 +588,17 @@ void WorldScene::placeParts() {
         r4::Vec3 at = r4::transformPoint(r4bridge::realSpaceToR4(), r4::translationOf(m));
         std::string label = part->member_name + (part == player ? " (player)" : "");
         parts_.push_back({label, at, radius, node != nullptr, s});
+        Item &item = parts_.back();
+        item.id = part->id;
+        item.team = part->team;
+        item.area = part->area_id == r4bridge::AREA_NONE ? -1 : part->area_id;
+        item.speed = part->speed;
+        item.heading = (float)part->azymuth;
+        item.player = part == player;
+        item.friendly = player != nullptr && part->team == player->team;
+        item.aircraft = isAircraft(part);
+        item.from_player = part->placement != r4bridge::PLACEMENT_IN_AREA;
+        item.by_script = invocations[i].by_script;
         if (part == player) {
             start = at;
         }
@@ -492,53 +626,89 @@ void WorldScene::showScene(int scene, bool on) {
     }
 }
 
-void WorldScene::buildTerrain() {
+void WorldScene::releaseArea() {
     terrain_->removeAllChildren();
+    overlays_->removeAllChildren();
+    forests_->removeAllChildren();
+    buildings_->removeAllChildren();
     terrainLods_.clear();
     terrainQuads_.clear();
-    terrainTriangles = terrainTextures = 0;
+    forestTrees = 0;
+    buildings = 0;
+    overlayTriangles = 0;
+    terrainTriangles = 0;
+    terrainTextures = 0;
     terrainBlocks = 0;
-    if (!area_) {
+    R4Renderer *renderer = R4Renderer::current();
+    if (area_ && renderer != nullptr) {
+        renderer->useArea(nullptr);
+    }
+}
+
+void WorldScene::useArea() {
+    R4Renderer *renderer = R4Renderer::current();
+    if (renderer == nullptr || !renderer->active()) {
+        printf("WorldScene: no R4Renderer, no map\n");
         return;
     }
-    r4bridge::TerrainLight light;
-    light.dynamic = terrainDynamic_;
-    light.ranges = &palette_.ranges;
-    light.lighting = lighting;
-    light.relief = terrainRelief_;
-    // the sea of Pacific Strike out of the atlas, as R4Renderer::useArea
-    r4bridge::TerrainSea sea;
-    if (PSArea *ps = dynamic_cast<PSArea *>(area_.get())) {
-        sea.image = ps->seaImage() == 0xFF ? -1 : ps->seaImage();
-        sea.tile = ps->seaTile();
-        sea.tileMeters = PSArea::SEA_TILE_METERS;
+    renderer->setMapDecor(area_->tileSet() == AreaTileSet::WINGS_OF_GLORY ? &decor_ : nullptr);
+    std::vector<r4::Vec3> keepOut;
+    for (const Item &part : parts_) {
+        keepOut.push_back({part.position.x, -part.position.y, std::max(part.radius * 1.2f, 40.0f)});
     }
-    auto model = r4bridge::terrainModel(area_.get(), *palette_.GetColorPalette(), kTerrainRanges, light, sea);
-    if (!model) {
-        return;
+    renderer->useArea(area_.get(), &keepOut);
+    areaVersion_ = renderer->areaVersion();
+    terrain_->removeAllChildren();
+    overlays_->removeAllChildren();
+    forests_->removeAllChildren();
+    buildings_->removeAllChildren();
+    if (renderer->terrain()) {
+        terrain_->addChild(renderer->terrain());
+        readTerrain(*renderer->terrain());
     }
-    for (const r4::assets::Node &n : model->nodes) {
-        if (n.name.compare(0, 4, "LVL0") == 0) {
-            for (int mi : n.meshes) {
-                if (model->meshes[mi].material == 0) {
-                    terrainTriangles += model->meshes[mi].indices.size() / 3;
-                }
-            }
-        }
+    if (renderer->overlay()) {
+        overlays_->addChild(renderer->overlay());
+        overlayTriangles = trianglesOf(*renderer->overlay());
     }
+    if (renderer->forests()) {
+        forests_->addChild(renderer->forests());
+    }
+    if (renderer->buildings()) {
+        buildings_->addChild(renderer->buildings());
+    }
+    forestTrees = renderer->areaStats().trees;
+    buildings = renderer->areaStats().buildings;
+    const R4Settings &settings = renderer->settings();
+    printf("WorldScene: map of the game, forests %s, density %.2f, buildings %s, %zu trees, %zu buildings\n", settings.forests ? "on" : "off", settings.forestDensity, settings.buildings ? "on" : "off", forestTrees, buildings);
+}
+
+bool WorldScene::refreshArea() {
+    R4Renderer *renderer = R4Renderer::current();
+    if (!area_ || renderer == nullptr || (!renderer->areaDirty() && renderer->areaVersion() == areaVersion_)) {
+        return false;
+    }
+    useArea();
+    return true;
+}
+
+void WorldScene::readTerrain(r4::scene::Node &terrain) {
+    terrainLods_.clear();
+    terrainQuads_.clear();
+    terrainTriangles = 0;
     terrainTextures = r4bridge::terrainImages(area_.get()).size();
-    r4::scene::NodePtr node = renderer_.upload(*model);
-    terrain_->addChild(node);
-    std::vector<r4::scene::Node *> stack{node.get()};
+    std::vector<r4::scene::Node *> stack{&terrain};
     while (!stack.empty()) {
         r4::scene::Node *n = stack.back();
         stack.pop_back();
+        if (n->name().compare(0, 4, "LVL0") == 0) {
+            terrainTriangles += trianglesOf(*n);
+        }
         if (n->type() == r4::scene::NodeType::LOD) {
             auto *lod = static_cast<r4::scene::LOD *>(n);
             if (lod->children().size() == 2) {
                 terrainQuads_.push_back({lod, lod->ranges()});
             } else {
-                terrainLods_.push_back(lod);
+                terrainLods_.push_back({lod, lod->ranges()});
             }
         }
         for (const auto &c : n->children()) {
@@ -549,99 +719,12 @@ void WorldScene::buildTerrain() {
     setTerrainLod(terrainLod_);
 }
 
-void WorldScene::buildForests() {
-    forests_->removeAllChildren();
-    forestNodes_.clear();
-    forestTrees = forestChunks = 0;
-    if (!area_ || forestDensity_ <= 0) {
-        return;
-    }
-    forestSettings_ = {};
-    forestSettings_.density = forestDensity_;
-    forestSettings_.mode = forestMode_;
-    forestSettings_.palette = palette_.GetColorPalette();
-    for (const auto *list : {&parts_, &mapObjects_}) {
-        for (const Item &it : *list) {
-            forestSettings_.keepOut.push_back({it.position.x, -it.position.y, std::max(it.radius * 2, 150.0f)});
-        }
-    }
-    std::vector<r4bridge::ForestChunk> chunks = r4bridge::forestChunks(area_.get(), forestSettings_);
-    if (chunks.empty()) {
-        return;
-    }
-    std::vector<r4::scene::InstancePart> parts[r4bridge::TREE_SPECIES_COUNT][2];
-    for (int sp = 0; sp < r4bridge::TREE_SPECIES_COUNT; sp++) {
-        for (int level = 0; level < 2; level++) {
-            auto model = r4bridge::treeModel(sp, level != 0, *palette_.GetColorPalette(), palette_.ranges, lighting);
-            parts[sp][level] = r4::scene::collectParts(*renderer_.upload(*model));
-        }
-    }
-    forestNodes_.resize(chunks.size());
-    std::map<std::pair<int, int>, std::shared_ptr<r4::scene::Group>> blocks;
-    for (size_t i = 0; i < chunks.size(); i++) {
-        ForestNode &f = forestNodes_[i];
-        f.chunk = std::move(chunks[i]);
-        auto lod = r4::scene::make<r4::scene::LOD>();
-        lod->setName("trees " + std::to_string(f.chunk.cx) + "," + std::to_string(f.chunk.cz));
-        lod->setCenter(f.chunk.center);
-        lod->setRanges({0, kTreeFar + f.chunk.radius});
-        auto group = r4::scene::make<r4::scene::Group>();
-        for (int sp = 0; sp < r4bridge::TREE_SPECIES_COUNT; sp++) {
-            f.trees[sp] = r4::scene::make<r4::scene::Instancer>();
-            f.trees[sp]->setName(std::string(r4bridge::isConifer(sp) ? "conifers" : "broadleaves") + (r4bridge::isJungleTree(sp) ? " (jungle)" : ""));
-            f.trees[sp]->setUp({0, 1, 0});
-            f.trees[sp]->addLevel(parts[sp][0], kTreeNear);
-            f.trees[sp]->addLevel(parts[sp][1], kTreeFar);
-            group->addChild(f.trees[sp]);
-        }
-        r4bridge::plantForest(area_.get(), forestSettings_, f.chunk);
-        for (int sp = 0; sp < r4bridge::TREE_SPECIES_COUNT; sp++) {
-            forestTrees += f.chunk.trees[sp].size();
-            f.trees[sp]->setPlacements(std::move(f.chunk.trees[sp]));
-            f.chunk.trees[sp].clear();
-        }
-        lod->addChild(group);
-        int bx = (int)(f.chunk.cx * forestSettings_.chunk / BLOCK_WIDTH);
-        int bz = (int)(f.chunk.cz * forestSettings_.chunk / BLOCK_WIDTH);
-        auto &block = blocks[{bx, bz}];
-        if (!block) {
-            block = r4::scene::make<r4::scene::Group>();
-            block->setName("trees of block " + std::to_string(bx) + "," + std::to_string(bz));
-            forests_->addChild(block);
-        }
-        block->addChild(lod);
-    }
-    forestChunks = forestNodes_.size();
-}
-
-void WorldScene::setForestMode(r4bridge::ForestMode mode) {
-    forestMode_ = mode;
-    if (area_) {
-        buildForests();
-    }
-}
-
-void WorldScene::setForestDensity(float density) {
-    forestDensity_ = density;
-    if (area_) {
-        buildForests();
-    }
-}
-
 void WorldScene::showBuildings(bool on) {
     buildings_->setValue(on ? r4::scene::Switch::kAll : r4::scene::Switch::kNone);
 }
 
 void WorldScene::showForests(bool on) {
     forests_->setValue(on ? r4::scene::Switch::kAll : r4::scene::Switch::kNone);
-}
-
-void WorldScene::setTerrainLight(bool dynamic, float relief) {
-    terrainDynamic_ = dynamic;
-    terrainRelief_ = relief;
-    if (area_) {
-        buildTerrain();
-    }
 }
 
 r4::Sphere WorldScene::mapBounds() const {
@@ -662,14 +745,11 @@ bool WorldScene::groundHeight(r4::Vec3 p, float &height) const {
 
 void WorldScene::setTerrainLod(int mode) {
     terrainLod_ = mode;
-    std::vector<float> ranges = kTerrainRanges;
-    if (mode > 0) {
-        int level = mode - 1;
-        for (int i = 0; i <= 3; i++) {
-            ranges[i] = i <= level ? 0.0f : 1e30f;
+    for (auto &[lod, byDistance] : terrainLods_) {
+        std::vector<float> ranges = byDistance;
+        for (size_t i = 0; mode > 0 && i < ranges.size(); i++) {
+            ranges[i] = (int)i <= mode - 1 ? 0.0f : 1e30f;
         }
-    }
-    for (r4::scene::LOD *lod : terrainLods_) {
         lod->setRanges(ranges);
     }
     for (auto &[lod, byDistance] : terrainQuads_) {
