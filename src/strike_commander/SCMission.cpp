@@ -1093,7 +1093,26 @@ std::string SCMission::selectHitZone(const std::vector<std::string> &zones) {
     return zones[0];
 }
 
-bool SCMission::damagePlane(SCMissionActors *victim, SCSimulatedObject *weapon, int points) {
+bool SCMission::usesHitBoxes(SCSimulatedObject *weapon, SCMissionActors *victim) {
+    return this->usesComponentDamage() && weapon->obj->entity_type == EntityType::tracer && victim->plane != nullptr && victim->object->entity->extent_radius > 0.0f;
+}
+
+bool SCMission::usesBlast(SCSimulatedObject *weapon) {
+    return this->usesComponentDamage() && weapon->obj->entity_type == EntityType::bomb && weapon->obj->explos != nullptr && weapon->obj->explos->x > 0;
+}
+
+bool SCMission::detonate(SCSimulatedObject *weapon, SCMissionActors *touched) {
+    (void)weapon;
+    (void)touched;
+    return false;
+}
+
+bool SCMission::usesZoneDamage(SCMissionActors *victim) {
+    (void)victim;
+    return false;
+}
+
+bool SCMission::damageByZone(SCMissionActors *victim, SCSimulatedObject *weapon, int points) {
     (void)victim;
     (void)weapon;
     (void)points;

@@ -65,7 +65,9 @@ public:
     std::vector<std::string> zonesOnPath(RSEntity *target_entity, const float from[3], const float step[3]);
     bool isBlastWeapon();
     virtual void timeScaleChanged(float ratio);
-    void blast();
+    void blast(SCMissionActors *touched = nullptr);
+    int hit_points{-1};
+    static void modelFrame(SCMissionActors *entity, Vector3D &position, Vector3D &right, Vector3D &up, Vector3D &back);
 };
 
 class GunSimulatedObject : public SCSimulatedObject {

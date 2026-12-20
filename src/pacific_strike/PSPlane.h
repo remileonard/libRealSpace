@@ -66,10 +66,7 @@ protected:
     float wreckRollRate(float servoStep) override;
     void onPlaneWreck(const PlaneWreckEvent &event) override;
     Vector3D gunInitialVelocity(int weapon_hard_point_id) override;
-    int systemLeft(const std::string &name);
-    int absorb(const std::string &zone, const std::string &name, int points);
-    static const char *zoneArmor(const std::string &zone);
-    static std::string randomZone();
+    SCSimulatedObject *createBomb(RSEntity *weapon) override;
     float groundSteeringSpeed() override;
     void updateVelocity() override;
     void rotateAttitude(float pitch_rad, float yaw_rad, float roll_rad, float dt) override;

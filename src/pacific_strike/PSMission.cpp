@@ -7,6 +7,7 @@
 #include "PSPlane.h"
 #include "PSProg.h"
 #include "PSState.h"
+#include "PSDamage.h"
 #include "../strike_commander/SCAIBrain.h"
 
 PSMission::PSMission() {
@@ -81,66 +82,109 @@ int PSMission::blastPoints(int points, int flight_model) {
     return (std::max)(points, 1);
 }
 
-struct ZoneGroup {
-    const char *zone;
-    const char *group;
-};
-
-static const ZoneGroup ZONE_GROUPS[] = {
-    {
-        "WWINGL",
-        "*WING"
-    },
-    {
-        "WWINGR",
-        "*WING"
-    },
-    {
-        "FCOCKPIT",
-        "*FUSE"
-    },
-    {
-        "FFUSE",
-        "*FUSE"
-    },
-    {
-        "FENGINE",
-        "*FUSE"
-    },
-    {
-        "TELEV",
-        "*TAIL"
-    },
-    {
-        "TRUDDER",
-        "*TAIL"
-    }
-};
-
-static const char *groupOfZone(const std::string &zone) {
-    for (const ZoneGroup &entry : ZONE_GROUPS) {
-        if (zone == entry.zone) {
-            return entry.group;
-        }
-    }
-    return "";
+std::string PSMission::selectHitZone(const std::vector<std::string> &zones) {
+    return PSDamage::selectZone(zones);
 }
 
-std::string PSMission::selectHitZone(const std::vector<std::string> &zones) {
-    for (const std::string &group : zones) {
-        if (group.empty() || group[0] != '*') {
+bool PSMission::isShip(SCMissionActors *actor) {
+    return dynamic_cast<PSMissionActorsShip *>(actor) != nullptr;
+}
+
+bool PSMission::usesHitBoxes(SCSimulatedObject *weapon, SCMissionActors *victim) {
+    (void)weapon;
+    RSEntity *entity = victim->object->entity;
+    if (entity == nullptr || entity->extent_radius <= 0.0f || entity->hit_boxes.empty()) {
+        return false;
+    }
+    return victim->plane != nullptr || PSMission::isShip(victim);
+}
+
+bool PSMission::usesZoneDamage(SCMissionActors *victim) {
+    return victim->plane != nullptr || PSMission::isShip(victim);
+}
+
+bool PSMission::usesBlast(SCSimulatedObject *weapon) {
+    return weapon->obj->entity_type != EntityType::tracer && weapon->obj->explos != nullptr && weapon->obj->explos->x > 0;
+}
+
+bool PSMission::blastZone(SCSimulatedObject *weapon, SCMissionActors *victim, float radius, std::string &zone) {
+    zone = "BIGSPHER";
+    RSEntity *entity = victim->object->entity;
+    if (!this->usesHitBoxes(weapon, victim)) {
+        return true;
+    }
+    Vector3D origin;
+    Vector3D right;
+    Vector3D up;
+    Vector3D back;
+    SCSimulatedObject::modelFrame(victim, origin, right, up, back);
+    Vector3D delta(weapon->x - origin.x, weapon->y - origin.y, weapon->z - origin.z);
+    float center[3];
+    center[0] = delta.DotProduct(&right);
+    center[1] = -delta.DotProduct(&back);
+    center[2] = delta.DotProduct(&up);
+    std::vector<std::string> zones;
+    for (auto &box : entity->hit_boxes) {
+        float squared = 0.0f;
+        for (int axis = 0; axis < 3; axis++) {
+            float nearest = (std::clamp)(center[axis], box.minimum[axis], box.maximum[axis]);
+            squared += (center[axis] - nearest) * (center[axis] - nearest);
+        }
+        if (squared <= radius * radius) {
+            zones.push_back(box.zone);
+        }
+    }
+    zone = PSDamage::selectZone(zones);
+    return !zone.empty();
+}
+
+bool PSMission::detonate(SCSimulatedObject *weapon, SCMissionActors *touched) {
+    RSEntity *bomb = weapon->obj;
+    Vector3D position(weapon->x, weapon->y, weapon->z);
+    float radius = (float)bomb->explos->x;
+    float power = (float)bomb->explos->y;
+    printf("BOMBE: %s explose a (%.0f, %.0f, %.0f), touche %s, choc %d, souffle %.0f sur %.0f m\n", bomb->name.c_str(), position.x, position.y, position.z, touched != nullptr ? touched->actor_name.c_str() : "rien", (int)bomb->contact_damage, power, radius);
+    if (touched != nullptr) {
+        if (bomb->explos->objct != nullptr) {
+            this->explosions.push_back(new SCExplosion(bomb->explos->objct, position));
+        }
+        this->playEffect(SoundEffectIds::EXPLOSION_1, position);
+        if (bomb->contact_damage > 0) {
+            weapon->hit_points = bomb->contact_damage;
+            touched->hasBeenHit(weapon, weapon->shooter);
+        }
+    }
+    for (auto actor : this->actors) {
+        if (actor->object == nullptr || actor->object->entity == nullptr || actor->is_destroyed || !actor->object->alive) {
             continue;
         }
-        for (const std::string &zone : zones) {
-            if (group == groupOfZone(zone)) {
-                return zone;
-            }
+        if (!actor->is_active && actor != this->player) {
+            continue;
         }
+        Vector3D center = actor->object->position;
+        if (actor->plane != nullptr) {
+            center = Vector3D(actor->plane->x, actor->plane->y, actor->plane->z);
+        }
+        float distance = (std::max)(0.0f, (center - position).Length() - actor->object->entity->extent_radius);
+        if (distance >= radius) {
+            continue;
+        }
+        std::string zone;
+        if (!this->blastZone(weapon, actor, radius, zone)) {
+            continue;
+        }
+        weapon->hit_zone = zone;
+        weapon->hit_points = (int)(power * (radius - distance) / radius);
+        actor->hasBeenHit(weapon, weapon->shooter);
     }
-    return "";
+    return true;
 }
 
-bool PSMission::damagePlane(SCMissionActors *victim, SCSimulatedObject *weapon, int points) {
+bool PSMission::damageByZone(SCMissionActors *victim, SCSimulatedObject *weapon, int points) {
+    PSMissionActorsShip *ship = dynamic_cast<PSMissionActorsShip *>(victim);
+    if (ship != nullptr) {
+        return ship->takeZoneDamage(weapon, points);
+    }
     PSPlane *plane = static_cast<PSPlane *>(victim->plane);
     if (points > 0) {
         plane->takeZoneDamage(weapon->hit_zone, points);
@@ -154,14 +198,20 @@ bool PSMission::damagePlane(SCMissionActors *victim, SCSimulatedObject *weapon, 
 
 int PSMission::hitPoints(SCMissionActors *victim, SCSimulatedObject *weapon) {
     const int player_side = 1;
-    int points = SCMission::hitPoints(victim, weapon);
+    int points = weapon->hit_points >= 0 ? weapon->hit_points : SCMission::hitPoints(victim, weapon);
     EntityType type = victim->object->entity->entity_type;
     bool ship = type == EntityType::ship || type == EntityType::carr;
+    bool shell = weapon->obj->entity_type == EntityType::tracer;
+    if (victim->plane == nullptr && !ship && victim->object->entity->indestructible) {
+        return 0;
+    }
+    if (ship && shell && victim->team_id != player_side) {
+        return (std::max)(points / 2, 1);
+    }
     if (victim->team_id != player_side || (victim->plane == nullptr && !ship)) {
         return points;
     }
     int flight_model = PSState::getInstance().flightOption(PSState::OPTION_FLIGHT_MODEL, true);
-    bool shell = weapon->obj->entity_type == EntityType::tracer;
     int received = points;
     if (!shell) {
         received = PSMission::blastPoints(points, flight_model);
@@ -404,6 +454,8 @@ void PSMission::loadMission() {
                     actor = new SCMissionActorsStrikeBase();
                 } else if (part->entity != nullptr && part->entity->entity_type == EntityType::swpn) {
                     actor = new SCMissionActorsSwpn();
+                } else if (part->entity != nullptr && (part->entity->entity_type == EntityType::ship || part->entity->entity_type == EntityType::carr)) {
+                    actor = new PSMissionActorsShip();
                 }
                 if (cast->actor == "TEAM0") {
                     cast->actor = GameState.wingman;

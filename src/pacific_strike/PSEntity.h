@@ -90,7 +90,23 @@ enum PSWeaponId : uint8_t {
 
 class PSEntity : public RSEntity {
 public:
-    void readDamagePoints(uint8_t *data, size_t size) override { this->health = data[0]; }
+    struct ShipData {
+        bool present{ false };
+        float sink_level{ 0.0f };
+        float list_limit{ 0.0f };
+        float capsize_depth{ 0.0f };
+        float capsize_depth_rate{ 0.0f };
+        float capsize_list_rate{ 0.0f };
+        float sink_depth{ 0.0f };
+        float sink_rate{ 0.0f };
+        float pitch_limit{ 0.0f };
+        float pitch_step{ 0.0f };
+        float list_step{ 0.0f };
+        float depth_step{ 0.0f };
+    };
+    ShipData ship_data;
+    float torpedo_run_seconds{ 0.0f };
+    float torpedo_speed_ms{ 0.0f };
     // Chunk KIND : type cherché par les scripts de mission ; 22 quand le chunk est absent (PACIFIC.EXE).
     PSKind kind{ PS_KIND_NONE };
     // Numéro d'arme du WDAT de Pacific Strike ; wdat->weapon_id reçoit l'arme de libRealSpace qui se tire de la même
@@ -144,6 +160,8 @@ protected:
     void parseREAL_OBJT_EJEC(uint8_t *data, size_t size);
     void parseREAL_OBJT_SHIP(uint8_t *data, size_t size);
     void parseREAL_OBJT_CARR(uint8_t *data, size_t size);
+    void parseREAL_OBJT_SHIP_SHPD(uint8_t *data, size_t size);
+    void parseREAL_OBJT_TORP_RTRP(uint8_t *data, size_t size);
     void parseREAL_OBJT_TORP(uint8_t *data, size_t size);
     void parseREAL_OBJT_NPLM(uint8_t *data, size_t size);
     void parseREAL_OBJT_KIND(uint8_t *data, size_t size);

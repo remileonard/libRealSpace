@@ -1301,7 +1301,7 @@ bool SCStrike::isPlayerKilled() {
 }
 
 bool SCStrike::isPlayerPlaneLost() {
-    bool plane_can_be_lost = this->current_mission->usesComponentDamage() || this->current_mission->usesPlaneDamage();
+    bool plane_can_be_lost = this->current_mission->usesComponentDamage() || this->current_mission->usesZoneDamage(this->current_mission->player);
     return plane_can_be_lost && !this->current_mission->player->object->alive;
 }
 

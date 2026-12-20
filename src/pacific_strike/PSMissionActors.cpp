@@ -240,3 +240,144 @@ bool PSMissionActorsTurret::inFiringArc(const Vector3D &to_target) {
     }
     return true;
 }
+
+struct ShipSystem {
+    const char *zone;
+    const char *name;
+    float side;
+};
+
+static const ShipSystem HULL_SYSTEMS[] = {
+    {
+        "HRSID1",
+        "HRSIDE1",
+        1.0f
+    },
+    {
+        "HRSID2",
+        "HRSIDE2",
+        1.0f
+    },
+    {
+        "HRSID3",
+        "HRSIDE3",
+        1.0f
+    },
+    {
+        "HLSID1",
+        "HLSIDE1",
+        -1.0f
+    },
+    {
+        "HLSID2",
+        "HLSIDE2",
+        -1.0f
+    },
+    {
+        "HLSID3",
+        "HLSIDE3",
+        -1.0f
+    }
+};
+
+void PSMissionActorsShip::initSystems() {
+    if (this->systems_ready) {
+        return;
+    }
+    this->systems_ready = true;
+    PSEntity *entity = static_cast<PSEntity *>(this->object->entity);
+    for (auto &zone : entity->sysm) {
+        for (auto &system : zone.second) {
+            this->systems[zone.first][system.first] = system.second;
+        }
+    }
+    this->ship = entity->ship_data;
+    this->surface = this->object->position.y;
+}
+
+bool PSMissionActorsShip::systemLost(const std::string &zone, const std::string &name) {
+    auto found = this->systems.find(zone);
+    if (found == this->systems.end()) {
+        return false;
+    }
+    auto system = found->second.find(name);
+    return system != found->second.end() && system->second == 0;
+}
+
+void PSMissionActorsShip::checkSystems() {
+    for (const ShipSystem &hull : HULL_SYSTEMS) {
+        if (!this->systemLost(hull.zone, hull.name)) {
+            continue;
+        }
+        if (std::find(this->lost_systems.begin(), this->lost_systems.end(), hull.name) != this->lost_systems.end()) {
+            continue;
+        }
+        this->lost_systems.push_back(hull.name);
+        this->list += hull.side * this->ship.list_step;
+        this->depth += this->ship.depth_step;
+        printf("NAVIRE: %s#%d perd le flanc %s, gite %.0f degres, enfoncement %.0f m\n", this->actor_name.c_str(), this->actor_id, hull.name, this->list, this->depth);
+    }
+    if (!this->ship.present || this->state != SHIP_AFLOAT) {
+        return;
+    }
+    if (!this->lost_systems.empty() && this->depth >= this->ship.sink_level) {
+        this->state = SHIP_SINKING;
+        printf("NAVIRE: %s#%d coule, %zu flancs perdus\n", this->actor_name.c_str(), this->actor_id, this->lost_systems.size());
+    } else if (fabsf(this->list) >= this->ship.list_limit) {
+        this->state = SHIP_CAPSIZING;
+        printf("NAVIRE: %s#%d chavire, gite %.0f degres\n", this->actor_name.c_str(), this->actor_id, this->list);
+    }
+}
+
+bool PSMissionActorsShip::takeZoneDamage(SCSimulatedObject *weapon, int points) {
+    this->initSystems();
+    if (points > 0) {
+        PSDamage::apply(this->object->entity, this->systems, weapon->hit_zone, points);
+    }
+    this->health = PSDamage::total(this->systems);
+    printf("DEGATS: %s#%d recoit %d points de %s sur %s, reste %d\n", this->actor_name.c_str(), this->actor_id, points, weapon->obj->name.c_str(), weapon->hit_zone.c_str(), this->health);
+    this->checkSystems();
+    this->placeHull();
+    if (!this->ship.present) {
+        return this->health <= 0;
+    }
+    return this->state != SHIP_AFLOAT;
+}
+
+void PSMissionActorsShip::placeHull() {
+    this->object->position.y = this->surface - this->depth;
+    this->object->roll = (uint16_t)(((int)lroundf(-this->list) % 360 + 360) % 360);
+    this->object->pitch = (uint16_t)(((int)lroundf(this->nose_up) % 360 + 360) % 360);
+}
+
+void PSMissionActorsShip::onMissionUpdate(const MissionUpdateEvent &event) {
+    PSMissionActors::onMissionUpdate(event);
+    if (this->state != SHIP_SINKING && this->state != SHIP_CAPSIZING) {
+        return;
+    }
+    const float sink_factor = 40.0f;
+    const float capsize_factor = 10.0f;
+    const float original_frames = 25.0f;
+    const float overturned = 180.0f;
+    float seconds = event.delta_time;
+    if (this->state == SHIP_SINKING) {
+        this->depth += this->ship.sink_rate * sink_factor * seconds;
+        this->nose_up = (std::min)(this->nose_up + this->ship.pitch_step * original_frames * seconds, this->ship.pitch_limit);
+        if (this->depth >= this->ship.sink_depth) {
+            this->state = SHIP_GONE;
+        }
+    } else {
+        if (this->depth < this->ship.capsize_depth) {
+            this->depth += this->ship.capsize_depth_rate * capsize_factor * seconds;
+        }
+        this->list += copysignf(this->ship.capsize_list_rate * capsize_factor * seconds, this->list);
+        if (fabsf(this->list) >= overturned) {
+            this->state = SHIP_GONE;
+        }
+    }
+    this->placeHull();
+    if (this->state == SHIP_GONE) {
+        this->is_hidden = true;
+        printf("NAVIRE: %s#%d a disparu sous l'eau\n", this->actor_name.c_str(), this->actor_id);
+    }
+}

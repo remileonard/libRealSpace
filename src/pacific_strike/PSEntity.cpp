@@ -285,7 +285,36 @@ void PSEntity::parseREAL_OBJT_EJEC(uint8_t *data, size_t size) {
     lexer.InitFromRAM(data, size, handlers);
 }
 
-// Le chunk SHPD n'est pas lu.
+void PSEntity::parseREAL_OBJT_SHIP_SHPD(uint8_t *data, size_t size) {
+    if (size < 40) {
+        return;
+    }
+    ByteStream bs(data, size);
+    this->ship_data.present = true;
+    this->ship_data.sink_level = (float)bs.ReadShort();
+    this->ship_data.list_limit = (float)bs.ReadShort();
+    this->ship_data.capsize_depth = bs.ReadFixedFloatLE();
+    this->ship_data.capsize_depth_rate = bs.ReadFixedFloatLE();
+    this->ship_data.capsize_list_rate = bs.ReadFixedFloatLE();
+    this->ship_data.sink_depth = bs.ReadFixedFloatLE();
+    this->ship_data.sink_rate = bs.ReadFixedFloatLE();
+    this->ship_data.pitch_limit = bs.ReadFixedFloatLE();
+    this->ship_data.pitch_step = bs.ReadFixedFloatLE();
+    this->ship_data.list_step = bs.ReadFixedFloatLE();
+    this->ship_data.depth_step = bs.ReadFixedFloatLE();
+    printf("PSEntity: %s SHPD coule a %.0f, gite max %.0f, par flanc gite %.1f et enfoncement %.1f, profondeur %.0f m\n", this->name.c_str(), this->ship_data.sink_level, this->ship_data.list_limit, this->ship_data.list_step, this->ship_data.depth_step, this->ship_data.sink_depth);
+}
+
+void PSEntity::parseREAL_OBJT_TORP_RTRP(uint8_t *data, size_t size) {
+    if (size < 6) {
+        return;
+    }
+    ByteStream bs(data, size);
+    this->torpedo_run_seconds = (float)bs.ReadShort();
+    this->torpedo_speed_ms = (float)bs.ReadInt32LE();
+    printf("PSEntity: %s RTRP course %.0f s a %.0f m/s\n", this->name.c_str(), this->torpedo_run_seconds, this->torpedo_speed_ms);
+}
+
 void PSEntity::parseREAL_OBJT_SHIP(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
     this->entity_type = EntityType::ship;
@@ -300,6 +329,7 @@ void PSEntity::parseREAL_OBJT_SHIP(uint8_t *data, size_t size) {
     handlers["SMOK"] = std::bind(&PSEntity::parseREAL_OBJT_MISS_SMOK, this, std::placeholders::_1, std::placeholders::_2);
     handlers["CHLD"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_CHLD, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["SHPD"] = std::bind(&PSEntity::parseREAL_OBJT_SHIP_SHPD, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 
@@ -339,10 +369,11 @@ void PSEntity::parseREAL_OBJT_CARR(uint8_t *data, size_t size) {
     handlers["SMOK"] = std::bind(&PSEntity::parseREAL_OBJT_MISS_SMOK, this, std::placeholders::_1, std::placeholders::_2);
     handlers["CHLD"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_CHLD, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["SHPD"] = std::bind(&PSEntity::parseREAL_OBJT_SHIP_SHPD, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 
-// Les chunks RTRP, SHAD, SPLS et NEXP ne sont pas lus.
+// Les chunks SHAD, SPLS et NEXP ne sont pas lus.
 void PSEntity::parseREAL_OBJT_TORP(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
     this->entity_type = EntityType::torp;
@@ -354,6 +385,7 @@ void PSEntity::parseREAL_OBJT_TORP(uint8_t *data, size_t size) {
     handlers["DATA"] = std::bind(&PSEntity::parseREAL_OBJT_BOMB_DATA, this, std::placeholders::_1, std::placeholders::_2);
     handlers["DYNM"] = std::bind(&PSEntity::parseREAL_OBJT_MISS_DYNM, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["RTRP"] = std::bind(&PSEntity::parseREAL_OBJT_TORP_RTRP, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 

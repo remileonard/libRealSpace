@@ -1,5 +1,7 @@
 #include "PSPlane.h"
 #include "PSArea.h"
+#include "PSDamage.h"
+#include "PSTorpedo.h"
 
 PSPlane::PSPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, float ELEVF_CSTE, float ROLLFF_CSTE, float s, float W, float fuel_weight, float Mthrust, float b, float ie_pi_AR, int MIN_LIFT_SPEED, RSArea *area, float x, float y, float z) : SCJetpPlane(LmaxDEF, LminDEF, Fmax, Smax, ELEVF_CSTE, ROLLFF_CSTE, s, W, fuel_weight, Mthrust, b, ie_pi_AR, MIN_LIFT_SPEED, area, x, y, z) {
     this->gun_firing = true;
@@ -542,147 +544,19 @@ float PSPlane::sideForceFactor() {
     return 0.125f;
 }
 
-struct ZoneArmor {
-    const char *zone;
-    const char *armor;
-};
-
-static const ZoneArmor ZONE_ARMORS[] = {
-    {
-        "FFUSE",
-        "FARMOR"
-    },
-    {
-        "WWINGL",
-        "WLARMOR"
-    },
-    {
-        "WWINGR",
-        "WRARMOR"
-    },
-    {
-        "TRUDDER",
-        "TRARMOR"
-    },
-    {
-        "TELEV",
-        "TEARMOR"
-    },
-    {
-        "FCOCKPIT",
-        "FCARMOR"
-    },
-    {
-        "FENGINE",
-        "FEARMOR"
-    }
-};
-
-const char *PSPlane::zoneArmor(const std::string &zone) {
-    for (const ZoneArmor &entry : ZONE_ARMORS) {
-        if (zone == entry.zone) {
-            return entry.armor;
-        }
-    }
-    return nullptr;
-}
-
-std::string PSPlane::randomZone() {
-    switch (std::rand() % 4) {
-    case 2:
-        return "WWINGL";
-    case 3:
-        return "WWINGR";
-    default:
-        return "FFUSE";
-    }
-}
-
-int PSPlane::systemLeft(const std::string &name) {
-    for (auto &zone : this->system_health) {
-        auto found = zone.second.find(name);
-        if (found != zone.second.end()) {
-            return found->second;
-        }
-    }
-    return 0;
-}
-
-int PSPlane::absorb(const std::string &zone, const std::string &name, int points) {
-    uint16_t &left = this->system_health[zone][name];
-    int absorbed = (std::min)(points, (int)left);
-    left -= absorbed;
-    if (absorbed > 0) {
-        printf("DEGATS:   %s %s perd %d, reste %d\n", zone.c_str(), name.c_str(), absorbed, (int)left);
-    }
-    return points - absorbed;
-}
-
 int PSPlane::systemsLeft() {
-    int left = 0;
-    for (auto &zone : this->system_health) {
-        for (auto &system : zone.second) {
-            left += system.second;
-        }
-    }
-    return left;
+    return PSDamage::total(this->system_health);
 }
 
 void PSPlane::takeZoneDamage(const std::string &hit_zone, int points) {
-    const int small_hit = 6;
-    std::vector<std::string> zones;
-    for (auto &box : this->object->entity->hit_boxes) {
-        zones.push_back(box.zone);
+    PSDamage::apply(this->object->entity, this->system_health, hit_zone, points);
+}
+
+SCSimulatedObject *PSPlane::createBomb(RSEntity *weapon) {
+    if (PSEntity::weaponId(weapon) == PS_WEAPON_TORPEDO) {
+        return new PSTorpedo();
     }
-    size_t position = zones.empty() ? 0 : zones.size() - 1;
-    for (size_t i = 0; i < zones.size(); i++) {
-        if (zones[i] == hit_zone) {
-            position = i;
-            break;
-        }
-    }
-    std::string zone = hit_zone;
-    int left = points;
-    for (size_t pass = 0; pass <= zones.size() && left > 0; pass++) {
-        if (pass > 0) {
-            position = (position + 1) % zones.size();
-            zone = zones[position];
-            if (zone == hit_zone) {
-                return;
-            }
-        }
-        if (zone == "BIGSPHER") {
-            zone = PSPlane::randomZone();
-        }
-        auto found = this->object->entity->sysm.find(zone);
-        if (found != this->object->entity->sysm.end()) {
-            const char *armor = PSPlane::zoneArmor(zone);
-            int armor_left = armor != nullptr && found->second.count(armor) > 0 ? this->systemLeft(armor) : 0;
-            if (armor_left >= 150 && left <= small_hit) {
-                return;
-            }
-            if (armor_left >= 100 && left <= small_hit) {
-                left /= 4;
-            } else if (armor_left >= 50 && left <= small_hit) {
-                left /= 2;
-            }
-            if (armor_left > 0) {
-                left = this->absorb(zone, armor, left);
-            }
-            std::vector<std::string> systems;
-            for (auto &system : found->second) {
-                systems.push_back(system.first);
-            }
-            size_t index = std::rand() % systems.size();
-            for (size_t i = 0; i < systems.size() && left > 0; i++) {
-                left = this->absorb(zone, systems[index], left);
-                index = (index + 1) % systems.size();
-            }
-        }
-        if (left < small_hit) {
-            left = 0;
-        }
-    }
+    return SCPlane::createBomb(weapon);
 }
 
 void PSPlane::computeDrag() {

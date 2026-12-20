@@ -1712,6 +1712,10 @@ Vector3D SCPlane::gunInitialVelocity(int weapon_hard_point_id) {
     (void)weapon_hard_point_id;
     return this->applyGunSpread(this->getWeaponIntialVector(1000.0f), 0.4f);
 }
+SCSimulatedObject *SCPlane::createBomb(RSEntity *weapon) {
+    (void)weapon;
+    return new GunSimulatedObject();
+}
 Vector3D SCPlane::applyGunSpread(Vector3D velocity, float spreadDeg) {
     float speed = velocity.Length();
     if (speed < 1e-4f) return velocity;
@@ -1913,7 +1917,7 @@ void SCPlane::launchDirect(int weapon_hard_point_id, SCMissionActors *target, SC
         case ID_MK82:
         case ID_DURANDAL:
             initial_trust = this->getWeaponIntialVector(1.0f);
-            weap = new GunSimulatedObject();
+            weap = this->createBomb(wobj);
             this->pilot->mission->playEffect(SoundEffectIds::MK82_DROP, this->position);
         break;
         case ID_LAU3:

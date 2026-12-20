@@ -26,10 +26,14 @@ protected:
     void onMusicUpdate() override;
     void onActorDestroyed(SCMissionActors *actor) override;
     bool usesComponentDamage() override { return false; }
-    bool usesHitBoxes() override { return true; }
+    bool usesHitBoxes(SCSimulatedObject *weapon, SCMissionActors *victim) override;
+    bool usesBlast(SCSimulatedObject *weapon) override;
+    bool detonate(SCSimulatedObject *weapon, SCMissionActors *touched) override;
+    bool blastZone(SCSimulatedObject *weapon, SCMissionActors *victim, float radius, std::string &zone);
+    static bool isShip(SCMissionActors *actor);
     std::string selectHitZone(const std::vector<std::string> &zones) override;
-    bool usesPlaneDamage() override { return true; }
-    bool damagePlane(SCMissionActors *victim, SCSimulatedObject *weapon, int points) override;
+    bool usesZoneDamage(SCMissionActors *victim) override;
+    bool damageByZone(SCMissionActors *victim, SCSimulatedObject *weapon, int points) override;
     int hitPoints(SCMissionActors *victim, SCSimulatedObject *weapon) override;
     static int shellPointsOnPlane(int points, int flight_model);
     static int shellPointsOnShip(int points, int flight_model);
