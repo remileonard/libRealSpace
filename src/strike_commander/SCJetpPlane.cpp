@@ -34,55 +34,10 @@ constexpr float GROUND_STOP_SPEED_MS = 5.0f / 256.0f;
 constexpr float ROLL_MODE_REDUCED = 153.0f / 256.0f;
 constexpr float REVERSE_FLOW_DEG = 90.0f;
 constexpr float ATTITUDE_STEP = 1.0f / 256.0f;
-constexpr float ATTITUDE_MIN_ROTATION_DEG = 0.21875f;
-constexpr float ATTITUDE_TABLE_STEP_DEG = 0.25f;
 constexpr float ATTITUDE_FOLLOW_SECONDS = 0.1f;
 
 float roundAttitude(float value, float step) {
     return floorf(value / step + 0.001f) * step;
-}
-
-Vector3D blendAxes(const Vector3D &first, float first_factor, const Vector3D &second, float second_factor, float step) {
-    Vector3D result;
-    result.x = roundAttitude(first.x * first_factor, step) + roundAttitude(second.x * second_factor, step);
-    result.y = roundAttitude(first.y * first_factor, step) + roundAttitude(second.y * second_factor, step);
-    result.z = roundAttitude(first.z * first_factor, step) + roundAttitude(second.z * second_factor, step);
-    return result;
-}
-
-Vector3D crossAxes(const Vector3D &u, const Vector3D &v, float step) {
-    Vector3D result;
-    result.x = roundAttitude(u.y * v.z, step) - roundAttitude(u.z * v.y, step);
-    result.y = roundAttitude(u.z * v.x, step) - roundAttitude(u.x * v.z, step);
-    result.z = roundAttitude(u.x * v.y, step) - roundAttitude(u.y * v.x, step);
-    return result;
-}
-
-Vector3D unitAxis(const Vector3D &axis, float step) {
-    float length = sqrtf(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z);
-    Vector3D result;
-    result.x = truncf(axis.x / length / step) * step;
-    result.y = truncf(axis.y / length / step) * step;
-    result.z = truncf(axis.z / length / step) * step;
-    return result;
-}
-
-bool turnAxes(Vector3D &from, Vector3D &to, float degrees, float scale) {
-    if (fabsf(degrees) < ATTITUDE_MIN_ROTATION_DEG * scale) {
-        return false;
-    }
-    float step = ATTITUDE_STEP * scale;
-    float angle = degreeToRad(floorf(degrees / (ATTITUDE_TABLE_STEP_DEG * scale)) * ATTITUDE_TABLE_STEP_DEG * scale);
-    float cosine = 1.0f;
-    if (angle != 0.0f) {
-        cosine = (std::min)(roundAttitude(cosf(angle), step), 1.0f - step);
-    }
-    float sine = copysignf(roundAttitude(sinf(fabsf(angle)), step), angle);
-    Vector3D previous = from;
-    from = blendAxes(previous, cosine, to, sine, step);
-    Vector3D removed = blendAxes(previous, sine, previous, 0.0f, step);
-    to = blendAxes(to, cosine, to, 0.0f, step) - removed;
-    return true;
 }
 }
 
@@ -542,51 +497,12 @@ void SCJetpPlane::updatePosition() {
 }
 
 void SCJetpPlane::rotateAttitude(float pitch_rad, float yaw_rad, float roll_rad, float dt) {
-    if (dt <= 0.0f) {
-        return;
-    }
-    float scale = (std::min)(ORIGINAL_FPS * dt, 1.0f);
-    float step = ATTITUDE_STEP * scale;
-    Vector3D right(this->attitude.v[0][0], -this->attitude.v[0][2], this->attitude.v[0][1]);
-    Vector3D up(this->attitude.v[1][0], -this->attitude.v[1][2], this->attitude.v[1][1]);
-    Vector3D nose(-this->attitude.v[2][0], this->attitude.v[2][2], -this->attitude.v[2][1]);
-
-    if (turnAxes(nose, up, radToDegree(pitch_rad), scale)) {
-        up = crossAxes(right, nose, step);
-        nose = crossAxes(up, right, step);
-        right = unitAxis(right, step);
-        nose = unitAxis(nose, step);
-        up = unitAxis(up, step);
-    }
-    if (turnAxes(up, right, -radToDegree(roll_rad), scale)) {
-        up = crossAxes(right, nose, step);
-        right = crossAxes(nose, up, step);
-        right = unitAxis(right, step);
-        nose = unitAxis(nose, step);
-        up = unitAxis(up, step);
-    }
-    if (turnAxes(right, nose, radToDegree(yaw_rad), scale)) {
-        right = crossAxes(nose, up, step);
-        nose = crossAxes(up, right, step);
-        right = unitAxis(right, step);
-        nose = unitAxis(nose, step);
-        up = unitAxis(up, step);
-    }
-
-    this->attitude.v[0][0] = right.x;
-    this->attitude.v[0][1] = right.z;
-    this->attitude.v[0][2] = -right.y;
-    this->attitude.v[1][0] = up.x;
-    this->attitude.v[1][1] = up.z;
-    this->attitude.v[1][2] = -up.y;
-    this->attitude.v[2][0] = -nose.x;
-    this->attitude.v[2][1] = -nose.z;
-    this->attitude.v[2][2] = nose.y;
-
     this->ptw.rotateM(pitch_rad, 1, 0, 0);
     this->ptw.rotateM(roll_rad, 0, 0, 1);
     this->ptw.rotateM(yaw_rad, 0, 1, 0);
+    this->attitude = this->ptw;
     this->followAttitude(dt);
+    this->attitude = this->ptw;
 }
 
 void SCJetpPlane::followAttitude(float dt) {
@@ -672,9 +588,6 @@ float SCJetpPlane::pitchCommandDegrees(float q, float bankDeg) {
     float pitchCommandDeg = 0.0f;
     if (!this->on_ground && !this->wing_stall) {
         pitchCommandDeg = this->alpha_deg;
-        if (pitchCommandDeg < 0.0f) {
-            pitchCommandDeg *= fabsf(cosf(degreeToRad(bankDeg)));
-        }
     }
     // Clamp loc_48B42 : ramene var_1A vers boundA SAUF si var_1A est deja dans l'intervalle
     // [0..boundB] (borne = boundA sinon boundB selon les tests jle/jg/jge exacts).

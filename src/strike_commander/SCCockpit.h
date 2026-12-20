@@ -81,6 +81,7 @@ protected:
     bool project_to_screen(Vector3D coord, int &Xout, int &Yout);
     void IdentifyRAWSContact(SCMissionActors *actor, FrameBuffer *fb, float headingRad, Point2D pmfd_left, Point2D raws_size, bool is_zoomed, int rsize);
     void RenderTargetingReticle(FrameBuffer *fb, CHUD_SHAPE *reticleShape, Point2D hudTopLeft, Point2D hudBottomRight, Point2D hudCenter);
+    bool groundImpact(Vector3D &impact);
     void RenderStraffingReticle(FrameBuffer *fb, CHUD_SHAPE *reticleShape, Point2D hudTopLeft, Point2D hudBottomRight, Point2D hudCenter);
     void RenderBombSight(FrameBuffer* fb, Point2D hudTopLeft, Point2D hudBottomRight, Point2D hudCenter);
     void RenderMFDS(Point2D mfds, FrameBuffer *fb);
@@ -214,13 +215,14 @@ public:
     virtual void SetCommActorTarget(int target);
     virtual int CommMessageId(int line);
     void RenderTextTags(Point2D position, FrameBuffer *fb, CHUD *hud, RSFont *font);
-    bool projectDirectionToHud(Vector3D direction, Point2D position, CHUD *hud, Point2D &point);
+    bool projectDirectionToHud(Vector3D direction, Point2D position, CHUD *hud, Vector2D &point);
     void RenderVelocityVector(Point2D position, FrameBuffer *fb, CHUD *hud);
     void RenderHudWarning(Point2D position, FrameBuffer *fb, CHUD *hud, CHUD_SHAPE *warning);
     void RenderAltiBandRoll(Point2D alti_top_left, FrameBuffer *fb, RSFont *font, CHUD_SHAPE *alti_band_roll);
     void RenderSpeedBandRoll(Point2D speed_top_left, FrameBuffer *fb, RSFont *sfont, CHUD_SHAPE *speed_band);
     void RenderHeadingCompas(Point2D heading_top_left, FrameBuffer *fb, RSFont *sfont, CHUD_SHAPE *heading_compas);
-    void RenderPitchLadder(Point2D center, Point2D clip_center, Point2D clip_size, float focal, FrameBuffer *fb, SLADD *ladd, RSFont *ft);
+    Point2D ladderPoint(Vector2D center, float x, float y, float roll_rad);
+    void RenderPitchLadder(Vector2D center, Point2D clip_center, Point2D clip_size, float focal, FrameBuffer *fb, SLADD *ladd, RSFont *ft);
     bool RenderOverlayAnimation(RSImageSet *overlay_animation);
     bool RenderEjectionAnimation();
     bool RenderCrashAnimationP1();

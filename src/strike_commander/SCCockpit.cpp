@@ -14,8 +14,7 @@
 #include "../engine/gametimer.h"
 
 
-static bool projectRealToHUD( Vector3D targetWorld,  Matrix planeFromWorld,  Vector3D eyeLocal,
-                              FrameBuffer *fb, int &outX, int &outY) {
+static bool projectRealToHUDExact(Vector3D targetWorld, Matrix planeFromWorld, Vector3D eyeLocal, FrameBuffer *fb, float &outX, float &outY) {
     // Transform target into plane local frame (-Z = forward, X = right, Y = up)
     Vector3D targetLocal = targetWorld.transformPoint(planeFromWorld);
 
@@ -48,8 +47,19 @@ static bool projectRealToHUD( Vector3D targetWorld,  Matrix planeFromWorld,  Vec
     float u = (xHit - quadXmin) / (quadXmax - quadXmin); // 0=gauche, 1=droite
     float v = (quadYmax - yHit) / (quadYmax - quadYmin); // 0=haut, 1=bas (Y inversé)
 
-    outX = (int)(u * (fb->width  - 1));
-    outY = (int)(v * (fb->height - 1));
+    outX = u * (fb->width - 1);
+    outY = v * (fb->height - 1);
+    return true;
+}
+
+static bool projectRealToHUD(Vector3D targetWorld, Matrix planeFromWorld, Vector3D eyeLocal, FrameBuffer *fb, int &outX, int &outY) {
+    float exactX = 0.0f;
+    float exactY = 0.0f;
+    if (!projectRealToHUDExact(targetWorld, planeFromWorld, eyeLocal, fb, exactX, exactY)) {
+        return false;
+    }
+    outX = (int)lroundf(exactX);
+    outY = (int)lroundf(exactY);
 
     return (outX >= 0 && outX < fb->width && outY >= 0 && outY < fb->height);
 }
@@ -71,8 +81,8 @@ bool SCCockpit::project_to_screen(Vector3D coord, int &Xout, int &Yout) {
         float x = result.x / result.w;
         float y = result.y / result.w;
 
-        Xout = (int)((x + 1.0f) * 160.0f);
-        Yout = (int)((1.0f - y - 0.45f) * 100.0f) - 1;
+        Xout = (int)lroundf((x + 1.0f) * 160.0f);
+        Yout = (int)lroundf((1.0f - y - 0.45f) * 100.0f) - 1;
         return true;
     }
     return false;
@@ -368,13 +378,7 @@ void SCCockpit::RenderTargetingReticle(FrameBuffer *fb, CHUD_SHAPE *reticleShape
         SCMissionActors *targetActor = this->current_target_actor;
 
         if (targetActor != nullptr && targetActor->plane != nullptr) {
-            
-            /**/
-            Vector3D targetVelocityWorld = {
-                (targetActor->plane->x - targetActor->plane->last_px) / dt,
-                (targetActor->plane->y - targetActor->plane->last_py) / dt,
-                (targetActor->plane->z - targetActor->plane->last_pz) / dt
-            };
+            targetVelocityWorld = targetActor->plane->worldVelocity();
         }
 
         // Position prédite de la cible à l'instant d'impact (lead)
@@ -596,6 +600,73 @@ void SCCockpit::RenderTargetingReticle(FrameBuffer *fb, CHUD_SHAPE *reticleShape
     }
     delete weap;
 }
+bool SCCockpit::groundImpact(Vector3D &impact) {
+    const float shell_speed = 1000.0f;
+    const float max_shell_seconds = 30.0f;
+    SCPlane *plane = this->player_plane;
+    const int tps = 30;
+    int station = plane->selected_weapon;
+    SCWeaponLoadoutHardPoint *loadout = plane->weaps_load[station];
+    bool rocket = loadout->objct->wdat->weapon_id == weapon_ids::ID_LAU3;
+    std::unique_ptr<SCSimulatedObject> shot;
+    Vector3D velocity;
+    float max_seconds = max_shell_seconds;
+    if (rocket) {
+        if (loadout->objct->weaps.empty()) {
+            return false;
+        }
+        shot = std::make_unique<SCSimulatedObject>();
+        shot->obj = loadout->objct->weaps[0]->objct;
+        shot->guidance = false;
+        shot->no_gravity = false;
+        velocity = plane->getWeaponIntialVector(1.0f) * (1.0f / (float)tps);
+        max_seconds = (float)shot->obj->missile_flight_time;
+    } else {
+        shot = std::make_unique<GunSimulatedObject>();
+        shot->obj = loadout->objct;
+        velocity = plane->getWeaponIntialVector(shell_speed);
+    }
+    Vector3D offset = plane->hardpointOffset(station);
+    shot->is_simulated = true;
+    shot->shooter = plane->pilot;
+    shot->mission = this->current_mission;
+    shot->weight = shot->obj->weight_in_kg;
+    shot->azimuthf = plane->yaw;
+    shot->elevationf = plane->pitch;
+    shot->x = plane->x + offset.x;
+    shot->y = plane->y + offset.y;
+    shot->z = plane->z + offset.z;
+    shot->vx = velocity.x;
+    shot->vy = velocity.y;
+    shot->vz = velocity.z;
+
+    RSArea *area = this->current_mission->area;
+    float height = shot->y - area->getY(shot->x, shot->z);
+    if (height <= 0.0f) {
+        return false;
+    }
+    int steps = (int)(max_seconds * (float)tps);
+    for (int i = 0; i < steps; i++) {
+        Vector3D position;
+        std::tie(position, velocity) = shot->ComputeTrajectory(tps);
+        float next_height = position.y - area->getY(position.x, position.z);
+        if (next_height <= 0.0f) {
+            float part = height / (height - next_height);
+            Vector3D previous(shot->x, shot->y, shot->z);
+            impact = previous + (position - previous) * part;
+            return true;
+        }
+        height = next_height;
+        shot->x = position.x;
+        shot->y = position.y;
+        shot->z = position.z;
+        shot->vx = velocity.x;
+        shot->vy = velocity.y;
+        shot->vz = velocity.z;
+    }
+    return false;
+}
+
 void SCCockpit::RenderStraffingReticle(FrameBuffer *fb, CHUD_SHAPE *reticleShape, Point2D hudTopLeft, Point2D hudBottomRight, Point2D hudCenter) {
     int hud_width = hudBottomRight.x - hudTopLeft.x;
     int hud_height = hudBottomRight.y - hudTopLeft.y;
@@ -610,105 +681,13 @@ void SCCockpit::RenderStraffingReticle(FrameBuffer *fb, CHUD_SHAPE *reticleShape
     if (!this->player_plane) {
         return;
     }
-    float target_distance = 0.0f;
-    const float dt = (this->player_plane->tps > 0) ? (1.0f / (float)this->player_plane->tps) : (1.0f / 60.0f);
-
-    Vector3D avion_pos {
-        this->player_plane->x,
-        this->player_plane->y,
-        this->player_plane->z
-    };
-    Vector3D planeVelWorld = {
-        (this->player_plane->x - this->player_plane->last_px),
-        (this->player_plane->y - this->player_plane->last_py),
-        (this->player_plane->z - this->player_plane->last_pz)
-    };
-    
-    float timeOfFlight = 0.5f;
-    float debutTimeOfFlight = timeOfFlight;
-    
-    float projectile_speed = 1000.0f / this->player_plane->tps;
-    
-    Vector3D initial_trust{0, 0, 0};
-
-    initial_trust = this->player_plane->getWeaponIntialVector(projectile_speed);
-    float projectile_speed_world = initial_trust.Length();
-    // === LEAD ANGLE: vitesse de la cible ===
-    Vector3D targetVelocityWorld = {0.0f, 0.0f, 0.0f};
-    Vector3D predictedTargetPos = (this->current_target != nullptr) 
-        ? this->current_target->position 
-        : avion_pos;
-    float newDist = 0.0f;
-
-    int nbsteps = timeOfFlight * this->player_plane->tps;
-    GunSimulatedObject *weap = new GunSimulatedObject();
-    
-    Vector3D omegaLocal = this->player_plane->angular_velocity;
-    
-    Matrix &ptw = this->player_plane->ptw;
-    Vector3D omegaStep = {
-        ptw.v[0][0] * omegaLocal.x + ptw.v[1][0] * omegaLocal.y + ptw.v[2][0] * omegaLocal.z,
-        ptw.v[0][1] * omegaLocal.x + ptw.v[1][1] * omegaLocal.y + ptw.v[2][1] * omegaLocal.z,
-        ptw.v[0][2] * omegaLocal.x + ptw.v[1][2] * omegaLocal.y + ptw.v[2][2] * omegaLocal.z
-    };
-
-    initial_trust = this->player_plane->getWeaponIntialVector(projectile_speed);
-    Vector3D planeDispAccum{0, 0, 0};
-    
-    weap->obj = this->player_plane->weaps_load[0]->objct;
-    // l'obus part du point d'emport du canon (SCPlane::launchDirect)
-    Vector3D muzzle = this->player_plane->hardpointOffset(0);
-    weap->x = this->player_plane->x + muzzle.x + planeDispAccum.x;
-    weap->y = this->player_plane->y + muzzle.y + planeDispAccum.y;
-    weap->z = this->player_plane->z + muzzle.z + planeDispAccum.z;
-    weap->vx = initial_trust.x;
-    weap->vy = initial_trust.y;
-    weap->vz = initial_trust.z;
-    weap->weight = this->player_plane->weaps_load[0]->objct->weight_in_kg;
-    weap->azimuthf = this->player_plane->azimuthf;
-    weap->elevationf = this->player_plane->elevationf;
-    weap->target = nullptr;
-
-    Vector3D impact{0, 0, 0};
-    Vector3D velo{0, 0, 0};
-    bool firstIter = true;
-    float bulletSpeedAfterShot = 0.0f;
-    for (int i = 0; i < nbsteps; i++) {
-        // 1. Accumuler le déplacement avion
-        planeDispAccum = planeDispAccum + planeVelWorld;
-        planeVelWorld = planeVelWorld.rotateByAxis(omegaStep);
-
-        std::tie(impact, velo) = weap->ComputeTrajectory(this->player_plane->tps);
-        
-        Vector3D finalPos = {
-            impact.x + planeDispAccum.x,
-            impact.y + planeDispAccum.y,
-            impact.z + planeDispAccum.z
-        };
-
-        weap->x = impact.x;
-        weap->y = impact.y;
-        weap->z = impact.z;
-        
-        weap->vx = velo.x;
-        weap->vy = velo.y;
-        weap->vz = velo.z;
-
-        if (firstIter) {
-            bulletSpeedAfterShot = velo.Length();
-            firstIter = false;
-        }
+    Vector3D impactWorld;
+    if (!this->groundImpact(impactWorld)) {
+        return;
     }
-
-    const Vector3D impactWorld = {
-        impact.x + planeDispAccum.x,
-        impact.y + planeDispAccum.y,
-        impact.z + planeDispAccum.z
-    };
     this->targetImpactPointWorld = impactWorld;
 
     int Xdraw = 0, Ydraw = 0;
-    bool onHud = false;
     if (project_to_screen(impactWorld, Xdraw, Ydraw)) {
         if (this->is_3d_cockpit == false) {
             Xdraw = Xdraw - hudCenter.x + hud_center_x + hudTopLeft.x;
@@ -723,8 +702,6 @@ void SCCockpit::RenderStraffingReticle(FrameBuffer *fb, CHUD_SHAPE *reticleShape
         s->SetPosition(&gun_piper);
         fb->drawShapeWithBox(s, hudTopLeft.x, hudBottomRight.x, hudTopLeft.y, hudBottomRight.y);
     }
-
-    delete weap;
 }
 
 void SCCockpit::RenderBombSight(FrameBuffer *fb, Point2D hudTopLeft, Point2D hudBottomRight, Point2D hudCenter) {
@@ -811,8 +788,8 @@ void SCCockpit::RenderBombSight(FrameBuffer *fb, Point2D hudTopLeft, Point2D hud
             } else if (dy < 0.0f) {
                 t = (std::min)(t, (float) (by1 - center.y) / dy);
             }
-            endX = center.x + (int) (dx * t);
-            endY = center.y + (int) (dy * t);
+            endX = center.x + (int)lroundf(dx * t);
+            endY = center.y + (int)lroundf(dy * t);
         }
         fb->plot_pixel(center.x, center.y, 223);
         fb->lineWithBox(center.x, center.y, endX, endY, 223, bx1, bx2, by1, by2);
@@ -2378,15 +2355,15 @@ void SCCockpit::RenderMissileHud(Point2D position, FrameBuffer *fb, CHUD *hud, P
         const int S = 4;
 
         // Tip : sur le cercle
-        int tip_x = (int)(position.x + radial_x * circle_size);
-        int tip_y = (int)(position.y + radial_y * circle_size);
+        int tip_x = (int)lroundf(position.x + radial_x * circle_size);
+        int tip_y = (int)lroundf(position.y + radial_y * circle_size);
 
 
         // Base : à l'extérieur du cercle, écartée tangentiellement
-        int base1_x = tip_x + (int)(radial_x * S + tang_x * S);
-        int base1_y = tip_y + (int)(radial_y * S + tang_y * S);
-        int base2_x = tip_x + (int)(radial_x * S - tang_x * S);
-        int base2_y = tip_y + (int)(radial_y * S - tang_y * S);
+        int base1_x = tip_x + (int)lroundf(radial_x * S + tang_x * S);
+        int base1_y = tip_y + (int)lroundf(radial_y * S + tang_y * S);
+        int base2_x = tip_x + (int)lroundf(radial_x * S - tang_x * S);
+        int base2_y = tip_y + (int)lroundf(radial_y * S - tang_y * S);
 
         fb->line(tip_x, tip_y, base1_x, base1_y, 223);
         fb->line(tip_x, tip_y, base2_x, base2_y, 223);
@@ -2537,23 +2514,24 @@ void SCCockpit::RenderHUD(Point2D position, FrameBuffer *fb) {
         }
     }    
 }
-bool SCCockpit::projectDirectionToHud(Vector3D direction, Point2D position, CHUD *hud, Point2D &point) {
-    Vector3D origin = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
-    if (!this->is_3d_cockpit) {
-        origin = this->eyePosition();
-    }
+bool SCCockpit::projectDirectionToHud(Vector3D direction, Point2D position, CHUD *hud, Vector2D &point) {
     direction.Normalize();
-    int x = 0;
-    int y = 0;
-    if (!this->projectToScreenUnclamped(origin + direction * 5000.0f, x, y)) {
+    if (this->is_3d_cockpit) {
+        Vector3D origin = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+        Matrix planeFromWorld = this->player_plane->ptw.invertRigidBodyMatrixLocal();
+        return projectRealToHUDExact(origin + direction * 5000.0f, planeFromWorld, {0, 0, 0}, this->hud_framebuffer, point.x, point.y);
+    }
+    Vector3D target = this->eyePosition() + direction * 5000.0f;
+    Vector3DHomogeneous world = {target.x, target.y, target.z, 1.0f};
+    Vector3DHomogeneous seen = this->cockpit_camera.getViewMatrix()->multiplyMatrixVector(world);
+    Vector3DHomogeneous projected = this->cockpit_camera.getProjectionMatrix()->multiplyMatrixVector(seen);
+    if (projected.z <= 0.0f) {
         return false;
     }
-    if (!this->is_3d_cockpit) {
-        x = x - hud->HINF->center_x + (hud->HINF->right - hud->HINF->left) / 2 + position.x + hud->HINF->left;
-        y = y - hud->HINF->center_y + (hud->HINF->bottom - hud->HINF->top) / 2 + position.y + hud->HINF->top;
-    }
-    point.x = x;
-    point.y = y;
+    point.x = (projected.x / projected.w + 1.0f) * 160.0f;
+    point.y = (1.0f - projected.y / projected.w - 0.45f) * 100.0f - 1.0f;
+    point.x += (float)(position.x + hud->HINF->left - hud->HINF->center_x + (hud->HINF->right - hud->HINF->left) / 2);
+    point.y += (float)(position.y + hud->HINF->top - hud->HINF->center_y + (hud->HINF->bottom - hud->HINF->top) / 2);
     return true;
 }
 
@@ -2577,10 +2555,13 @@ void SCCockpit::RenderVelocityVector(Point2D position, FrameBuffer *fb, CHUD *hu
     if (direction.Length() < 1.0f) {
         direction = this->player_plane->forward;
     }
-    Point2D point;
-    if (!this->projectDirectionToHud(direction, position, hud, point)) {
+    Vector2D projected;
+    if (!this->projectDirectionToHud(direction, position, hud, projected)) {
         return;
     }
+    Point2D point;
+    point.x = (int)lroundf(projected.x);
+    point.y = (int)lroundf(projected.y);
     int left = 0;
     int right = fb->width - 1;
     int top = 0;
@@ -2642,10 +2623,10 @@ void SCCockpit::RenderTextTags(Point2D position, FrameBuffer *fb, CHUD *hud, RSF
     const float calibration = tanf(degreeToRad(20.0f));
     Vector3D nose = this->player_plane->forward;
     Vector3D up(this->player_plane->ptw.v[1][0], this->player_plane->ptw.v[1][1], this->player_plane->ptw.v[1][2]);
-    Point2D nose_point;
-    Point2D raised_point;
+    Vector2D nose_point;
+    Vector2D raised_point;
     if (this->show_ladder && this->projectDirectionToHud(nose, position, hud, nose_point) && this->projectDirectionToHud(nose + up * calibration, position, hud, raised_point)) {
-        float focal = (float)(nose_point.y - raised_point.y) / calibration;
+        float focal = (nose_point.y - raised_point.y) / calibration;
         this->RenderPitchLadder(nose_point, position, pitch_ladder_size, focal, fb, hud->LADD, font);
     }
 }
@@ -2778,7 +2759,15 @@ void SCCockpit::RenderHeadingCompas(Point2D heading_top_left, FrameBuffer *fb, R
     fb->drawShape(heading_band->SHP2);
     //fb->rect_slow(heading_top_left.x, heading_top_left.y, bottom_right.x, bottom_right.y, 223);
 }
-void SCCockpit::RenderPitchLadder(Point2D center, Point2D clip_center, Point2D clip_size, float focal, FrameBuffer *fb, SLADD *ladd, RSFont *ft) {
+Point2D SCCockpit::ladderPoint(Vector2D center, float x, float y, float roll_rad) {
+    Vector2D rotated = Vector2D(x, y).rotateAroundPoint(center, roll_rad);
+    Point2D pixel;
+    pixel.x = (int)lroundf(rotated.x);
+    pixel.y = (int)lroundf(rotated.y);
+    return pixel;
+}
+
+void SCCockpit::RenderPitchLadder(Vector2D center, Point2D clip_center, Point2D clip_size, float focal, FrameBuffer *fb, SLADD *ladd, RSFont *ft) {
     if (!fb)   fb = VGA.getFrameBuffer();
     if (!ladd) return;
 
@@ -2788,7 +2777,8 @@ void SCCockpit::RenderPitchLadder(Point2D center, Point2D clip_center, Point2D c
     const int by2 = clip_center.y + clip_size.y / 2;
 
     const float rollRad   = this->roll * (float)M_PI / 180.0f;
-    const int   halfGap   = ladd->ladd_space_in_line / 2;
+    const float halfGap   = (float)(ladd->ladd_space_in_line / 2);
+    const float halfWidth = (float)ladd->ladd_half_width;
     const int   color     = 223;
 
     std::string txt;
@@ -2798,36 +2788,23 @@ void SCCockpit::RenderPitchLadder(Point2D center, Point2D clip_center, Point2D c
         if (fabsf(offset) > 45.0f) {
             continue;
         }
-        const int lineY = center.y + (int)lroundf(focal * tanf(degreeToRad(offset)));
+        const float lineY = center.y + focal * tanf(degreeToRad(offset));
 
         if (angle == 0) {
             // Horizon line: solid, slightly wider than the other bars
-            Point2D hStart = { center.x - ladd->ladd_half_width - 5, lineY };
-            Point2D hEnd   = { center.x + ladd->ladd_half_width + 5, lineY };
-            hStart = hStart.rotateAroundPoint(center, rollRad);
-            hEnd   = hEnd.rotateAroundPoint(center, rollRad);
+            Point2D hStart = this->ladderPoint(center, center.x - halfWidth - 5.0f, lineY, rollRad);
+            Point2D hEnd = this->ladderPoint(center, center.x + halfWidth + 5.0f, lineY, rollRad);
             fb->lineWithBox(hStart.x, hStart.y, hEnd.x, hEnd.y, color, bx1, bx2, by1, by2);
             continue;
         }
 
-        // Left and right bar segments (pre-rotation)
-        Point2D lStart = { center.x - ladd->ladd_half_width-halfGap, lineY };
-        Point2D lEnd   = { center.x - halfGap,               lineY };
-        Point2D rStart = { center.x + halfGap,               lineY };
-        Point2D rEnd   = { center.x + ladd->ladd_half_width+halfGap, lineY };
-
-        // Tick endpoints (perpendicular, pointing toward horizon)
-        const int tickDir = (angle > 0) ? ladd->ladd_tick_height : -ladd->ladd_tick_height;
-        Point2D ltTick = { lStart.x+1, lineY + tickDir };
-        Point2D rtTick = { rEnd.x,   lineY + tickDir };
-
-        // Apply roll rotation to all points
-        lStart = lStart.rotateAroundPoint(center, rollRad);
-        lEnd   = lEnd.rotateAroundPoint(center, rollRad);
-        rStart = rStart.rotateAroundPoint(center, rollRad);
-        rEnd   = rEnd.rotateAroundPoint(center, rollRad);
-        ltTick = ltTick.rotateAroundPoint(center, rollRad);
-        rtTick = rtTick.rotateAroundPoint(center, rollRad);
+        const float tickY = lineY + (float)((angle > 0) ? ladd->ladd_tick_height : -ladd->ladd_tick_height);
+        Point2D lStart = this->ladderPoint(center, center.x - halfWidth - halfGap, lineY, rollRad);
+        Point2D lEnd = this->ladderPoint(center, center.x - halfGap, lineY, rollRad);
+        Point2D rStart = this->ladderPoint(center, center.x + halfGap, lineY, rollRad);
+        Point2D rEnd = this->ladderPoint(center, center.x + halfWidth + halfGap, lineY, rollRad);
+        Point2D ltTick = this->ladderPoint(center, center.x - halfWidth - halfGap, tickY, rollRad);
+        Point2D rtTick = this->ladderPoint(center, center.x + halfWidth + halfGap, tickY, rollRad);
 
         // Below horizon → dashed lines
         const int skip = (angle < 0) ? 2 : 1;
@@ -2836,7 +2813,7 @@ void SCCockpit::RenderPitchLadder(Point2D center, Point2D clip_center, Point2D c
 
         // Tick marks at outer ends
         if (ladd->ladd_tick_height != 0) {
-            fb->lineWithBox(lStart.x+1, lStart.y, ltTick.x, ltTick.y, color, bx1, bx2, by1, by2);
+            fb->lineWithBox(lStart.x, lStart.y, ltTick.x, ltTick.y, color, bx1, bx2, by1, by2);
             fb->lineWithBox(rEnd.x,   rEnd.y,   rtTick.x, rtTick.y, color, bx1, bx2, by1, by2);
         }
 
@@ -2844,10 +2821,8 @@ void SCCockpit::RenderPitchLadder(Point2D center, Point2D clip_center, Point2D c
         txt = std::to_string(std::abs(angle));
         int txtLen = (int)txt.length();
         int spacer = ladd->ladd_text_spacer;
-        float dx = rEnd.x - lStart.x;
-        float dy = rEnd.y - lStart.y;
-        float len = sqrtf(dx*dx + dy*dy);
-        float dirX = dx / len, dirY = dy / len;
+        float dirX = cosf(rollRad);
+        float dirY = sinf(rollRad);
 
         int char_w = ft->GetShapeForChar('0')->GetWidth();
         int char_h = ft->GetShapeForChar('0')->GetHeight();
@@ -2857,8 +2832,8 @@ void SCCockpit::RenderPitchLadder(Point2D center, Point2D clip_center, Point2D c
         if (lStart.x > bx1 && lStart.x < bx2 && lStart.y > by1 && lStart.y < by2) {
             float outX = -dirX, outY = -dirY;
             Point2D p = {
-                (int)(lStart.x + outX * (spacer + txt_w * 0.5f) - txt_w * 0.5f),
-                (int)(lStart.y + outY * (spacer + char_h * 0.5f) - char_h * 0.5f)
+                (int)lroundf(lStart.x + outX * (spacer + txt_w * 0.5f) - txt_w * 0.5f),
+                (int)lroundf(lStart.y + outY * (spacer + char_h * 0.5f) - char_h * 0.5f)
             };
             fb->printText(ft, &p, (char *)txt.c_str(), 0, 0, (uint32_t)txt.length(), 1, 2);
         }
@@ -2866,8 +2841,8 @@ void SCCockpit::RenderPitchLadder(Point2D center, Point2D clip_center, Point2D c
         if (rEnd.x > bx1 && rEnd.x < bx2 && rEnd.y > by1 && rEnd.y < by2) {
             float outX = dirX, outY = dirY;
             Point2D p = {
-                (int)(rEnd.x + outX * (spacer + txt_w * 0.5f) - txt_w * 0.5f),
-                (int)(rEnd.y + outY * (spacer + char_h * 0.5f) - char_h * 0.5f)
+                (int)lroundf(rEnd.x + outX * (spacer + txt_w * 0.5f) - txt_w * 0.5f),
+                (int)lroundf(rEnd.y + outY * (spacer + char_h * 0.5f) - char_h * 0.5f)
             };
             fb->printText(ft, &p, (char *)txt.c_str(), 0, 0, (uint32_t)txt.length(), 1, 2);
         }
