@@ -112,9 +112,10 @@ struct GroundOpsState {
     Vector3D axis{0.0f, 0.0f, 1.0f};
     Vector3D origin{0.0f, 0.0f, 0.0f};
     Vector3D landing_target{0.0f, 0.0f, 0.0f};
-    Vector3D landing_dir{0.0f, 0.0f, 0.0f};
+    Vector3D approach_heading{0.0f, 0.0f, 0.0f};
     float landing_speed{0.0f};
-    float landing_duration{0.0f};
+    float approach_speed{0.0f};
+    float approach_braking{0.0f};
     float landing_pitch{0.0f};
     int landing_counter{0};
     bool landing_leveled{false};
@@ -241,6 +242,10 @@ protected:
     virtual bool combatStep(bool ground_allowed);
     bool destroyTargetOrder(uint8_t arg);
     bool takeoffOrder();
+    bool onGlidePath();
+    void flyLandingApproach();
+    bool flyGlide();
+    void startGlide();
     bool landingOrder(uint8_t approach_spot, uint8_t touchdown_spot);
     bool defendTargetOrder(uint8_t arg);
     bool followAllyOrder(uint8_t arg);

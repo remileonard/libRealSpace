@@ -1036,8 +1036,8 @@ void DebugStrike::brainState(SCMissionActors *actor) {
         vectorText("Axe", ops.axis);
         vectorText("Origine", ops.origin);
         vectorText("Point de toucher", ops.landing_target);
-        vectorText("Direction d'approche", ops.landing_dir);
-        ImGui::Text("Vitesse %.0f, duree %.2f, assiette %.1f, compteur %d, palier %d, termine %d", ops.landing_speed, ops.landing_duration, ops.landing_pitch,
+        vectorText("Cap pendant la descente", ops.approach_heading);
+        ImGui::Text("Vitesse finale %.0f, vitesse %.0f, assiette %.1f, compteur %d, palier %d, termine %d", ops.landing_speed, ops.approach_speed, ops.landing_pitch,
                     ops.landing_counter, ops.landing_leveled, ops.landing_done);
     }
     if (ImGui::CollapsingHeader("Formation")) {

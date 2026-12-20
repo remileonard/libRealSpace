@@ -2302,8 +2302,8 @@ void R4DebugFlight::uiBrainState(r4::ui::Context &gui, SCMissionActors *actor) {
         vectorText(gui, "Axe", ops.axis);
         vectorText(gui, "Origine", ops.origin);
         vectorText(gui, "Point de toucher", ops.landing_target);
-        vectorText(gui, "Direction d'approche", ops.landing_dir);
-        text(gui, fmt("Vitesse %.0f, duree %.2f, assiette %.1f, compteur %d, palier %d, termine %d", ops.landing_speed, ops.landing_duration, ops.landing_pitch, ops.landing_counter, ops.landing_leveled, ops.landing_done));
+        vectorText(gui, "Cap pendant la descente", ops.approach_heading);
+        text(gui, fmt("Vitesse finale %.0f, vitesse %.0f, assiette %.1f, compteur %d, palier %d, termine %d", ops.landing_speed, ops.approach_speed, ops.landing_pitch, ops.landing_counter, ops.landing_leveled, ops.landing_done));
         gui.treePop();
     }
     if (gui.treeNode("Formation")) {

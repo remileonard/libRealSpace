@@ -764,7 +764,94 @@ bool SCAIBrain::flyToWaypointOrder(uint8_t point_spot, uint8_t velocity_spot) {
     Vector3D point = point_spot < spots.size() ? spots[point_spot]->position : Vector3D(0.0f, 0.0f, 0.0f);
     Vector3D velocity = velocity_spot < spots.size() ? spots[velocity_spot]->position : Vector3D(0.0f, 0.0f, 0.0f);
     owner->current_objective = OP_SET_OBJ_FLY_TO_WP;
-    return this->returnToBase(point, velocity);
+    if (velocity.x == 0.0f && velocity.z == 0.0f) {
+        return this->returnToBase(point, velocity);
+    }
+    bool running = this->behaviorRunning();
+    if (!running && nav.reached && (nav.point - point).Length() < 1.0f) {
+        if (!owner->current_command_executed) {
+            printf("AI %s#%d point %d atteint, au cap voulu\n", owner->actor_name.c_str(), owner->actor_id, point_spot);
+        }
+        owner->current_command_executed = true;
+        objective_locked = false;
+        return false;
+    }
+    owner->current_command_executed = false;
+    if (running) {
+        this->tickBehavior();
+    } else {
+        this->applyNavigation(point, velocity, 2.0f);
+    }
+    return true;
+}
+
+bool SCAIBrain::onGlidePath() {
+    const float aligned = cosf(degreeToRad(5.0f));
+    const float max_lateral_part = 0.15f;
+    Vector3D nose(owner->plane->forward.x, 0.0f, owner->plane->forward.z);
+    nose.Normalize();
+    Vector3D run = ground_ops.landing_target - ground_ops.origin;
+    run.y = 0.0f;
+    Vector3D left = ground_ops.landing_target - owner->plane->position;
+    left.y = 0.0f;
+    float total = run.DotProduct(&ground_ops.axis);
+    float along = left.DotProduct(&ground_ops.axis);
+    Vector3D lateral = left - ground_ops.axis * along;
+    return nose.DotProduct(&ground_ops.axis) >= aligned && lateral.Length() <= total * max_lateral_part && along >= total * 0.5f && along <= total * 1.25f;
+}
+
+void SCAIBrain::flyLandingApproach() {
+    SCPilot *pilot = owner->pilot;
+    pilot->target_waypoint = ground_ops.origin;
+    if (pilot->autopilotActive()) {
+        return;
+    }
+    if (fabsf(pilot->NosePitch()) < 15.0f) {
+        pilot->engageAutopilot(ground_ops.origin, ground_ops.axis * ground_ops.approach_speed);
+    } else {
+        pilot->SetPitchCommand(0.0f, 5.0f);
+    }
+}
+
+bool SCAIBrain::flyGlide() {
+    const float joining_distance = 800.0f;
+    const float turn_rate = 10.0f;
+    Vector3D left = ground_ops.landing_target - owner->plane->position;
+    float height = left.y;
+    left.y = 0.0f;
+    float along = left.DotProduct(&ground_ops.axis);
+    ground_ops.approach_speed = (std::max)(ground_ops.approach_speed - ground_ops.approach_braking * TICK_DURATION, ground_ops.landing_speed);
+    if (along <= ground_ops.approach_speed * TICK_DURATION) {
+        return true;
+    }
+    Vector3D lateral = left - ground_ops.axis * along;
+    Vector3D wanted = lateral + ground_ops.axis * (std::min)(along, joining_distance);
+    float gap = remainderf(wanted.Azimuth() - ground_ops.approach_heading.Azimuth(), 360.0f);
+    float heading = ground_ops.approach_heading.Azimuth() + (std::clamp)(gap, -turn_rate * TICK_DURATION, turn_rate * TICK_DURATION);
+    ground_ops.approach_heading = Vector3D(sinf(degreeToRad(heading)), 0.0f, cosf(degreeToRad(heading)));
+    float slope = height / along;
+    float ground_speed = ground_ops.approach_speed / sqrtf(1.0f + slope * slope);
+    Vector3D velocity = ground_ops.approach_heading * ground_speed;
+    velocity.y = slope * ground_speed;
+    owner->pilot->CmdKinematic(true, velocity, ground_ops.approach_heading, ground_ops.landing_pitch);
+    return false;
+}
+
+void SCAIBrain::startGlide() {
+    SCPilot *pilot = owner->pilot;
+    float distance = (ground_ops.landing_target - owner->plane->position).Length();
+    float gap = ground_ops.approach_speed * ground_ops.approach_speed - ground_ops.landing_speed * ground_ops.landing_speed;
+    const float braking_part = 0.7f;
+    ground_ops.approach_braking = (std::max)(gap / (2.0f * distance * braking_part), 0.0f);
+    ground_ops.approach_heading = Vector3D(owner->plane->forward.x, 0.0f, owner->plane->forward.z);
+    ground_ops.approach_heading.Normalize();
+    pilot->disengageAutopilot();
+    pilot->BeginGroundOps();
+    pilot->CmdGroundControls(0.0f, owner->plane->GetThrottle() / 10, owner->plane->GetFlaps(), 1, 0);
+    pilot->target_waypoint = ground_ops.landing_target;
+    ground_ops.time = 0.0f;
+    ground_ops.phase = 2;
+    printf("AI %s#%d descente vers la piste : %.0f m, %.0f m/s vers %.0f m/s\n", owner->actor_name.c_str(), owner->actor_id, distance, ground_ops.approach_speed, ground_ops.landing_speed);
 }
 
 // Goal_IsComplete 0xA4/0xA5 (distance horizontale <= 500 m) puis Goal_ReturnToBase
@@ -2011,6 +2098,10 @@ bool SCAIBrain::landingOrder(uint8_t approach_spot, uint8_t touchdown_spot) {
     RSEntity *entity = plane->object->entity;
     std::vector<SPOT *> &spots = owner->mission->mission->mission_data.spots;
     if (ground_ops.kind != GROUND_OP_LANDING) {
+        if (this->behaviorRunning()) {
+            this->tickBehavior();
+            return false;
+        }
         // Player_ResolveAttachPointN_5305A : index hors table -> (0, 0, 0)
         Vector3D approach(0.0f, 0.0f, 0.0f);
         Vector3D touchdown(0.0f, 0.0f, 0.0f);
@@ -2020,42 +2111,43 @@ bool SCAIBrain::landingOrder(uint8_t approach_spot, uint8_t touchdown_spot) {
         if (touchdown_spot < spots.size()) {
             touchdown = spots[touchdown_spot]->position;
         }
-        // LandingBehavior_Start_75746 : l'IA est teleportee au point d'approche
         ground_ops.origin = approach;
         // Landing_Phase1_SetupApproach_75D51
         ground_ops.landing_target = touchdown + Vector3D(0.0f, (float) entity->landing_aim_height, 0.0f);
         Vector3D delta = ground_ops.landing_target - ground_ops.origin;
         ground_ops.axis = this->runwayAxis(delta);
         ground_ops.landing_speed = (float) entity->landing_speed;
-        ground_ops.landing_duration = delta.Length() / ground_ops.landing_speed;
-        ground_ops.landing_dir = delta;
-        ground_ops.landing_dir.Normalize();
+        Vector3D flight = plane->worldVelocity();
+        flight.y = 0.0f;
+        ground_ops.approach_speed = (std::max)(flight.Length(), ground_ops.landing_speed);
         ground_ops.landing_counter = 0;
         ground_ops.landing_pitch = 0.0f;
         ground_ops.landing_leveled = false;
         ground_ops.time = 0.0f;
         ground_ops.kind = GROUND_OP_LANDING;
         this->pushBehavior(BEHAVIOR_LANDING);
-        ground_ops.phase = 2;
-        pilot->BeginGroundOps();
-        pilot->CmdGroundControls(0.0f, plane->GetThrottle() / 10, plane->GetFlaps(), 1, 0);
-        pilot->CmdPlaceAt(ground_ops.origin, ground_ops.axis, 0.0f);
-        pilot->target_waypoint = ground_ops.landing_target;
+        ground_ops.phase = 1;
         printf("AI %s#%d landing approach=%d touchdown=%d speed=%d aim=%d steps=%d\n", owner->actor_name.c_str(), owner->actor_id, approach_spot, touchdown_spot, entity->landing_speed, entity->landing_aim_height, entity->landing_pitch_steps);
         return false;
     }
     switch (ground_ops.phase) {
+        case 1: {
+            if (this->onGlidePath()) {
+                this->startGlide();
+            } else {
+                this->flyLandingApproach();
+            }
+            break;
+        }
         case 2: {
             // Landing_Phase2_Approach_76325
-            ground_ops.time += TICK_DURATION;
             ground_ops.landing_counter -= 1;
             if (ground_ops.landing_counter < entity->landing_pitch_steps) {
                 ground_ops.landing_counter = entity->landing_pitch_steps;
             } else {
                 ground_ops.landing_pitch += 1.0f;
             }
-            pilot->CmdKinematic(true, ground_ops.landing_dir * ground_ops.landing_speed, ground_ops.axis, ground_ops.landing_pitch);
-            if (ground_ops.time >= ground_ops.landing_duration) {
+            if (this->flyGlide()) {
                 ground_ops.time = 0.0f;
                 ground_ops.phase = 3;
             }
