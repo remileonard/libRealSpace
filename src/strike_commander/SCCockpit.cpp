@@ -2124,6 +2124,50 @@ void SCCockpit::RenderMasterWarningShapes(Point2D master_warning_pos, FrameBuffe
     }
 }
 
+void SCCockpit::showStatus(const std::string &text) {
+    const float status_seconds = 2.0f;
+    this->status_text = text;
+    this->status_timer = status_seconds;
+    printf("COCKPIT: message \"%s\"\n", text.c_str());
+}
+
+void SCCockpit::renderStatusOutside() {
+    if (this->status_timer <= 0.0f) {
+        return;
+    }
+    this->status_timer -= GameTimer::getInstance().getDeltaTime();
+    bool upscale = VGA.upscale;
+    bool wide_screen = VGA.wide_screen;
+    VGA.upscale = false;
+    VGA.wide_screen = false;
+    VGA.activate();
+    VGA.setPalette(&this->palette);
+    FrameBuffer *fb = VGA.getFrameBuffer();
+    fb->clear();
+    Point2D position;
+    position.x = 0;
+    position.y = 200;
+    this->drawStatus(position, fb);
+    VGA.vSync();
+    VGA.upscale = upscale;
+    VGA.wide_screen = wide_screen;
+}
+
+void SCCockpit::drawStatus(Point2D pmfd_text, FrameBuffer *fb) {
+    RLEShape *background = this->cockpit->PLAQ.shapes.GetShape(2);
+    Point2D position;
+    position.x = pmfd_text.x;
+    position.y = pmfd_text.y - background->GetHeight() - 1;
+    background->SetPosition(&position);
+    fb->drawShape(background);
+    Point2D text_position;
+    text_position.x = 4;
+    text_position.y = position.y + 3;
+    std::string text = this->status_text;
+    std::transform(text.begin(), text.end(), text.begin(), ::toupper);
+    fb->printText(this->cockpit->PLAQ.fonts[1].font, &text_position, (char *)text.c_str(), 0, 0, (uint32_t)text.size(), 1, 2);
+}
+
 bool SCCockpit::RenderCommMessages(Point2D pmfd_text, FrameBuffer *fb) {
     bool hasMessage = false;
     if (fb == nullptr) {
@@ -2154,6 +2198,13 @@ bool SCCockpit::RenderCommMessages(Point2D pmfd_text, FrameBuffer *fb) {
         if (this->radio_mission_timer <= 0.0f) {
             this->current_mission->radio_messages.erase(this->current_mission->radio_messages.begin());
             this->radio_mission_timer = 0.0f;
+        }
+    }
+    if (this->status_timer > 0.0f) {
+        this->status_timer -= GameTimer::getInstance().getDeltaTime();
+        if (!hasMessage) {
+            this->drawStatus(pmfd_text, fb);
+            hasMessage = true;
         }
     }
     return hasMessage;

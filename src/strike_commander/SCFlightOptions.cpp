@@ -558,6 +558,9 @@ void SCFlightOptions::onCockpitOption(CockpitOption option) {
 void SCFlightOptions::open() {
     this->refreshDetail();
     this->refreshGameplay();
+    for (int option = 0; option < CAMERA_OPTION_TOTAL; option++) {
+        this->showState(this->camera_buttons[option], config.getBool("Cameras", CAMERA_OPTION_KEYS[option], CAMERA_OPTION_DEFAULTS[option]));
+    }
     this->current = SCREEN_MAIN;
     this->screen_pending = false;
     this->close_pending = false;

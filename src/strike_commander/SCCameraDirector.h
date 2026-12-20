@@ -56,9 +56,9 @@ struct CameraViewDesc {
 class SCCameraDirector {
 public:
     SCCameraDirector();
-    ~SCCameraDirector();
+    virtual ~SCCameraDirector();
 
-    void init(RSWorld *world, SCMissionActors *player_entity);
+    virtual void init(RSWorld *world, SCMissionActors *player_entity);
     void useStrikeCameras(RSArea *area);
     bool hasStrikeCameras() const;
     void changeDistance(float meters);
@@ -99,7 +99,7 @@ public:
     SCMissionActors *activeSubject() const;
     SCMissionActors *activeTarget() const;
 
-private:
+protected:
     void onEvent(const EventMessage &event);
     // Aiguilleur : une CameraViewRequest -> retrouve la SCProceduralCamera
     // correspondante (par nom pour une séquence COMP, par typeCode pour une
@@ -113,7 +113,7 @@ private:
     // RSCameraDef du monde, cf. init()). nullptr si le type n'est pas
     // (encore) câblé côté C++ (CKPT/VICT/WEAP/CONT) — l'entrée du fichier
     // est alors ignorée plutôt que de planter.
-    SCProceduralCamera *createProceduralCamera(const RSCameraDef *def) const;
+    virtual SCProceduralCamera *createProceduralCamera(const RSCameraDef *def) const;
 
     SCProceduralCamera *findCameraByType(RSCameraType type_code) const;
     SCProceduralCamera *findCameraByName(const std::string &name) const;

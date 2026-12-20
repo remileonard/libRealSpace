@@ -29,7 +29,16 @@ public:
     void keyToggleFlaps() override;
     void keyThrottleUp() override;
     void keyThrottleDown() override;
+    void keyViewBehind() override;
+    void keyViewExternal() override;
+    void keyViewTarget() override;
+    void keyViewWeapons() override;
+    void keyMfdTargetCamera() override;
+    void keySpecKey1() override;
     void afterInput() override;
+    void viewNextObject(bool on_ground);
+    void showViewedObject(SCMissionActors *actor);
+    bool toggleCamera(int option, const char *name);
     void cycleTarget(int direction, bool friends);
     void showStatus(const std::string &text);
     bool isSystemLost(const char *name);

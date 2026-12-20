@@ -3,6 +3,7 @@
 #include "PSFlightOptions.h"
 #include "PSPlane.h"
 #include "PSState.h"
+#include "PSEntity.h"
 #include "../engine/EventManager.h"
 #include "../engine/keyboard.h"
 
@@ -59,6 +60,11 @@ void PSStrike::refreshFlightSettings() {
         player->setDifficulty(flight_model, enemy_ai);
         player->setFlightOptions(true, easy_landings);
     }
+    this->weapon_camera = state.flightOption(PSState::OPTION_WEAPON_CAMERA, false) != 0;
+    this->victim_view = state.flightOption(PSState::OPTION_VICTIM_CAMERA, false) != 0;
+    this->auto_switching = state.flightOption(PSState::OPTION_AUTO_CAMERA_SWITCH, false) != 0;
+    this->terrain_in_gun_camera = true;
+    printf("CAMERA: Pacific Strike, victime %d, arme %d, retour automatique %d\n", this->victim_view, this->weapon_camera, this->auto_switching);
     PSMission *mission = dynamic_cast<PSMission *>(this->current_mission);
     if (mission != nullptr && mission->applyFlightOptions()) {
         this->stopAllSounds("reglages audio");
@@ -115,7 +121,7 @@ void PSStrike::selectNextWeapon() {
 }
 
 void PSStrike::showStatus(const std::string &text) {
-    static_cast<PSCockpit *>(this->cockpit)->showStatus(text);
+    this->cockpit->showStatus(text);
 }
 
 bool PSStrike::isSystemLost(const char *name) {
@@ -265,6 +271,96 @@ void PSStrike::keyThrottleUp() {
 
 void PSStrike::keyThrottleDown() {
     this->player_plane->SetThrottle((std::max)((int)this->player_plane->GetThrottle() - 1, 0));
+}
+
+void PSStrike::keyViewBehind() {
+    bool changed = !this->isChaseView();
+    this->startChaseView();
+    if (changed) {
+        this->showStatus("Chase Camera");
+    }
+}
+
+void PSStrike::showViewedObject(SCMissionActors *actor) {
+    PSEntity *entity = static_cast<PSEntity *>(actor->object->entity);
+    std::string name = entity->display_name.empty() ? entity->name : entity->display_name;
+    if (actor->plane != nullptr && actor->team_id == this->current_mission->player->team_id && actor->profile != nullptr && !actor->profile->radi.info.callsign.empty()) {
+        name = actor->profile->radi.info.callsign + "-" + name;
+    }
+    this->showStatus(name);
+}
+
+void PSStrike::viewNextObject(bool on_ground) {
+    const uint8_t air_target = 1;
+    const uint8_t ground_target = 2;
+    const float range = 15000.0f;
+    uint8_t wanted = on_ground ? ground_target : air_target;
+    SCCameraDirector *director = this->current_mission->camera_director;
+    SCMissionActors *player = this->current_mission->player;
+    const std::vector<SCMissionActors *> &actors = this->current_mission->actors;
+    size_t current = std::find(actors.begin(), actors.end(), director->activeSubject()) - actors.begin();
+    for (size_t i = 1; i < actors.size(); i++) {
+        SCMissionActors *actor = actors[(current + i) % actors.size()];
+        if (this->isActorGone(actor) || actor->object->entity == nullptr || actor->object->entity->target_type != wanted) {
+            continue;
+        }
+        if (actor != player && actor->is_hidden) {
+            continue;
+        }
+        Vector3D position = actor->object->position;
+        if (actor->plane != nullptr) {
+            position = Vector3D(actor->plane->x, actor->plane->y, actor->plane->z);
+        }
+        Vector3D delta(position.x - this->player_plane->x, position.y - this->player_plane->y, position.z - this->player_plane->z);
+        if (delta.Length() < range) {
+            director->follow(actor);
+            this->showViewedObject(actor);
+            return;
+        }
+    }
+    printf("CAMERA: aucun autre objet %s a moins de 15 km\n", on_ground ? "au sol" : "en vol");
+}
+
+void PSStrike::keyViewExternal() {
+    int modifiers = EventManager::getInstance().getKeyModifiers();
+    if ((modifiers & KEY_MOD_SHIFT) != 0) {
+        this->keyViewCockpit();
+        return;
+    }
+    if (this->isExternalView()) {
+        this->viewNextObject((modifiers & KEY_MOD_CTRL) != 0);
+        return;
+    }
+    this->startExternalView();
+    this->showViewedObject(this->current_mission->player);
+}
+
+void PSStrike::keyViewTarget() {
+    printf("CAMERA: poste du mitrailleur pas encore porte\n");
+}
+
+void PSStrike::keyViewWeapons() {
+    bool changed = !this->isPadlockView() && this->current_mission->player->target != nullptr;
+    this->viewPadlock();
+    if (changed) {
+        this->showStatus("Target View");
+    }
+}
+
+bool PSStrike::toggleCamera(int option, const char *name) {
+    PSState &state = PSState::getInstance();
+    bool enabled = state.flightOption(option, false) == 0;
+    state.setFlightOption(option, false, enabled ? 1 : 0);
+    this->showStatus(std::string(name) + (enabled ? " ON" : " OFF"));
+    return enabled;
+}
+
+void PSStrike::keyMfdTargetCamera() {
+    this->victim_view = this->toggleCamera(PSState::OPTION_VICTIM_CAMERA, "Victim Camera");
+}
+
+void PSStrike::keySpecKey1() {
+    this->weapon_camera = this->toggleCamera(PSState::OPTION_WEAPON_CAMERA, "Weapon Camera");
 }
 
 void PSStrike::afterInput() {

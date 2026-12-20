@@ -118,6 +118,16 @@ static const SavedOption SAVED_OPTIONS[] = {
         "option_49"
     },
     {
+        PSState::OPTION_WEAPON_CAMERA,
+        false,
+        "weapon_camera"
+    },
+    {
+        PSState::OPTION_VICTIM_CAMERA,
+        false,
+        "victim_camera"
+    },
+    {
         PSState::OPTION_AUTO_CAMERA_SWITCH,
         false,
         "auto_camera_switch"

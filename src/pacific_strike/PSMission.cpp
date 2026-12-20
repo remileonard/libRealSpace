@@ -8,9 +8,12 @@
 #include "PSProg.h"
 #include "PSState.h"
 #include "PSDamage.h"
+#include "PSCameraDirector.h"
 #include "../strike_commander/SCAIBrain.h"
 
 PSMission::PSMission() {
+    delete this->camera_director;
+    this->camera_director = new PSCameraDirector();
     this->last_time = SDL_GetTicks();
     this->last_tick = 0;
     this->tick_counter = 0;
@@ -18,6 +21,8 @@ PSMission::PSMission() {
     this->digital_fx = Config::getInstance().getBool("Sound", "digital_fx", false);
 }
 PSMission::PSMission(std::string mission_name, std::unordered_map<std::string, RSEntity *> *objCache) {
+    delete this->camera_director;
+    this->camera_director = new PSCameraDirector();
     this->mission_name = mission_name;
     this->obj_cache = objCache;
     this->last_time = SDL_GetTicks();
@@ -637,6 +642,7 @@ void PSMission::loadMission() {
         }
     }
     if (this->player != nullptr && this->player->plane != nullptr) {
+        this->camera_director->useStrikeCameras(this->area);
         this->camera_director->init(this->world, this->player);
     }
     this->startScenes();

@@ -9,13 +9,13 @@ public:
     void activate(SCMissionActors *subject, SCMissionActors *target) override;
     void tick(float dt, Vector3D &out_pos, Vector3D &out_aim, Vector3D &out_up) override;
     bool isFinished() const override;
-    void start(SCMissionActors *victim, SCMissionActors *player, Vector3D direction);
+    virtual void start(SCMissionActors *victim, SCMissionActors *player, Vector3D direction);
 
 protected:
     const char *debugLabel() const override;
     bool debugEnabled() const override;
 
-private:
+protected:
     enum VictimParam {
         PARAM_DURATION = 0,
         PARAM_OFFSET_RIGHT = 1,

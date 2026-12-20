@@ -39,6 +39,11 @@ void PSEntity::parseREAL_OBJT_KIND(uint8_t *data, size_t size) {
     }
 }
 
+void PSEntity::parseREAL_OBJT_HNME(uint8_t *data, size_t size) {
+    ByteStream bs(data, size);
+    this->display_name = bs.ReadString(size);
+}
+
 void PSEntity::parseREAL_OBJT_JETP(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
     this->entity_type = EntityType::jet;
@@ -60,6 +65,7 @@ void PSEntity::parseREAL_OBJT_JETP(uint8_t *data, size_t size) {
     handlers["WEAP"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_WEAP, this, std::placeholders::_1, std::placeholders::_2);
     handlers["CKPT"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_CKPT, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 
@@ -74,6 +80,7 @@ void PSEntity::parseREAL_OBJT_GRND(uint8_t *data, size_t size) {
     handlers["TRGT"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_TRGT, this, std::placeholders::_1, std::placeholders::_2);
     handlers["DYNM"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_DYNM, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 
@@ -88,6 +95,7 @@ void PSEntity::parseREAL_OBJT_ORNT(uint8_t *data, size_t size) {
     handlers["TRGT"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_TRGT, this, std::placeholders::_1, std::placeholders::_2);
     handlers["SIGN"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_SIGN, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 
@@ -106,6 +114,7 @@ void PSEntity::parseREAL_OBJT_SWPN(uint8_t *data, size_t size) {
     handlers["ALGN"] = std::bind(&PSEntity::parseREAL_OBJT_SWPN_ALGN, this, std::placeholders::_1, std::placeholders::_2);
     handlers["GARC"] = std::bind(&PSEntity::parseREAL_OBJT_SWPN_GARC, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 
@@ -182,6 +191,7 @@ void PSEntity::parseREAL_OBJT_XMIT(uint8_t *data, size_t size) {
     handlers["TRGT"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_TRGT, this, std::placeholders::_1, std::placeholders::_2);
     handlers["SIGN"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_SIGN, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 
@@ -198,6 +208,7 @@ void PSEntity::parseREAL_OBJT_BOMB(uint8_t *data, size_t size) {
     handlers["DATA"] = std::bind(&PSEntity::parseREAL_OBJT_BOMB_DATA, this, std::placeholders::_1, std::placeholders::_2);
     handlers["DYNM"] = std::bind(&PSEntity::parseREAL_OBJT_MISS_DYNM, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 
@@ -214,6 +225,7 @@ void PSEntity::parseREAL_OBJT_MISS(uint8_t *data, size_t size) {
     handlers["DATA"] = std::bind(&PSEntity::parseREAL_OBJT_MISS_DATA, this, std::placeholders::_1, std::placeholders::_2);
     handlers["DYNM"] = std::bind(&PSEntity::parseREAL_OBJT_MISS_DYNM, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 
@@ -231,6 +243,7 @@ void PSEntity::parseREAL_OBJT_TRCR(uint8_t *data, size_t size) {
     handlers["DATA"] = std::bind(&PSEntity::parseREAL_OBJT_MISS_DATA, this, std::placeholders::_1, std::placeholders::_2);
     handlers["DYNM"] = std::bind(&PSEntity::parseREAL_OBJT_MISS_DYNM, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 
@@ -239,6 +252,7 @@ void PSEntity::parseREAL_OBJT_EXPL(uint8_t *data, size_t size) {
     this->entity_type = EntityType::explosion;
     std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 
@@ -247,6 +261,7 @@ void PSEntity::parseREAL_OBJT_DEBR(uint8_t *data, size_t size) {
     this->entity_type = EntityType::debris;
     std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 
@@ -255,6 +270,7 @@ void PSEntity::parseREAL_OBJT_OMOB(uint8_t *data, size_t size) {
     this->entity_type = EntityType::object_mobile;
     std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 
@@ -264,6 +280,7 @@ void PSEntity::parseREAL_OBJT_SMKG(uint8_t *data, size_t size) {
     std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
     handlers["INFO"] = std::bind(&PSEntity::parseREAL_OBJT_SMKG_INFO, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 
@@ -273,6 +290,7 @@ void PSEntity::parseREAL_OBJT_LSON(uint8_t *data, size_t size) {
     this->entity_type = EntityType::lson;
     std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 
@@ -282,6 +300,7 @@ void PSEntity::parseREAL_OBJT_EJEC(uint8_t *data, size_t size) {
     this->entity_type = EntityType::ejec;
     std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 
@@ -329,6 +348,7 @@ void PSEntity::parseREAL_OBJT_SHIP(uint8_t *data, size_t size) {
     handlers["SMOK"] = std::bind(&PSEntity::parseREAL_OBJT_MISS_SMOK, this, std::placeholders::_1, std::placeholders::_2);
     handlers["CHLD"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_CHLD, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     handlers["SHPD"] = std::bind(&PSEntity::parseREAL_OBJT_SHIP_SHPD, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
@@ -369,6 +389,7 @@ void PSEntity::parseREAL_OBJT_CARR(uint8_t *data, size_t size) {
     handlers["SMOK"] = std::bind(&PSEntity::parseREAL_OBJT_MISS_SMOK, this, std::placeholders::_1, std::placeholders::_2);
     handlers["CHLD"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_CHLD, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     handlers["SHPD"] = std::bind(&PSEntity::parseREAL_OBJT_SHIP_SHPD, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
@@ -385,6 +406,7 @@ void PSEntity::parseREAL_OBJT_TORP(uint8_t *data, size_t size) {
     handlers["DATA"] = std::bind(&PSEntity::parseREAL_OBJT_BOMB_DATA, this, std::placeholders::_1, std::placeholders::_2);
     handlers["DYNM"] = std::bind(&PSEntity::parseREAL_OBJT_MISS_DYNM, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     handlers["RTRP"] = std::bind(&PSEntity::parseREAL_OBJT_TORP_RTRP, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
@@ -401,6 +423,7 @@ void PSEntity::parseREAL_OBJT_NPLM(uint8_t *data, size_t size) {
     handlers["DATA"] = std::bind(&PSEntity::parseREAL_OBJT_BOMB_DATA, this, std::placeholders::_1, std::placeholders::_2);
     handlers["DYNM"] = std::bind(&PSEntity::parseREAL_OBJT_MISS_DYNM, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 

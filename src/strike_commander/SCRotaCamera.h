@@ -40,9 +40,9 @@ public:
     void turn(float heading, float pitch) override;
     void follow(SCMissionActors *actor) override;
 
-private:
+protected:
     Vector3D lookDirection() const;
-    void stayAboveGround();
+    virtual void stayAboveGround();
 
     RSArea *area;
     float heading{0.0f};

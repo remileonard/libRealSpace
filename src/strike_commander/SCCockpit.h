@@ -35,6 +35,9 @@ protected:
     bool betty_stall{false};
     bool betty_fuel{false};
     bool hud_pull_up{false};
+    std::string status_text;
+    float status_timer{0.0f};
+    void drawStatus(Point2D pmfd_text, FrameBuffer *fb);
     bool hud_stall{false};
     bool hud_fuel{false};
     bool show_ladder{true};
@@ -206,6 +209,8 @@ public:
     // virtuelle : WOGCockpit prend la seule police du PLAQUES.IFF de Wings of Glory
     virtual bool RenderCommMessages(Point2D pmfd_text, FrameBuffer *fb);
     void RenderMFDSCamera(Point2D pmfd_left, FrameBuffer *fb);
+    void showStatus(const std::string &text);
+    void renderStatusOutside();
     virtual void SetCommActorTarget(int target);
     virtual int CommMessageId(int line);
     void RenderTextTags(Point2D position, FrameBuffer *fb, CHUD *hud, RSFont *font);

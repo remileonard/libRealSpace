@@ -582,6 +582,9 @@ void PSPlane::launchTorpedo(int hardpoint, SCMission *mission) {
     mission->playEffect(SoundEffectIds::MK82_DROP, this->position);
     this->weaps_object.push_back(torpedo);
     mission->onWeaponSpawned(torpedo);
+    if (this->pilot == mission->player && mission->launched_weapon == nullptr) {
+        mission->launched_weapon = torpedo;
+    }
 }
 
 void PSPlane::computeDrag() {

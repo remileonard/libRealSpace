@@ -109,6 +109,7 @@ public:
     float torpedo_speed_ms{ 0.0f };
     // Chunk KIND : type cherché par les scripts de mission ; 22 quand le chunk est absent (PACIFIC.EXE).
     PSKind kind{ PS_KIND_NONE };
+    std::string display_name;
     // Numéro d'arme du WDAT de Pacific Strike ; wdat->weapon_id reçoit l'arme de libRealSpace qui se tire de la même
     // façon (canon, bombe, missile).
     PSWeaponId ps_weapon_id{ PS_WEAPON_NONE };
@@ -165,6 +166,7 @@ protected:
     void parseREAL_OBJT_TORP(uint8_t *data, size_t size);
     void parseREAL_OBJT_NPLM(uint8_t *data, size_t size);
     void parseREAL_OBJT_KIND(uint8_t *data, size_t size);
+    void parseREAL_OBJT_HNME(uint8_t *data, size_t size);
     void parseREAL_OBJT_CARR_CARD(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_DYNM(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_DYNM_THRS(uint8_t *data, size_t size) override;

@@ -4,6 +4,7 @@
 class PSTorpedo : public GunSimulatedObject {
 public:
     void Simulate(int tps) override;
+    bool isRunning() const { return this->running; }
 
 private:
     bool running{ false };

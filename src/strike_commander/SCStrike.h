@@ -166,6 +166,9 @@ protected:
     void rememberView();
     void restoreView();
     void startExternalView();
+    void startChaseView();
+    bool isPadlockView() const;
+    bool toggleCameraOption(const char *key, bool enabled, const char *name);
     void updateTimeScale();
     void setTimeScale(float scale);
     void registerSimulatorInputs();
@@ -214,7 +217,7 @@ protected:
     virtual void keyViewTarget();
     virtual void keyViewBehind();
     virtual void keyViewCockpit();
-    void keyViewExternal();
+    virtual void keyViewExternal();
     virtual void keyRadarModeToggle();
     virtual void keyViewWeapons();
     virtual void keyLookForward();

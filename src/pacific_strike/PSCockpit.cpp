@@ -422,40 +422,6 @@ size_t PSCockpit::artImage(CockpitFace face) {
     }
 }
 
-void PSCockpit::showStatus(const std::string &text) {
-    const float status_seconds = 2.0f;
-    this->status_text = text;
-    this->status_timer = status_seconds;
-    printf("PSCockpit: message \"%s\"\n", text.c_str());
-}
-
-bool PSCockpit::RenderCommMessages(Point2D pmfd_text, FrameBuffer *fb) {
-    bool has_message = SCCockpit::RenderCommMessages(pmfd_text, fb);
-    if (this->status_timer <= 0.0f) {
-        return has_message;
-    }
-    this->status_timer -= GameTimer::getInstance().getDeltaTime();
-    if (has_message) {
-        return true;
-    }
-    if (fb == nullptr) {
-        fb = VGA.getFrameBuffer();
-    }
-    RLEShape *background = this->cockpit->PLAQ.shapes.GetShape(2);
-    Point2D position;
-    position.x = pmfd_text.x;
-    position.y = pmfd_text.y - background->GetHeight() - 1;
-    background->SetPosition(&position);
-    fb->drawShape(background);
-    Point2D text_position;
-    text_position.x = 4;
-    text_position.y = position.y + 3;
-    std::string text = this->status_text;
-    std::transform(text.begin(), text.end(), text.begin(), ::toupper);
-    fb->printText(this->cockpit->PLAQ.fonts[1].font, &text_position, (char *)text.c_str(), 0, 0, (uint32_t)text.size(), 1, 2);
-    return true;
-}
-
 void PSCockpit::Render(CockpitFace face) {
     this->face = face;
     VGA.activate();

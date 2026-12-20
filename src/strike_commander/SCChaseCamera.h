@@ -27,7 +27,7 @@ public:
     void tick(float dt, Vector3D &out_pos, Vector3D &out_aim, Vector3D &out_up) override;
     void changeDistance(float meters) override;
 
-private:
+protected:
     Vector3D offsetBehind(float distance) const;
 
     RSArea *area;

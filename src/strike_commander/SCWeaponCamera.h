@@ -37,7 +37,7 @@ protected:
     const char *debugLabel() const override;
     bool debugEnabled() const override;
 
-private:
+protected:
     enum State {
         STATE_WATCH,
         STATE_TRACK,
@@ -47,7 +47,7 @@ private:
         STATE_FOLLOW_TARGET,
         STATE_RISE
     };
-    void prepare(SCSimulatedObject *weapon, SCMissionActors *player);
+    virtual void prepare(SCSimulatedObject *weapon, SCMissionActors *player);
     void setState(State state);
     Vector3D param(WeaponParam first) const;
     Vector3D playerToWorld(const Vector3D &local) const;
@@ -56,7 +56,7 @@ private:
     void trackMissile(float frames);
     void checkImpact();
     void waitForImpact(float frames);
-    void trackBomb(float frames);
+    virtual void trackBomb(float frames);
     void watchBombImpact(float dt);
     void followTarget(float dt, float frames);
     void rise(float dt);

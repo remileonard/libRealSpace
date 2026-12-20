@@ -767,6 +767,11 @@ bool SCStrike::isExternalView() const {
     return this->camera_mode == View::CAM_DIRECTOR && director->hasStrikeCameras() && director->activeCameraType() == RSCameraType::RSCAM_ROTA;
 }
 
+bool SCStrike::isPadlockView() const {
+    SCCameraDirector *director = this->current_mission->camera_director;
+    return this->camera_mode == View::CAM_DIRECTOR && director->hasStrikeCameras() && director->activeCameraType() == RSCameraType::RSCAM_TARG;
+}
+
 bool SCStrike::isOutsideCockpit() const {
     switch (this->camera_mode) {
     case View::CAM_DIRECTOR:
@@ -909,7 +914,7 @@ void SCStrike::restoreView() {
     this->camera_mode = View::FRONT;
     switch (this->camera_before_action) {
     case RSCameraType::RSCAM_CHAS:
-        this->keyViewBehind();
+        this->startChaseView();
         break;
     case RSCameraType::RSCAM_ROTA:
         this->startExternalView();
@@ -941,11 +946,13 @@ void SCStrike::updateActionCameras() {
         this->rememberView();
         if (director->startVictimCamera(victim, this->current_mission->player_victim_direction)) {
             this->camera_mode = View::CAM_DIRECTOR;
+            this->cockpit->showStatus("Victim Camera");
         }
     } else if (this->weapon_camera && weapon != nullptr && weapon->alive) {
         this->rememberView();
         if (director->startWeaponCamera(weapon, from_outside)) {
             this->camera_mode = View::CAM_DIRECTOR;
+            this->cockpit->showStatus("Weapon Camera");
         }
     }
 }
@@ -987,6 +994,7 @@ void SCStrike::keyViewExternal() {
         return;
     }
     this->startExternalView();
+    this->cockpit->showStatus("External View");
 }
 
 void SCStrike::startExternalView() {
@@ -1050,7 +1058,11 @@ void SCStrike::checkPadlockView() {
 
 void SCStrike::keyViewTarget() {
     if (this->current_mission->camera_director->hasStrikeCameras()) {
+        bool changed = !this->isPadlockView() && this->current_mission->player->target != nullptr;
         this->viewPadlock();
+        if (changed) {
+            this->cockpit->showStatus("Target View");
+        }
         return;
     }
     CameraViewRequest target_req;
@@ -1073,6 +1085,14 @@ void SCStrike::keyViewTarget() {
 }
 
 void SCStrike::keyViewBehind() {
+    bool changed = this->current_mission->camera_director->hasStrikeCameras() && !this->isChaseView();
+    this->startChaseView();
+    if (changed) {
+        this->cockpit->showStatus("Chase Plane");
+    }
+}
+
+void SCStrike::startChaseView() {
     CameraViewRequest chase;
     chase.restart = this->current_mission->camera_director->hasStrikeCameras() && !this->isChaseView();
     this->camera_mode = View::CAM_DIRECTOR;
@@ -1097,6 +1117,12 @@ void SCStrike::keyRadarModeToggle() {
 }
 
 void SCStrike::keyViewWeapons() {
+    bool shift = (EventManager::getInstance().getKeyModifiers() & KEY_MOD_SHIFT) != 0;
+    if (this->current_mission->camera_director->hasStrikeCameras() && !shift) {
+        this->cockpit->show_cam = !this->cockpit->show_cam;
+        printf("COCKPIT: camera de cible du MFD %d\n", this->cockpit->show_cam ? 1 : 0);
+        return;
+    }
     if (this->camera_mode != View::MISSILE_CAM) {
         this->camera_mode = View::MISSILE_CAM;
     } else {
@@ -1126,7 +1152,21 @@ void SCStrike::keyLookBehind() {
     this->pilote_lookat.x = 180;
 }
 
+bool SCStrike::toggleCameraOption(const char *key, bool enabled, const char *name) {
+    const char *config_file = "./assets/config.ini";
+    Config &config = Config::getInstance();
+    bool active = !enabled;
+    config.setBool("Cameras", key, active);
+    config.save(config_file);
+    this->cockpit->showStatus(std::string(name) + (active ? " ON" : " OFF"));
+    return active;
+}
+
 void SCStrike::keyMfdTargetCamera() {
+    if (this->current_mission->camera_director->hasStrikeCameras()) {
+        this->victim_view = this->toggleCameraOption("victim_view", this->victim_view, "Victim View");
+        return;
+    }
     this->cockpit->show_cam = !this->cockpit->show_cam;
 }
 
@@ -1284,6 +1324,11 @@ void SCStrike::keyEyesOnTarget() {
 }
 
 void SCStrike::keySpecKey1() {
+    bool shift = (EventManager::getInstance().getKeyModifiers() & KEY_MOD_SHIFT) != 0;
+    if (this->current_mission->camera_director->hasStrikeCameras() && !shift) {
+        this->weapon_camera = this->toggleCameraOption("weapon_camera", this->weapon_camera, "Weapon Camera");
+        return;
+    }
     this->current_mission->gameflow_registers[0] = 1;
     this->current_mission->gameflow_registers[1] = 2;
     this->current_mission->setExitCode(1, "touche de mise au point SPEC_KEY_1");
@@ -2162,6 +2207,9 @@ void SCStrike::runFrame(void) {
         vertical_offset = 0.0f;
     }
     renderScene(Renderer.width, Renderer.height, vertical_offset, false);
+    if (this->isOutsideCockpit()) {
+        this->cockpit->renderStatusOutside();
+    }
     this->afterFrameRendered();
     if (this->flight_options != nullptr && this->flight_options->is_open) {
         this->renderFlightOptions();
