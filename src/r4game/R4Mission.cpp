@@ -138,6 +138,10 @@ R4Mission::R4Mission(std::string missionName, std::unordered_map<std::string, RS
                 continue;
             }
             actor->plane->ground_clearance = clearanceOf(actor->object->entity);
+            const bool waitsForScene = actor != this->player && (actor->object->area_id != 255 || actor->object->placement != 0);
+            if (waitsForScene) {
+                continue;
+            }
             const float rest = area->getY(actor->plane->x, actor->plane->z) + actor->plane->ground_clearance;
             if (std::abs(rest - actor->plane->y) <= 10 || actor->plane->y < rest) {
                 actor->plane->y = rest;

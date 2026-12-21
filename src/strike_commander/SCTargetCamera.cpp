@@ -72,8 +72,8 @@ void SCPadlockCamera::activate(SCMissionActors *subject, SCMissionActors *target
 
 void SCPadlockCamera::tick(float dt, Vector3D &out_pos, Vector3D &out_aim, Vector3D &out_up) {
     (void)dt;
-    const float back_factor = 1.8f;
-    const float side_factor = 0.5f;
+    const float back_factor = 3.6f;
+    const float side_factor = 1.0f;
     float radius = SCOrbitCamera::actorRadius(this->subject);
     Vector3D subject_pos = SCOrbitCamera::actorPosition(this->subject);
     Vector3D other_pos = SCOrbitCamera::actorPosition(this->other);

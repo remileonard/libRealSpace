@@ -37,10 +37,10 @@ void SCExternalCamera::follow(SCMissionActors *actor) {
     float radius = SCOrbitCamera::actorRadius(actor);
     if (radius < big_object) {
         this->min_distance = radius * 1.5f;
-        this->dist = this->min_distance * 2.0f;
+        this->dist = this->min_distance * 4.0f;
     } else {
         this->min_distance = radius;
-        this->dist = radius;
+        this->dist = radius * 2.0f;
     }
     this->max_distance = this->dist * 2.0f;
     this->cam_pos = SCOrbitCamera::actorPosition(actor) - this->lookDirection() * this->dist;
