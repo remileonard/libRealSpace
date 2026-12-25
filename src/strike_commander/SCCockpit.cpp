@@ -2109,10 +2109,9 @@ void SCCockpit::showStatus(const std::string &text) {
 }
 
 void SCCockpit::renderStatusOutside() {
-    if (this->status_timer <= 0.0f) {
+    if (this->status_timer <= 0.0f && this->current_mission->radio_messages.empty()) {
         return;
     }
-    this->status_timer -= GameTimer::getInstance().getDeltaTime();
     bool upscale = VGA.upscale;
     bool wide_screen = VGA.wide_screen;
     VGA.upscale = false;
@@ -2124,25 +2123,54 @@ void SCCockpit::renderStatusOutside() {
     Point2D position;
     position.x = 0;
     position.y = 200;
-    this->drawStatus(position, fb);
+    this->RenderCommMessages(position, fb);
     VGA.vSync();
     VGA.upscale = upscale;
     VGA.wide_screen = wide_screen;
 }
 
+RLEShape *SCCockpit::plaqueFor(int text_width) {
+    RSPlaque &plaque = this->cockpit->PLAQ;
+    int wanted = text_width + 2 * plaque.margin_x;
+    RLEShape *best = nullptr;
+    int best_width = 0;
+    for (size_t i = 0; i < plaque.shapes.GetNumImages(); i++) {
+        RLEShape *shape = plaque.shapes.GetShape(i);
+        int width = shape->GetWidth() + 1;
+        bool better = (best_width < wanted && width > best_width) || (best_width > wanted && width < best_width && width >= wanted);
+        if (best == nullptr || better) {
+            best = shape;
+            best_width = width;
+        }
+    }
+    return best;
+}
+
 void SCCockpit::drawStatus(Point2D pmfd_text, FrameBuffer *fb) {
-    RLEShape *background = this->cockpit->PLAQ.shapes.GetShape(2);
+    RSPlaque &plaque = this->cockpit->PLAQ;
+    RSFont *font = plaque.fontOfSize(PlaqueFontSize::wide);
+    std::string text = this->status_text;
+    for (char &c : text) {
+        if (c >= 'A' && c <= 'Z') {
+            c = (char)(c - 'A' + 'a');
+        }
+    }
+    int text_width = fb->getJustifiedTextWidth(font, text, 1);
+    RLEShape *background = this->plaqueFor(text_width);
+    int plaque_height = background->GetHeight() + 1;
     Point2D position;
-    position.x = pmfd_text.x;
-    position.y = pmfd_text.y - background->GetHeight() - 1;
+    position.x = pmfd_text.x + (fb->width - background->GetWidth() - 1) / 2;
+    position.y = (std::max)(0, pmfd_text.y - plaque_height - 1);
     background->SetPosition(&position);
     fb->drawShape(background);
+    RLEShape *small = font->GetShapeForChar('a');
+    RLEShape *capital = font->GetShapeForChar('A');
+    int ascent = small != nullptr ? small->GetTop() : capital->GetTop();
+    int offset = plaque.margin_y + (plaque_height - 2 * plaque.margin_y - ascent) / 2;
     Point2D text_position;
-    text_position.x = 4;
-    text_position.y = position.y + 3;
-    std::string text = this->status_text;
-    std::transform(text.begin(), text.end(), text.begin(), ::toupper);
-    fb->printText(this->cockpit->PLAQ.fonts[1].font, &text_position, (char *)text.c_str(), 0, 0, (uint32_t)text.size(), 1, 2);
+    text_position.x = pmfd_text.x;
+    text_position.y = position.y + offset + ascent - capital->GetTop() - 1;
+    fb->printText(font, &text_position, (char *)text.c_str(), 0, 0, (uint32_t)text.size(), 1, 2, TEXT_JUSTIFY_CENTER, fb->width);
 }
 
 bool SCCockpit::RenderCommMessages(Point2D pmfd_text, FrameBuffer *fb) {

@@ -38,6 +38,7 @@ protected:
     std::string status_text;
     float status_timer{0.0f};
     void drawStatus(Point2D pmfd_text, FrameBuffer *fb);
+    RLEShape *plaqueFor(int text_width);
     bool hud_stall{false};
     bool hud_fuel{false};
     bool show_ladder{true};

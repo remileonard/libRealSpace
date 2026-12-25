@@ -29,5 +29,9 @@ private:
 public:
     std::vector<PLaqueFont> fonts;
     RSImageSet shapes;
+    int16_t top{186};
+    int16_t margin_x{2};
+    int16_t margin_y{2};
+    RSFont *fontOfSize(PlaqueFontSize size);
     void InitFromRAM(uint8_t *data, size_t size);
 };

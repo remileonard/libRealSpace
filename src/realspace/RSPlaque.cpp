@@ -60,7 +60,20 @@ void RSPlaque::parsePLAQ_SHAP(uint8_t *data, size_t size) {
 }
 
 void RSPlaque::parsePLAQ_INFO(uint8_t *data, size_t size) {
+    ByteStream stream(data, size);
+    this->top = stream.ReadShort();
+    this->margin_x = stream.ReadShort();
+    this->margin_y = stream.ReadShort();
+    printf("PLAQUES: haut %d, marges %d et %d\n", this->top, this->margin_x, this->margin_y);
+}
 
+RSFont *RSPlaque::fontOfSize(PlaqueFontSize size) {
+    for (PLaqueFont &plaque_font : this->fonts) {
+        if (plaque_font.size == size) {
+            return plaque_font.font;
+        }
+    }
+    return nullptr;
 }
 
 void RSPlaque::InitFromRAM(uint8_t *data, size_t size) {
