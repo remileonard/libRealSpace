@@ -31,6 +31,7 @@
 #include "R4DebugTOGameFlow.h"
 #include "R4DebugWOGGameFlow.h"
 #include "R4DebugObjectViewer.h"
+#include "R4DebugMidgameEditor.h"
 #include "R4DebugSoundPlayer.h"
 #include "R4DebugPSStrike.h"
 #include "R4DebugStrike.h"
@@ -427,6 +428,12 @@ void R4DebugGame::launchPending() {
         viewer->init();
         this->addActivity(viewer);
         printf("R4DebugGame: %s, object viewer\n", gameName(this->game_));
+    } break;
+    case Launch::MIDGAME_EDITOR: {
+        R4DebugMidgameEditor *editor = new R4DebugMidgameEditor();
+        editor->init();
+        this->addActivity(editor);
+        printf("R4DebugGame: %s, midgame editor\n", gameName(this->game_));
     } break;
     case Launch::SOUND_PLAYER: {
         R4DebugSoundPlayer *player = new R4DebugSoundPlayer();
