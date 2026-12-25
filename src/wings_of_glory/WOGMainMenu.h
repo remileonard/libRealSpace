@@ -60,5 +60,6 @@ private:
     int buttonUnderMouse(void);
     void choose(Choice choice);
     void startGameFlow(void);
+    void playIntro(void);
     void drawMenu(void);
 };

@@ -73,6 +73,7 @@ public:
     // virtuelle : WOGSound (Wings of Glory) lit SOUND\DIGITAL.PAK, des sons bruts au lieu des VOC de DSOUNDFX.PAK
     virtual void init();
     MemSound *effect(SoundEffectIds id);
+    virtual MemSound *makeVoc(const uint8_t *entry, size_t size, size_t index);
     int fxEffect(SoundEffectIds id);
     static RSSound& getInstance() {
         if (!RSSound::hasInstance()) {

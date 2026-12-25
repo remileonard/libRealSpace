@@ -65,6 +65,7 @@ public:
     void initInstructions() override;
     void createScen() override;
     void flyMission(uint8_t missionid) override;
+    void applyMissionReport(void) override;
 
 protected:
     WOGState &WOGGameState = WOGState::getInstance();
@@ -72,6 +73,12 @@ protected:
     bool or_result{ false };
 
     void playWOGConv(uint16_t convId);
+    void playWOGMidgame(uint8_t number, int16_t reg);
+    void queueMidgameFile(const std::string &name);
+    void startMidgameMusic(uint8_t tune);
+    int planeVariant();
+    int midgame11Variant();
+    uint16_t medalConversation();
     void wogTest(bool result, const char *name);
     void notPorted(EFCT *instruction, const char *name);
 

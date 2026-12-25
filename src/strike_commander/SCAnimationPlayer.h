@@ -42,6 +42,7 @@ protected:
     int fps{1};
     int fps_timer{0};
     int current_music{255};
+    bool text_zone_used{false};
     
     bool auto_stop{true};
     void initMid1();
@@ -85,5 +86,8 @@ public:
     virtual void renderUI(void) {};
     void loadShot(std::string filename);
     void resetShot(MIDGAME_SHOT *shot);
+    void prepareSound(MIDGAME_SHOT_SOUND *sound);
+    void clearTextZone(MIDGAME_SHOT *shot, int frame);
+    void fillBackColor(MIDGAME_SHOT *shot);
 
 };

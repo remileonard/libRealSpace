@@ -4,6 +4,7 @@
 
 
 #include "WOGMainMenu.h"
+#include "WOGAnimationPlayer.h"
 #include "WOGState.h"
 #include <filesystem>
 
@@ -215,6 +216,17 @@ void WOGMainMenu::OnViewObject() {
     printf("WOG MENU: View Objects, pas encore porte\n");
 }
 
+void WOGMainMenu::playIntro(void) {
+    WOGAnimationPlayer *intro = WOGAnimationPlayer::create();
+    intro->init();
+    if (!intro->loadFile("./assets/WOG_MID_01.IFF")) {
+        delete intro;
+        return;
+    }
+    printf("WOG MENU: 30 s sans choix, introduction\n");
+    Game->addActivity(intro);
+}
+
 void WOGMainMenu::drawMenu(void) {
     VGA.activate();
     FrameBuffer *frameBuffer = VGA.getFrameBuffer();
@@ -255,8 +267,9 @@ void WOGMainMenu::runFrame(void) {
         return;
     }
     if (current - this->idle_start >= MENU_IDLE_TICKS) {
-        printf("WOG MENU: 30 s sans choix, introduction pas encore portee\n");
         this->idle_start = current;
+        this->playIntro();
+        return;
     }
     int hovered = this->buttonUnderMouse();
     if (hovered >= 0) {

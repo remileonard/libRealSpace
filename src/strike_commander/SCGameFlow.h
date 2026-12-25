@@ -112,7 +112,7 @@ protected:
     bool script_stopped{ false };
     bool player_loadout_pending{false};
     uint8_t weapon_loadout_id{ 255 };
-    void applyMissionReport(void);
+    virtual void applyMissionReport(void);
     void setMusic(uint8_t track);
     void clicked(std::vector<EFCT *> *script, uint8_t id);
     virtual void loadGame(std::string filename);

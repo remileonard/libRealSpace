@@ -34,6 +34,7 @@ private:
     void applyLayerPalette(uint8_t palette_id, PakArchive *pak_palette, RSPalette *pal, bool use_external_palette);
     void endPalette(size_t shot_index, VGAPalette &palette);
     void loadPacificTexts();
+    void loadWingsTexts();
 
     std::vector<VGAPalette> end_palettes;
     std::vector<bool> end_palette_known;

@@ -80,6 +80,7 @@ void SCAnimationArchive::WriteShot(IFFWriter& writer, const MIDGAME_SHOT* shot) 
     writer.WriteUint8(shot->clear_palette ? 1 : 0);
     writer.EndChunk();
     WritePalettes(writer, shot);
+    WriteBackColor(writer, shot);
     
     // Arrière-plans
     if (!shot->background.empty()) {
@@ -501,6 +502,7 @@ void SCAnimationArchive::HandleSHOT(uint8_t* data, size_t size) {
     events["CHAR"] = std::bind(&SCAnimationArchive::HandleCHAR, this, std::placeholders::_1, std::placeholders::_2);
     events["TEXT"] = std::bind(&SCAnimationArchive::HandleTEXT, this, std::placeholders::_1, std::placeholders::_2);
     events["PALS"] = std::bind(&SCAnimationArchive::HandlePALS, this, std::placeholders::_1, std::placeholders::_2);
+    events["BCOL"] = std::bind(&SCAnimationArchive::HandleBCOL, this, std::placeholders::_1, std::placeholders::_2);
 
     lexer.InitFromRAM(data, size, events);
     
@@ -584,6 +586,31 @@ void SCAnimationArchive::HandleSHTP(uint8_t* data, size_t size) {
             currentShot->full_screen = stream.ReadByte() != 0;
             currentShot->clear_palette = stream.ReadByte() != 0;
         }
+    }
+}
+
+void SCAnimationArchive::WriteBackColor(IFFWriter& writer, const MIDGAME_SHOT* shot) {
+    if (!shot->has_back_color) {
+        return;
+    }
+    writer.StartChunk("BCOL");
+    writer.WriteUint8(shot->back_color);
+    writer.WriteInt16(shot->back_x1);
+    writer.WriteInt16(shot->back_y1);
+    writer.WriteInt16(shot->back_x2);
+    writer.WriteInt16(shot->back_y2);
+    writer.EndChunk();
+}
+
+void SCAnimationArchive::HandleBCOL(uint8_t* data, size_t size) {
+    if (currentShot) {
+        ByteStream stream(data, size);
+        currentShot->has_back_color = true;
+        currentShot->back_color = stream.ReadByte();
+        currentShot->back_x1 = stream.ReadShort();
+        currentShot->back_y1 = stream.ReadShort();
+        currentShot->back_x2 = stream.ReadShort();
+        currentShot->back_y2 = stream.ReadShort();
     }
 }
 

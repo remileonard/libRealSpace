@@ -398,7 +398,11 @@ bool RLEShape::WriteColor(uint8_t *dst, int16_t dx, int16_t dy, uint8_t color) {
     if (finalDest < dst || finalDest >= dst + (this->buffer_size.x * this->buffer_size.y))
         return true;
 
-    color += colorOffset;
+    if (colorReplacement != 0) {
+        color = colorReplacement;
+    } else {
+        color += colorOffset;
+    }
 
     *finalDest = color;
 
@@ -414,7 +418,11 @@ bool RLEShape::WriteColorWithBox(uint8_t *dst, int16_t dx, int16_t dy, uint8_t c
     if (finalDest < dst || finalDest >= dst + (this->buffer_size.x * this->buffer_size.y))
         return true;
 
-    color += colorOffset;
+    if (colorReplacement != 0) {
+        color = colorReplacement;
+    } else {
+        color += colorOffset;
+    }
 
     *finalDest = color;
 

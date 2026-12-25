@@ -175,6 +175,10 @@ int RSSound::fxEffect(SoundEffectIds id) {
 }
 
 // Un des sons de l'effet, tiré au hasard quand il y en a plusieurs ; nul si le jeu n'en a pas.
+MemSound *RSSound::makeVoc(const uint8_t *entry, size_t size, size_t index) {
+    return nullptr;
+}
+
 MemSound *RSSound::effect(SoundEffectIds id) {
     auto found = this->effects.find(id);
     if (found == this->effects.end() || found->second.empty()) {

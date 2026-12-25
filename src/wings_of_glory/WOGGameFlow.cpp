@@ -3,6 +3,7 @@
 //  libRealSpace
 
 #include "WOGGameFlow.h"
+#include "WOGAnimationPlayer.h"
 #include "WOGConvPlayer.h"
 #include "WOGGameFlowParser.h"
 #include "WOGScene.h"
@@ -152,7 +153,134 @@ void WOGGameFlow::opPlayMidgameWOG(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
     }
-    printf("WOG GAMEFLOW: PLAY_MIDGAME %d (registre %d), cinematique pas encore portee\n", instruction->value, WOGGameState.work_register);
+    printf("WOG GAMEFLOW: PLAY_MIDGAME %d (registre %d)\n", instruction->value, WOGGameState.work_register);
+    this->playWOGMidgame(instruction->value, WOGGameState.work_register);
+}
+
+void WOGGameFlow::queueMidgameFile(const std::string &name) {
+    WOGAnimationPlayer *midgame = WOGAnimationPlayer::create();
+    midgame->init();
+    std::string filename = "./assets/" + name;
+    if (midgame->loadFile(filename)) {
+        this->pending_activities.push(midgame);
+        printf("WOG GAMEFLOW: cinematique, fichier %s\n", filename.c_str());
+    } else {
+        delete midgame;
+        printf("WOG GAMEFLOW: cinematique, fichier %s absent\n", filename.c_str());
+    }
+}
+
+void WOGGameFlow::startMidgameMusic(uint8_t tune) {
+    printf("WOG GAMEFLOW: cinematique, morceau %d\n", tune);
+    Mixer.switchBank(0);
+    Mixer.playMusic(tune);
+}
+
+int WOGGameFlow::planeVariant() {
+    for (int v = 0; v < 4; v++) {
+        if (WOGGameState.getVariable(760 + v) != 0) {
+            printf("WOG GAMEFLOW: cinematique, variante %d (variable %d posee)\n", v, 760 + v);
+            return v;
+        }
+    }
+    printf("WOG GAMEFLOW: cinematique, variante 4 (variables 760 a 763 nulles)\n");
+    return 4;
+}
+
+int WOGGameFlow::midgame11Variant() {
+    int variant = 6;
+    if (WOGGameState.getVariable(760) != 0) {
+        variant = 0;
+    } else if (WOGGameState.getVariable(761) != 0) {
+        variant = WOGGameState.getVariable(271) != 0 ? 2 : 1;
+    } else if (WOGGameState.getVariable(762) != 0) {
+        variant = 3;
+    } else if (WOGGameState.getVariable(763) != 0) {
+        variant = 4;
+    } else if (WOGGameState.getVariable(764) != 0) {
+        variant = 5;
+    }
+    printf("WOG GAMEFLOW: cinematique 11, variante %d (variables 760 a 764 : %d %d %d %d %d, variable 271 : %d)\n", variant, WOGGameState.getVariable(760), WOGGameState.getVariable(761), WOGGameState.getVariable(762), WOGGameState.getVariable(763), WOGGameState.getVariable(764), WOGGameState.getVariable(271));
+    return variant;
+}
+
+void WOGGameFlow::playWOGMidgame(uint8_t number, int16_t reg) {
+    bool var271 = WOGGameState.getVariable(271) != 0;
+    bool captain = WOGGameState.rank == "Captain";
+    switch (number) {
+    case 1:
+        this->queueMidgameFile("WOG_MID_01.IFF");
+        break;
+    case 2:
+        this->queueMidgameFile("WOG_MID_02.IFF");
+        break;
+    case 3:
+        this->startMidgameMusic(13);
+        this->playWOGConv(82);
+        this->playWOGConv(186);
+        this->queueMidgameFile("WOG_MID_03.IFF");
+        this->playWOGConv(187);
+        break;
+    case 4:
+        printf("WOG GAMEFLOW: cinematique 4, conversation %d (registre), variable 271 : %d\n", reg, var271 ? 1 : 0);
+        this->startMidgameMusic(11);
+        this->playWOGConv((uint16_t)reg);
+        this->queueMidgameFile(var271 ? "WOG_MID_04_1.IFF" : "WOG_MID_04_0.IFF");
+        break;
+    case 5:
+        this->startMidgameMusic(9);
+        this->playWOGConv(189);
+        this->queueMidgameFile("WOG_MID_05_A.IFF");
+        this->playWOGConv(188);
+        this->queueMidgameFile("WOG_MID_05_B.IFF");
+        break;
+    case 6: {
+        uint16_t conv = 191;
+        if (var271) {
+            conv = captain ? 193 : 194;
+        } else {
+            conv = captain ? 192 : 191;
+        }
+        printf("WOG GAMEFLOW: cinematique 6, conversation %d (variable 271 : %d, grade %s)\n", conv, var271 ? 1 : 0, WOGGameState.rank.c_str());
+        this->queueMidgameFile("WOG_MID_06_A.IFF");
+        this->playWOGConv(conv);
+        this->queueMidgameFile("WOG_MID_06_B.IFF");
+    } break;
+    case 7:
+        this->queueMidgameFile("WOG_MID_07.IFF");
+        break;
+    case 8:
+        printf("WOG GAMEFLOW: cinematique 8, page du registre %d\n", reg);
+        this->queueMidgameFile("WOG_MID_08_" + std::to_string(reg) + ".IFF");
+        break;
+    case 9:
+        this->queueMidgameFile("WOG_MID_09_" + std::to_string(this->planeVariant()) + ".IFF");
+        break;
+    case 10:
+        this->queueMidgameFile("WOG_MID_10_A.IFF");
+        this->playWOGConv(190);
+        this->queueMidgameFile("WOG_MID_10_B.IFF");
+        break;
+    case 11:
+        this->queueMidgameFile("WOG_MID_11_" + std::to_string(this->midgame11Variant()) + ".IFF");
+        break;
+    case 12:
+        this->queueMidgameFile("WOG_MID_12_" + std::to_string(this->planeVariant()) + ".IFF");
+        break;
+    case 13:
+        this->queueMidgameFile("WOG_MID_13_" + std::to_string(this->planeVariant()) + ".IFF");
+        break;
+    case 14: {
+        uint16_t conv = var271 ? 274 : 275;
+        printf("WOG GAMEFLOW: cinematique 14, conversation %d (variable 271 : %d)\n", conv, var271 ? 1 : 0);
+        this->startMidgameMusic(13);
+        this->playWOGConv(conv);
+        this->queueMidgameFile("WOG_MID_14.IFF");
+    } break;
+    default:
+        printf("WOG GAMEFLOW: cinematique %d (generique ou inconnue), pas encore portee\n", number);
+        break;
+    }
 }
 
 void WOGGameFlow::opSetFlag(EFCT *instruction) {
@@ -189,7 +317,92 @@ void WOGGameFlow::opGotoNextMission(EFCT *instruction) {
         return;
     }
     printf("WOG GAMEFLOW: GOTO_NEXT_MISSION, mission %d\n", GameState.mission_id);
+    Mixer.stopMusic();
+    uint16_t conv = this->medalConversation();
+    if (conv != 0) {
+        this->playWOGMidgame(4, (int16_t)conv);
+    }
     this->opGo(instruction);
+}
+
+void WOGGameFlow::applyMissionReport(void) {
+    SCGameFlow::applyMissionReport();
+    int16_t kills = GameState.mission_report.kills[PilotsId::PLAYER][KillBoardType::AIR_KILL];
+    WOGGameState.slots[0].value += kills;
+    printf("WOG GAMEFLOW: retour de vol, %d victoires, total du joueur %d\n", kills, WOGGameState.slots[0].value);
+}
+
+uint16_t WOGGameFlow::medalConversation() {
+    struct Medal {
+        int16_t victories;
+        uint16_t variable;
+        bool needs_271_clear;
+        uint16_t conv;
+        uint16_t conv_271;
+    };
+    const Medal medals[6] = {
+        {
+            5,
+            261,
+            true,
+            207,
+            0
+        },
+        {
+            10,
+            262,
+            true,
+            208,
+            0
+        },
+        {
+            15,
+            263,
+            true,
+            209,
+            0
+        },
+        {
+            20,
+            264,
+            true,
+            210,
+            0
+        },
+        {
+            30,
+            266,
+            false,
+            212,
+            211
+        },
+        {
+            60,
+            270,
+            false,
+            214,
+            213
+        }
+    };
+    int16_t victories = WOGGameState.slots[0].value;
+    bool var271 = WOGGameState.getVariable(271) != 0;
+    for (const Medal &medal : medals) {
+        if (victories < medal.victories) {
+            continue;
+        }
+        if (WOGGameState.getVariable(medal.variable) != 0) {
+            continue;
+        }
+        if (medal.needs_271_clear && var271) {
+            continue;
+        }
+        WOGGameState.setVariable(medal.variable, 1);
+        uint16_t conv = var271 ? medal.conv_271 : medal.conv;
+        printf("WOG GAMEFLOW: medaille, %d victoires, variable %d posee, conversation %d (variable 271 : %d)\n", victories, medal.variable, conv, var271 ? 1 : 0);
+        return conv;
+    }
+    printf("WOG GAMEFLOW: pas de medaille, %d victoires\n", victories);
+    return 0;
 }
 
 void WOGGameFlow::opSaveGameWOG(EFCT *instruction) {

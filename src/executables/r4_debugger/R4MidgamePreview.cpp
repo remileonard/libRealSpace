@@ -5,8 +5,14 @@
 #include "R4MidgamePreview.h"
 
 #include <algorithm>
+#include <cstring>
+#include <fstream>
+#include <iterator>
 
 namespace {
+
+const char *WINGS_TEXT_FILE = "./assets/WOG_MID_TEXT.IFF";
+const char *WINGS_TEXT_KEY = "WOG_MID_TEXT";
 
 bool drawsBefore(const MIDGAME_DRAW_ENTRY &a, const MIDGAME_DRAW_ENTRY &b) {
     if (a.depth != b.depth) {
@@ -31,10 +37,11 @@ void R4MidgamePreview::setup(R4DebugGame::Game game) {
     } else if (game == R4DebugGame::Game::PACIFIC_STRIKE) {
         this->loadPacificTexts();
     } else {
-        this->midgame_text_db = new RSMidgame();
+        this->loadWingsTexts();
         this->fonts.clear();
         RSFont *font = FontManager.GetFont("..\\..\\DATA\\FONTS\\CONVFONT.SHP");
         if (font != nullptr) {
+            this->fonts.push_back(font);
             this->fonts.push_back(font);
         }
         this->original_palette.CopyFromOtherPalette(VGA.getPalette(), false);
@@ -43,6 +50,18 @@ void R4MidgamePreview::setup(R4DebugGame::Game game) {
     }
     this->midgames_shots[1].clear();
     printf("MIDGAME EDITOR: %s, %zu polices, %zu cles de textes\n", R4DebugGame::gameName(game), this->fonts.size(), this->midgame_text_db->midgame_texts.size());
+}
+
+void R4MidgamePreview::loadWingsTexts() {
+    this->midgame_text_db = new RSMidgame();
+    std::ifstream file(WINGS_TEXT_FILE, std::ios::binary);
+    if (!file) {
+        printf("MIDGAME EDITOR: %s introuvable\n", WINGS_TEXT_FILE);
+        return;
+    }
+    std::vector<uint8_t> data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    this->midgame_text_db->InitFromBEGN(WINGS_TEXT_KEY, data.data(), data.size());
+    printf("MIDGAME EDITOR: %s, %zu textes\n", WINGS_TEXT_FILE, this->midgame_text_db->midgame_texts[WINGS_TEXT_KEY].DATA.size());
 }
 
 void R4MidgamePreview::loadPacificTexts() {
@@ -80,6 +99,9 @@ bool R4MidgamePreview::open(const std::string &filename) {
     this->midgames_shots[1] = loaded;
     for (MIDGAME_SHOT *shot : loaded) {
         this->resetShot(shot);
+        for (MIDGAME_SHOT_SOUND *sound : shot->sounds) {
+            this->prepareSound(sound);
+        }
     }
     this->invalidate();
     printf("MIDGAME EDITOR: %s, %zu plans\n", filename.c_str(), loaded.size());
@@ -236,6 +258,7 @@ void R4MidgamePreview::drawFrame(MIDGAME_SHOT *shot, int frame, int fpsupdate) {
     if (!shot->full_screen) {
         fb->fillWithColor(0);
     }
+    this->fillBackColor(shot);
     this->shotPalette(shot, frame);
     for (MIDGAME_SHOT_BG *bg : shot->background) {
         this->applyPath(bg->common, bg->current_position, frame);
@@ -298,6 +321,7 @@ void R4MidgamePreview::drawFrame(MIDGAME_SHOT *shot, int frame, int fpsupdate) {
             fb->fillLineColor(i, 0x00);
         }
     }
+    this->clearTextZone(shot, frame);
     for (MIDGAME_TEXT_LINE *line : shot->textes) {
         if (line->key.empty() || !this->isInWindow(line->frame_start, line->nb_frames, frame)) {
             continue;

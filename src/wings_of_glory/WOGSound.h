@@ -35,6 +35,7 @@ public:
     // Fonction 40640h de GLORY.EXE : effet de la destruction d'un objet selon la taille de son explosion (valeur y du
     // chunk EXPL) : 200 ou plus = 8, 45 à 199 = 7, moins = 6
     static DigitalEffect explosionEffect(int16_t size);
+    MemSound *makeVoc(const uint8_t *entry, size_t size, size_t index) override;
 
 protected:
     void initEffects() override;
@@ -42,5 +43,4 @@ protected:
 private:
     bool wog_initialized{false};
     std::vector<uint8_t *> vocs;
-    MemSound *makeVoc(const uint8_t *entry, size_t size, size_t index);
 };

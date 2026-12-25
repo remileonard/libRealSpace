@@ -757,6 +757,11 @@ const R4DebugMidgameEditor::Waveform &R4DebugMidgameEditor::waveform(MIDGAME_SHO
             rate = 1000000.0f / (256.0f - (float)data[offset + 4]);
             samples = data + offset + 6;
             count = (std::min)(block >= 2 ? block - 2 : 0, size - offset - 6);
+        } else if (offset + 16 < size && data[offset] == 9) {
+            size_t block = data[offset + 1] | (data[offset + 2] << 8) | (data[offset + 3] << 16);
+            rate = (float)(data[offset + 4] | (data[offset + 5] << 8) | (data[offset + 6] << 16));
+            samples = data + offset + 16;
+            count = (std::min)(block >= 12 ? block - 12 : 0, size - offset - 16);
         }
     }
     Waveform wave;
@@ -1562,6 +1567,26 @@ void R4DebugMidgameEditor::shotProperties(r4::ui::Context &gui, MIDGAME_SHOT *sh
     if (gui.toggle("Full screen (no bands)", shot->full_screen)) {
         this->edited();
     }
+    if (gui.toggle("Back color (filled before the layers)", shot->has_back_color)) {
+        this->edited();
+    }
+    if (shot->has_back_color) {
+        if (this->editValue(gui, "Back color", shot->back_color, 0, 255)) {
+            this->edited();
+        }
+        if (this->editValue(gui, "Back color left", shot->back_x1, 0, 319)) {
+            this->edited();
+        }
+        if (this->editValue(gui, "Back color top", shot->back_y1, 0, 199)) {
+            this->edited();
+        }
+        if (this->editValue(gui, "Back color right", shot->back_x2, 0, 319)) {
+            this->edited();
+        }
+        if (this->editValue(gui, "Back color bottom", shot->back_y2, 0, 199)) {
+            this->edited();
+        }
+    }
     this->editValue(gui, "Fade in (steps, 0 none)", shot->fade_in, 0, 255);
     this->editValue(gui, "End when the animation of the layer ends (-1 no)", shot->end_layer, -1, 32767);
     gui.separator();
@@ -1865,6 +1890,7 @@ void R4DebugMidgameEditor::soundProperties(r4::ui::Context &gui, MIDGAME_SHOT_SO
             }
             sound->sound->data = data->data;
             sound->sound->size = data->size;
+            this->preview_->prepareSound(sound);
         } else {
             this->status_ = fmt("Entry %d is empty", sound->pak_entry_id);
         }
@@ -2117,6 +2143,7 @@ void R4DebugMidgameEditor::addSound() {
     sound->sound = new MIDGAME_SOUND();
     sound->sound->data = entry->data;
     sound->sound->size = entry->size;
+    this->preview_->prepareSound(sound);
     shot->sounds.push_back(sound);
     this->select(CLIP_SOUND, this->shot_, shot->sounds.size() - 1);
     this->edited();
