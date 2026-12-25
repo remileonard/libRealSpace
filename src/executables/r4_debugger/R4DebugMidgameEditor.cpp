@@ -745,24 +745,28 @@ const R4DebugMidgameEditor::Waveform &R4DebugMidgameEditor::waveform(MIDGAME_SHO
     if (found != this->waveforms_.end()) {
         return found->second;
     }
-    const uint8_t *data = sound->sound->data;
-    size_t size = sound->sound->size;
-    const uint8_t *samples = data;
-    size_t count = size;
+    ByteStream stream(sound->sound->data, sound->sound->size);
+    size_t count = sound->sound->size;
     float rate = 11025.0f;
-    if (size > 26 && std::memcmp(data, "Creative Voice File", 19) == 0) {
-        size_t offset = data[20] | (data[21] << 8);
-        if (offset + 6 < size && data[offset] == 1) {
-            size_t block = data[offset + 1] | (data[offset + 2] << 8) | (data[offset + 3] << 16);
-            rate = 1000000.0f / (256.0f - (float)data[offset + 4]);
-            samples = data + offset + 6;
-            count = (std::min)(block >= 2 ? block - 2 : 0, size - offset - 6);
-        } else if (offset + 16 < size && data[offset] == 9) {
-            size_t block = data[offset + 1] | (data[offset + 2] << 8) | (data[offset + 3] << 16);
-            rate = (float)(data[offset + 4] | (data[offset + 5] << 8) | (data[offset + 6] << 16));
-            samples = data + offset + 16;
-            count = (std::min)(block >= 12 ? block - 12 : 0, size - offset - 16);
+    if (stream.ReadString(19) == "Creative Voice File") {
+        stream.Set(sound->sound->data, sound->sound->size);
+        stream.MoveForward(20);
+        size_t offset = stream.ReadUShort();
+        stream.Set(sound->sound->data, sound->sound->size);
+        stream.MoveForward(offset);
+        uint8_t type = stream.ReadByte();
+        size_t block = (size_t)stream.ReadInt24LEByte3();
+        if (type == 1) {
+            rate = 1000000.0f / (256.0f - (float)stream.ReadByte());
+            stream.ReadByte();
+            count = block >= 2 ? block - 2 : 0;
+        } else if (type == 9) {
+            rate = (float)stream.ReadUInt32LE();
+            stream.MoveForward(8);
+            count = block >= 12 ? block - 12 : 0;
         }
+    } else {
+        stream.Set(sound->sound->data, sound->sound->size);
     }
     Waveform wave;
     wave.seconds = (float)count / rate;
@@ -772,7 +776,7 @@ const R4DebugMidgameEditor::Waveform &R4DebugMidgameEditor::waveform(MIDGAME_SHO
         size_t to = count * (b + 1) / buckets;
         float peak = 0.0f;
         for (size_t i = from; i < to; i++) {
-            peak = (std::max)(peak, std::fabs(((float)samples[i] - 128.0f) / 128.0f));
+            peak = (std::max)(peak, std::fabs(((float)stream.ReadByte() - 128.0f) / 128.0f));
         }
         wave.peaks.push_back(peak);
     }

@@ -19,8 +19,9 @@ WOGSound::~WOGSound() {
 }
 
 MemSound *WOGSound::makeVoc(const uint8_t *entry, size_t size, size_t index) {
-    uint32_t samples = (uint32_t)entry[0] | ((uint32_t)entry[1] << 8) | ((uint32_t)entry[2] << 16) | ((uint32_t)entry[3] << 24);
-    uint32_t rate = (uint32_t)entry[4] | ((uint32_t)entry[5] << 8);
+    ByteStream stream((uint8_t *)entry, size);
+    uint32_t samples = stream.ReadUInt32LE();
+    uint32_t rate = stream.ReadUShort();
     if (samples > size - DIGITAL_HEADER_SIZE) {
         samples = (uint32_t)(size - DIGITAL_HEADER_SIZE);
     }
@@ -57,8 +58,10 @@ MemSound *WOGSound::makeVoc(const uint8_t *entry, size_t size, size_t index) {
     format[11] = 0;
     uint8_t *pcm = format + VOC_BLOCK9_HEADER_SIZE;
     // échantillons signés du jeu, non signés en VOC
+    stream.Set((uint8_t *)entry, size);
+    stream.MoveForward(DIGITAL_HEADER_SIZE);
     for (uint32_t i = 0; i < samples; i++) {
-        pcm[i] = entry[DIGITAL_HEADER_SIZE + i] ^ 0x80;
+        pcm[i] = stream.ReadByte() ^ 0x80;
     }
     voc[vocSize - 1] = 0;
     this->vocs.push_back(voc);

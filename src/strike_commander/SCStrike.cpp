@@ -140,6 +140,7 @@ void SCStrike::registerSimulatorInputs() {
     
 }
 static constexpr float AUTOPILOT_NEAR_DISTANCE = 500.0f;
+static constexpr float AUTOPILOT_GROUND_MARGIN = 610.0f;
 
 bool SCStrike::alreadyNear(Vector3D destination) {
     Vector3D position(this->player_plane->x, this->player_plane->y, this->player_plane->z);
@@ -348,13 +349,15 @@ void SCStrike::autopilotCompute() {
         this->player_plane->x = stop.x;
         this->player_plane->z = stop.y;
     }
-    float dest_min_altitude = this->current_mission->area->getY(this->player_plane->x, this->player_plane->z);
-    if (dest_y<dest_min_altitude) {
-        this->player_plane->y += dest_min_altitude;
-    } else {
-        this->player_plane->y = dest_y;    
-    }
+    this->player_plane->y = dest_y;
     this->applyArrivalPoint({this->player_plane->x, dest_y, this->player_plane->z});
+    float ground_y = this->current_mission->area->getY(this->player_plane->x, this->player_plane->z);
+    if (this->player_plane->y < ground_y) {
+        printf("AUTOPILOTE: arrivee sous le sol, altitude %.0f, sol %.0f, altitude retenue %.0f\n", this->player_plane->y, ground_y, ground_y + AUTOPILOT_GROUND_MARGIN);
+        this->player_plane->y = ground_y + AUTOPILOT_GROUND_MARGIN;
+    } else {
+        printf("AUTOPILOTE: arrivee a %.0f, sol %.0f\n", this->player_plane->y, ground_y);
+    }
     
     
     

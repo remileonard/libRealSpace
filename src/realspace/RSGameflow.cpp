@@ -59,7 +59,7 @@ void RSGameFlow::parseMISS_INFO(uint8_t* data, size_t size) {
 }
 
 void RSGameFlow::parseMISS_EFCT(uint8_t* data, size_t size) {
-	if (size < 2) {
+	if (size < 1) {
 		return;
 	}
 	ByteStream stream(data, size);
@@ -110,30 +110,32 @@ void RSGameFlow::parseMISS_SCEN_SPRT_INFO(uint8_t* data, size_t size) {
 		this->tmpscsp->info.UNKOWN = data[1];
 }
 void RSGameFlow::parseOpCode(uint8_t *data, size_t size, std::vector<EFCT *>* efct_list) {
-	for (int i = 0; i < size; i=i+2) {
+	ByteStream stream(data, size);
+	while (!stream.IsEndOfStream()) {
 		EFCT* efct = new EFCT();
-		efct->opcode = data[i];
-		if (i + 1 < size) {
-			efct->value = data[i + 1];
-			efct_list->push_back(efct);
-		}
+		efct->opcode = stream.ReadByte();
+		efct->value = stream.ReadByte();
+		efct_list->push_back(efct);
 	}
 }
 void RSGameFlow::parseMISS_SCEN_SPRT_EFCT(uint8_t* data, size_t size) {
-	if (size < 2) {
+	if (size < 1) {
 		return;
 	}
 	this->tmpscsp->efct = new std::vector<EFCT *>();
 	this->parseOpCode(data, size, this->tmpscsp->efct);
 }
 void RSGameFlow::parseRequBytes(uint8_t* data, size_t size, std::vector<REQU *>* requ_list) {
-	for (int i = 0; i < size; i = i + 2) {
-		REQU* requ = new REQU();
-		requ->op = data[i];
-		if (i + 1 < size) {
-			requ->value = data[i + 1];
-			requ_list->push_back(requ);
+	ByteStream stream(data, size);
+	while (!stream.IsEndOfStream()) {
+		uint8_t op = stream.ReadByte();
+		if (stream.IsEndOfStream()) {
+			break;
 		}
+		REQU* requ = new REQU();
+		requ->op = op;
+		requ->value = stream.ReadByte();
+		requ_list->push_back(requ);
 	}
 }
 void RSGameFlow::parseMISS_SCEN_SPRT_REQU(uint8_t* data, size_t size) {
@@ -238,17 +240,9 @@ void RSGameFlow::parseMLST(uint8_t* data, size_t size) {
 void RSGameFlow::parseMLST_DATA(uint8_t* data, size_t size) {
 	if (size < 8)
 		return;
-	size_t read = 0;
-	while (read < size) {
-		char* tmpstring =  (char *)malloc(sizeof(char)*9);
-#pragma warning( push )
-#pragma warning( disable : 6387)
-		memcpy(tmpstring, data, 9);
-		tmpstring[8] = '\0';
-		std::string* misname = new std::string(tmpstring);
-#pragma warning( pop )
-		data += 8;
-		read += 8;
+	ByteStream stream(data, size);
+	while (!stream.IsEndOfStream()) {
+		std::string* misname = new std::string(stream.ReadString(8));
 		this->tmpmisslt->data.push_back(misname);
 	}
 }
@@ -256,16 +250,9 @@ void RSGameFlow::parseMLST_DATA(uint8_t* data, size_t size) {
 void RSGameFlow::parseMLST_PRTL(uint8_t* data, size_t size) {
 	if (size < 9)
 		return;
-	size_t read = 0;
-	while (read < size) {
-		char* tmpstring = (char*)malloc(sizeof(char) * 9);
-#pragma warning( push )
-#pragma warning( disable : 6387)
-		memcpy(tmpstring, data, 9);
-		std::string* prtlst = new std::string(tmpstring);
-#pragma warning( pop )
-		data += 9;
-		read += 9;
+	ByteStream stream(data, size);
+	while (!stream.IsEndOfStream()) {
+		std::string* prtlst = new std::string(stream.ReadString(9));
 		this->tmpmisslt->prtl.push_back(prtlst);
 	}
 }
@@ -372,6 +359,7 @@ void RSGameFlow::parseSTAT_CHNG_CASH(uint8_t* data, size_t size) {
 	cash_op = new CHNG_CASH();
 	cash_op->op = bs.ReadByte();
 	cash_op->value = bs.ReadInt24LEByte3();
+	
 	this->tmpstat->cash = cash_op;
 }
 

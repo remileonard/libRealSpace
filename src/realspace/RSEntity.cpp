@@ -777,8 +777,7 @@ void RSEntity::parseREAL_OBJT_JETP_DYNM(uint8_t *data, size_t size) {
 void RSEntity::parseREAL_OBJT_JETP_DYNM_DYNM(uint8_t *data, size_t size) {
     ByteStream bs(data, size);
     if (size >= 4) {
-        bs.ReadByte();
-        this->weight_in_kg = bs.ReadInt24LEByte3();
+        this->weight_in_kg = (int32_t) bs.ReadFixedFloatLE();
     }
 }
 void RSEntity::parseREAL_OBJT_JETP_DYNM_ORDY(uint8_t *data, size_t size) {}
@@ -806,8 +805,7 @@ void RSEntity::parseREAL_OBJT_JETP_DYNM_THRS(uint8_t *data, size_t size) {
         return;
     ByteStream bs(data, size);
     if (size == 6 || size == 7 || size == 8) {
-        bs.ReadByte();
-        this->thrust_in_newton = bs.ReadInt24LEByte3();
+        this->thrust_in_newton = (int32_t) bs.ReadFixedFloatLE();
         /* octets restants (decodes cette session, cf. DATA_MODEL.md §6.2 "Poussee") :
            fraction MIL, fraction a l'altitude de reference, echelle de l'altitude de coupure */
         size_t remaining = size - 4;

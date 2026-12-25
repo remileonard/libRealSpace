@@ -229,8 +229,8 @@ float ByteStream::ReadFixedFloat16LE(void) {
 int32_t ByteStream::ReadInt24LE(void) {
 	int32_t i = 0;
 	uint8_t buffer[4];
-	if (this->position + 3 > this->size) {
-		printf("ByteStream: Attempt to read int24 past end of stream (%zu >= %zu)\n", this->position + 2, this->size);
+	if (this->position + 4 > this->size) {
+		printf("ByteStream: Attempt to read int24 past end of stream (%zu >= %zu)\n", this->position + 3, this->size);
 		return 0;
 	}
 	this->position += 4;

@@ -342,7 +342,8 @@ void SCAnimationPlayer::prepareSound(MIDGAME_SHOT_SOUND *sound) {
     if (sound->sound == nullptr || sound->sound->data == nullptr) {
         return;
     }
-    if (sound->sound->size > 26 && memcmp(sound->sound->data, "Creative Voice File", 19) == 0) {
+    ByteStream header(sound->sound->data, sound->sound->size);
+    if (header.ReadString(19) == "Creative Voice File") {
         return;
     }
     MemSound *voc = RSSound::instance().makeVoc(sound->sound->data, sound->sound->size, (size_t)sound->pak_entry_id);

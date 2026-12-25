@@ -62,19 +62,22 @@ void RSOption::parseOPTS_SCEN(uint8_t *data, size_t size) {
 }
 
 void RSOption::parseOPTS_SCEN_INFO(uint8_t *data, size_t size) {
-    this->tmpscen->infos.ID = *data++;
-    this->tmpscen->infos.UNKOWN = *data;
+    ByteStream stream(data, size);
+    this->tmpscen->infos.ID = stream.ReadByte();
+    this->tmpscen->infos.UNKOWN = stream.ReadByte();
 }
 
 void RSOption::parseOPTS_SCEN_COLR(uint8_t *data, size_t size) {
-    this->tmpscen->colr.UNKOWN_1 = *data++;
-    this->tmpscen->colr.UNKOWN_2 = *data;
+    ByteStream stream(data, size);
+    this->tmpscen->colr.UNKOWN_1 = stream.ReadByte();
+    this->tmpscen->colr.UNKOWN_2 = stream.ReadByte();
 }
 
 void RSOption::parseOPTS_SCEN_TUNE(uint8_t *data, size_t size) {
     TUNE *tmptune = new TUNE();
-    tmptune->ID = *data++;
-    tmptune->UNKOWN = *data;
+    ByteStream stream(data, size);
+    tmptune->ID = stream.ReadByte();
+    tmptune->UNKOWN = stream.ReadByte();
     this->tmpscen->tune = tmptune;
 }
 
