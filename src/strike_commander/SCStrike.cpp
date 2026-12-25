@@ -521,6 +521,7 @@ std::map<int, SCStrike::KeyCommand> SCStrike::buildKeyCommandTable() {
     table[SimActionOfst::VIEW_COCKPIT] = { &SCStrike::keyViewExternal };
     table[SimActionOfst::VIEW_WEAPONS] = { &SCStrike::keyViewWeapons };
     table[SimActionOfst::MDFS_TARGET_CAMERA] = { &SCStrike::keyMfdTargetCamera };
+    table[SimActionOfst::SPEC_KEY_1] = { &SCStrike::keySpecKey1 };
     table[SimActionOfst::PAUSE] = { &SCStrike::keyPause };
     table[SimActionOfst::EYES_ON_TARGET] = { &SCStrike::keyEyesOnTarget };
     table[SimActionOfst::END_MISSION] = { &SCStrike::keyEndMission, false, true };

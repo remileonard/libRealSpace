@@ -153,6 +153,7 @@ void GameEngine::initKeyboard() {
         SimActionOfst::VIEW_COCKPIT,
         SimActionOfst::VIEW_WEAPONS,
         SimActionOfst::MDFS_TARGET_CAMERA,
+        SimActionOfst::SPEC_KEY_1,
         SimActionOfst::PAUSE,
         SimActionOfst::EYES_ON_TARGET,
         SimActionOfst::END_MISSION,
