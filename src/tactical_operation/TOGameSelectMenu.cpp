@@ -127,6 +127,9 @@ void TOGameSelectMenu::onTacticalOperations() {
     SCMainMenu *main = SCMainMenu::create();
     main->init();
     Game->addActivity(main);
+    SCAnimationPlayer *intro = SCAnimationPlayer::create();
+    intro->init();
+    Game->addActivity(intro);
 }
 
 void TOGameSelectMenu::loadTacticalOperationsData() {
