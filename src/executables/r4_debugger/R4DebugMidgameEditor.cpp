@@ -12,6 +12,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <tuple>
 
 namespace {
 
@@ -194,6 +195,7 @@ void R4DebugMidgameEditor::openFile(size_t index) {
     this->scroll_ = 0.0f;
     this->selected_kind_ = CLIP_NONE;
     this->preview_dirty_ = true;
+    this->preload_pending_ = true;
     this->status_ = fmt("%s, %zu shots, %d frames", shortName(this->file_).c_str(), this->preview_->shots().size(), this->totalFrames());
 }
 
@@ -863,6 +865,32 @@ bool R4DebugMidgameEditor::thumbnailOf(const Clip &clip, r4::gpu::TextureHandle 
     return true;
 }
 
+void R4DebugMidgameEditor::preloadThumbnails(const std::vector<Clip> &all) {
+    this->preload_pending_ = false;
+    if (this->device_ == nullptr) {
+        return;
+    }
+    Uint64 start = SDL_GetPerformanceCounter();
+    std::vector<std::tuple<size_t, int, size_t>> order;
+    for (size_t i = 0; i < all.size(); i++) {
+        ClipKind kind = all[i].kind;
+        if (kind == CLIP_BACKGROUND || kind == CLIP_FOREGROUND || kind == CLIP_SPRITE || kind == CLIP_CHARACTER) {
+            order.push_back(std::make_tuple(all[i].shot, all[i].start, i));
+        }
+    }
+    std::sort(order.begin(), order.end());
+    size_t made = 0;
+    for (const std::tuple<size_t, int, size_t> &entry : order) {
+        r4::gpu::TextureHandle texture;
+        if (this->thumbnailOf(all[std::get<2>(entry)], texture)) {
+            made++;
+        }
+    }
+    this->preview_dirty_ = true;
+    float ms = (float)(SDL_GetPerformanceCounter() - start) * 1000.0f / (float)SDL_GetPerformanceFrequency();
+    printf("MIDGAME EDITOR: %zu vignettes preparees en %.0f ms\n", made, ms);
+}
+
 void R4DebugMidgameEditor::releaseTextures() {
     for (auto &thumbnail : this->thumbnails_) {
         this->device_->destroyTexture(thumbnail.second.texture);
@@ -1023,6 +1051,9 @@ void R4DebugMidgameEditor::timelinePanel(r4::ui::Context &gui, r4::ui::Rect area
     gui.beginCanvas("midgame_timeline_canvas", canvas);
     std::vector<Row> rows;
     std::vector<Clip> all = this->clips(rows);
+    if (this->preload_pending_) {
+        this->preloadThumbnails(all);
+    }
     float left = canvas.x + kHeaderWidth;
     float inner_width = canvas.w - kScrollBar;
     float width = inner_width - kHeaderWidth;
@@ -1033,6 +1064,30 @@ void R4DebugMidgameEditor::timelinePanel(r4::ui::Context &gui, r4::ui::Rect area
         this->track_scroll_ -= wheel * kVideoRow;
     }
     float visible = width / this->zoom_;
+    Uint64 now = SDL_GetPerformanceCounter();
+    float dt = this->timeline_ticks_ == 0 ? 0.0f : (float)(now - this->timeline_ticks_) / (float)SDL_GetPerformanceFrequency();
+    this->timeline_ticks_ = now;
+    int current = this->globalFrame();
+    if (current != this->followed_frame_) {
+        this->followed_frame_ = current;
+        float margin = visible * 0.15f;
+        if (this->playing_) {
+            this->scroll_target_ = (float)current - visible * 0.35f;
+            this->scroll_following_ = true;
+        } else if ((float)current < this->scroll_ + margin || (float)current + 1.0f > this->scroll_ + visible - margin) {
+            this->scroll_target_ = (float)current - visible * 0.5f;
+            this->scroll_following_ = true;
+        }
+    }
+    if (this->scroll_following_) {
+        this->scroll_target_ = (std::clamp)(this->scroll_target_, 0.0f, (std::max)(0.0f, (float)this->totalFrames() - visible * 0.5f));
+        float step = (std::min)(1.0f, dt * 8.0f);
+        this->scroll_ += (this->scroll_target_ - this->scroll_) * step;
+        if (std::fabs(this->scroll_target_ - this->scroll_) < 0.05f) {
+            this->scroll_ = this->scroll_target_;
+            this->scroll_following_ = false;
+        }
+    }
     this->scroll_ = (std::clamp)(this->scroll_, 0.0f, (std::max)(0.0f, (float)this->totalFrames() - visible * 0.5f));
     this->track_scroll_ = (std::clamp)(this->track_scroll_, 0.0f, (std::max)(0.0f, rows_height - tracks.h));
     gui.fill(rect(canvas.x, canvas.y, canvas.w, canvas.h), kTrack);
@@ -1053,6 +1108,7 @@ void R4DebugMidgameEditor::timelinePanel(r4::ui::Context &gui, r4::ui::Rect area
     if (gui.drag(&this->scroll_, rect(left, tracks.y, width, tracks.h), pan_dx, pan_dy)) {
         this->scroll_ -= pan_dx / this->zoom_;
         this->track_scroll_ -= pan_dy;
+        this->scroll_following_ = false;
     }
     gui.endCanvas();
     this->drawRuler(gui, rect(canvas.x, canvas.y, inner_width, kRulerHeight), left);
@@ -1080,9 +1136,11 @@ void R4DebugMidgameEditor::scrollBars(r4::ui::Context &gui, r4::ui::Rect canvas,
     gui.fill(h_thumb, kDim);
     if (gui.drag("midgame_hthumb", h_thumb, dx, dy)) {
         this->scroll_ += dx * (std::max)(1.0f, total - visible) / (std::max)(1.0f, bar_width - thumb_width);
+        this->scroll_following_ = false;
     } else if (gui.clickable("midgame_hbar", horizontal)) {
         float ratio = (gui.mouseX() - left) / bar_width;
         this->scroll_ = ratio * total - visible * 0.5f;
+        this->scroll_following_ = false;
     }
     r4::ui::Rect vertical = rect(canvas.x + canvas.w - kScrollBar, canvas.y + kRulerHeight, kScrollBar, tracks_height);
     gui.fill(vertical, kRuler);
@@ -1275,6 +1333,7 @@ void R4DebugMidgameEditor::dragClip(const Clip &clip, float dx, bool trim) {
 
 void R4DebugMidgameEditor::propertiesPanel(r4::ui::Context &gui, r4::ui::Rect area) {
     gui.beginPanel("midgame_properties", area, "Midgame");
+    this->properties_width_ = area.w - 40.0f;
     std::vector<std::string> tabs;
     tabs.push_back("File");
     tabs.push_back("Shot");
@@ -1304,7 +1363,18 @@ void R4DebugMidgameEditor::propertiesPanel(r4::ui::Context &gui, r4::ui::Rect ar
 }
 
 void R4DebugMidgameEditor::fileProperties(r4::ui::Context &gui) {
-    gui.label(fmt("Game: %s", R4DebugGame::gameName(this->game_)).c_str());
+    R4DebugGame *engine = R4DebugGame::current();
+    if (engine != nullptr) {
+        std::vector<std::string> games;
+        for (int g = 0; g < R4DebugGame::GAME_COUNT; g++) {
+            games.push_back(R4DebugGame::gameName(R4DebugGame::gameAt(g)));
+        }
+        int chosen = R4DebugGame::gameIndex(this->game_);
+        if (gui.select("Game", chosen, games) && chosen >= 0 && R4DebugGame::gameAt(chosen) != this->game_) {
+            printf("MIDGAME EDITOR: passage a %s\n", games[chosen].c_str());
+            engine->request(R4DebugGame::Launch::MIDGAME_EDITOR, R4DebugGame::gameAt(chosen));
+        }
+    }
     gui.label("The images, sounds and fonts come from the archives of this game.", kDim, r4::ui::Font::SMALL);
     std::vector<std::string> names;
     for (const std::string &file : this->files_) {
@@ -1746,7 +1816,7 @@ void R4DebugMidgameEditor::textProperties(r4::ui::Context &gui, MIDGAME_TEXT_LIN
         this->edited();
     }
     if (found != texts->midgame_texts.end() && line->id >= 0 && line->id < count) {
-        gui.label(found->second.DATA[line->id].c_str(), kInk, r4::ui::Font::ITALIC);
+        this->wrappedText(gui, found->second.DATA[line->id]);
     }
     if (this->editValue(gui, fmt("Font (%zu fonts)", this->preview_->textFonts().size()).c_str(), line->font_id, -1, 127)) {
         this->edited();
@@ -1764,6 +1834,19 @@ void R4DebugMidgameEditor::textProperties(r4::ui::Context &gui, MIDGAME_TEXT_LIN
         this->edited();
     }
     this->pointProperties(gui, "Position", line->position_start);
+    if (found == texts->midgame_texts.end()) {
+        return;
+    }
+    gui.separator();
+    gui.label(fmt("Texts of %s", line->key.c_str()).c_str(), r4::ui::Font::BOLD);
+    for (int i = 0; i < count; i++) {
+        std::string row = fmt("%d: %s", i, found->second.DATA[i].c_str());
+        std::replace(row.begin(), row.end(), '\n', ' ');
+        if (gui.selectable(row.c_str(), i == line->id)) {
+            line->id = (int8_t)i;
+            this->edited();
+        }
+    }
 }
 
 void R4DebugMidgameEditor::soundProperties(r4::ui::Context &gui, MIDGAME_SHOT_SOUND *sound) {
@@ -1793,6 +1876,36 @@ void R4DebugMidgameEditor::soundProperties(r4::ui::Context &gui, MIDGAME_SHOT_SO
     gui.label(fmt("%.2f s", wave.seconds).c_str(), kDim, r4::ui::Font::SMALL);
     if (gui.button("Play", sound->sound != nullptr)) {
         Mixer.playSoundVoc(sound->sound->data, sound->sound->size);
+    }
+}
+
+void R4DebugMidgameEditor::wrappedText(r4::ui::Context &gui, const std::string &text) {
+    size_t paragraph_start = 0;
+    while (paragraph_start <= text.size()) {
+        size_t paragraph_end = text.find('\n', paragraph_start);
+        if (paragraph_end == std::string::npos) {
+            paragraph_end = text.size();
+        }
+        std::string paragraph = text.substr(paragraph_start, paragraph_end - paragraph_start);
+        std::string line;
+        size_t start = 0;
+        while (start <= paragraph.size()) {
+            size_t end = paragraph.find(' ', start);
+            if (end == std::string::npos) {
+                end = paragraph.size();
+            }
+            std::string word = paragraph.substr(start, end - start);
+            std::string candidate = line.empty() ? word : line + " " + word;
+            if (!line.empty() && gui.textWidth(candidate.c_str()) > this->properties_width_) {
+                gui.label(line.c_str());
+                line = word;
+            } else {
+                line = candidate;
+            }
+            start = end + 1;
+        }
+        gui.label(line.c_str());
+        paragraph_start = paragraph_end + 1;
     }
 }
 
@@ -2100,6 +2213,7 @@ void R4DebugMidgameEditor::deleteShot() {
     if (this->device_ != nullptr) {
         this->releaseTextures();
     }
+    this->preload_pending_ = true;
     this->selected_kind_ = CLIP_NONE;
     printf("MIDGAME EDITOR: plan %zu supprime, %zu plans\n", this->shot_, shots.size());
     if (this->shot_ >= shots.size() && this->shot_ > 0) {

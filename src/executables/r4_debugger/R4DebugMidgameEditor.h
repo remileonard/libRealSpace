@@ -91,6 +91,7 @@ private:
     int soundFrames(MIDGAME_SHOT_SOUND *sound, MIDGAME_SHOT *shot);
     bool thumbnailOf(const Clip &clip, r4::gpu::TextureHandle &texture);
     void releaseTextures();
+    void preloadThumbnails(const std::vector<Clip> &all);
     void uploadPreview();
     r4::gpu::TextureHandle frameTexture(FrameBuffer *fb, VGAPalette *palette);
 
@@ -121,6 +122,7 @@ private:
     bool editValue(r4::ui::Context &gui, const char *label, uint8_t &value, int min, int max);
     bool editValue(r4::ui::Context &gui, const char *label, int8_t &value, int min, int max);
     void keyboard(r4::ui::Context &gui);
+    void wrappedText(r4::ui::Context &gui, const std::string &text);
 
     void addLayer(ClipKind kind);
     void addSound();
@@ -148,6 +150,12 @@ private:
     float zoom_{6.0f};
     float scroll_{0.0f};
     float track_scroll_{0.0f};
+    int followed_frame_{-1};
+    float scroll_target_{0.0f};
+    bool scroll_following_{false};
+    bool preload_pending_{false};
+    Uint64 timeline_ticks_{0};
+    float properties_width_{300.0f};
     ClipKind selected_kind_{CLIP_NONE};
     size_t selected_shot_{0};
     size_t selected_index_{0};

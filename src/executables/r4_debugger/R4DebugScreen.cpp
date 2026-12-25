@@ -175,9 +175,6 @@ void R4DebugScreen::drawOverlay(SDL_Window *window, int pixelWidth, int pixelHei
                     if (gui_->menuItem("Gameflow")) {
                         game->request(R4DebugGame::Launch::GAMEFLOW, game_of_menu);
                     }
-                    if (gui_->menuItem("Midgame Editor")) {
-                        game->request(R4DebugGame::Launch::MIDGAME_EDITOR, game_of_menu);
-                    }
                     gui_->endMenu();
                 }
             }
@@ -187,6 +184,9 @@ void R4DebugScreen::drawOverlay(SDL_Window *window, int pixelWidth, int pixelHei
             }
             if (gui_->menuItem("Sound Player")) {
                 game->request(R4DebugGame::Launch::SOUND_PLAYER);
+            }
+            if (gui_->menuItem("Midgame Editor")) {
+                game->request(R4DebugGame::Launch::MIDGAME_EDITOR);
             }
             if (gui_->menuItem("Close the Activity")) {
                 game->request(R4DebugGame::Launch::HOME);

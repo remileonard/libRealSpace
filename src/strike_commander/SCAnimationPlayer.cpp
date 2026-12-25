@@ -420,10 +420,6 @@ int SCAnimationPlayer::textWidth(RSFont *font, const std::string &text) {
 void SCAnimationPlayer::drawText(RSFont *font, MIDGAME_TEXT_LINE *textLine, const std::string &text) {
     static const int max_width = 300;
     Point2D position = textLine->position_start;
-    if (textLine->align != 2) {
-        VGA.getFrameBuffer()->printText(font, position, text, textLine->color);
-        return;
-    }
     RLEShape *letter = font->GetShapeForChar('A');
     if (letter == nullptr) {
         letter = font->GetShapeForChar('0');
@@ -458,7 +454,7 @@ void SCAnimationPlayer::drawText(RSFont *font, MIDGAME_TEXT_LINE *textLine, cons
         paragraph_start = paragraph_end + 1;
     }
     for (size_t i = 0; i < lines.size(); i++) {
-        position.x = (320 - textWidth(font, lines[i])) / 2;
+        position.x = textLine->align == 2 ? (320 - textWidth(font, lines[i])) / 2 : textLine->position_start.x;
         position.y = textLine->position_start.y + (int)i * line_step;
         VGA.getFrameBuffer()->printText(font, position, lines[i], textLine->color);
     }
