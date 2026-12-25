@@ -223,7 +223,6 @@ void WOGMainMenu::playIntro(void) {
         delete intro;
         return;
     }
-    printf("WOG MENU: 30 s sans choix, introduction\n");
     Game->addActivity(intro);
 }
 
@@ -268,6 +267,7 @@ void WOGMainMenu::runFrame(void) {
     }
     if (current - this->idle_start >= MENU_IDLE_TICKS) {
         this->idle_start = current;
+        printf("WOG MENU: 30 s sans choix, introduction\n");
         this->playIntro();
         return;
     }
