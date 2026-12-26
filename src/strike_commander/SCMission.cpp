@@ -1119,6 +1119,13 @@ bool SCMission::damageByZone(SCMissionActors *victim, SCSimulatedObject *weapon,
     return false;
 }
 
+int SCMission::gunRoundsPerTracer(RSEntity *shot) {
+    if (this->gun_round_by_round || shot->tracer_info == nullptr || shot->tracer_info->damage_factor == 0) {
+        return 1;
+    }
+    return shot->tracer_info->damage_factor;
+}
+
 int SCMission::hitPoints(SCMissionActors *victim, SCSimulatedObject *weapon) {
     (void)victim;
     return weapon->obj->wdat->damage;

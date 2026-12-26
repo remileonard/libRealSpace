@@ -486,8 +486,7 @@ void SCPlane::ShootWithPrediction(int weapon_hard_point_id, SCMissionActors *tar
     weap->weight = this->weaps_load[weapon_hard_point_id]->objct->weight_in_kg;
     weap->target = target;
     
-    // Décrémenter le nombre d'armes disponibles
-    this->weaps_load[weapon_hard_point_id]->nb_weap--;
+    this->weaps_load[weapon_hard_point_id]->nb_weap -= mission->gunRoundsPerTracer(this->weaps_load[weapon_hard_point_id]->objct);
     
     // Ajouter à la liste des objets simulés
     this->weaps_object.push_back(weap);
@@ -1982,7 +1981,7 @@ void SCPlane::launchDirect(int weapon_hard_point_id, SCMissionActors *target, SC
                 this->weaps_load[weapon_hard_point_id]->nb_weap--;
             }
         } else {
-            this->weaps_load[weapon_hard_point_id]->nb_weap--;
+            this->weaps_load[weapon_hard_point_id]->nb_weap -= mission->gunRoundsPerTracer(wobj);
         }
     }
     weap->obj = wobj;

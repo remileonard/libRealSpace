@@ -386,7 +386,7 @@ int SCMissionActors::weaponDamage(SCSimulatedObject *weapon) {
         if (shot->tracer_info->lifetime > 0.0f) {
             left = (std::max)(0.0f, 1.0f - weapon->flightTime() / shot->tracer_info->lifetime);
         }
-        return (int)((float)shot->wdat->damage * (float)shot->tracer_info->damage_factor * (0.5f + 0.5f * left));
+        return (int)((float)shot->wdat->damage * (float)this->mission->gunRoundsPerTracer(shot) * (0.5f + 0.5f * left));
     }
     if (shot->explos == nullptr) {
         return shot->wdat->damage;

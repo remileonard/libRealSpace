@@ -89,6 +89,7 @@ const std::vector<Group> &groups() {
              {"Game", "terrain_shadow_range", "Terrain Shadow Range", Kind::INT, When::MISSION, 1, 100, 50, {}, {}},
              {"Game", "terrain_flat", "Flat Terrain", Kind::BOOL, When::MISSION, 0, 1, 0, {}, {}},
              {"Gameplay", "difficulty", "Difficulty", Kind::CHOICE, When::MISSION, 0, 0, 0, {"0", "1", "2"}, {"0", "1", "2"}},
+             {"Gameplay", "gun_round_by_round", "Gun Rounds Counted One by One", Kind::BOOL, When::MISSION, 0, 1, 1, {}, {}},
          }},
         {"Video",
          {

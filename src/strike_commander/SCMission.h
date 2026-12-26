@@ -161,6 +161,8 @@ public:
     Vector3D player_victim_direction{0.0f, 0.0f, 0.0f};
     void applyDifficulty();
     bool easy_gun_hits{true};
+    bool gun_round_by_round{true};
+    int gunRoundsPerTracer(RSEntity *shot);
     bool show_weapons{true};
     bool midair_collisions{true};
     static constexpr float CONTACT_DAMAGE = 10.0f;
