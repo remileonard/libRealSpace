@@ -13,6 +13,9 @@ public:
     void init(void) override;
     void runFrame(void) override;
 
+protected:
+    virtual std::string creditsFile(void);
+
 private:
     enum class Phase {
         FADE,

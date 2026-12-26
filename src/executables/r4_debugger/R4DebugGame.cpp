@@ -19,6 +19,7 @@
 #include "../../tactical_operation/TOConvAssetManager.h"
 #include "../../tactical_operation/TOConvPlayer.h"
 #include "../../tactical_operation/TOGameflow.h"
+#include "../../tactical_operation/TOCredit.h"
 #include "../../wings_of_glory/WOGAssetManager.h"
 #include "../../wings_of_glory/WOGConvAssetManager.h"
 #include "../../wings_of_glory/WOGNavMap.h"
@@ -265,6 +266,7 @@ void R4DebugGame::registerTypes(Game game) {
         SCStrike::registerType<R4DebugStrike>();
         SCConvPlayer::registerType<SCConvPlayer>();
         SCGameFlow::registerType<R4DebugGameFlow>();
+        SCCredit::registerType<SCCredit>();
         SCGameFlow::gensave_filename = "scgsave.tmp";
         break;
     case Game::TACTICAL_OPERATIONS:
@@ -272,6 +274,7 @@ void R4DebugGame::registerTypes(Game game) {
         SCStrike::registerType<R4DebugStrike>();
         SCConvPlayer::registerType<TOConvPlayer>();
         SCGameFlow::registerType<R4DebugTOGameFlow>();
+        SCCredit::registerType<TOCredit>();
         SCGameFlow::gensave_filename = "togsave.tmp";
         break;
     case Game::PACIFIC_STRIKE:
@@ -279,12 +282,14 @@ void R4DebugGame::registerTypes(Game game) {
         SCStrike::registerType<R4DebugPSStrike>();
         SCConvPlayer::registerType<PSConvPlayer>();
         SCGameFlow::registerType<R4DebugPSGameFlow>();
+        SCCredit::registerType<SCCredit>();
         break;
     case Game::WINGS_OF_GLORY:
         SCNavMap::registerType<WOGNavMap>();
         SCStrike::registerType<R4DebugWOGStrike>();
         SCConvPlayer::registerType<WOGConvPlayer>();
         SCGameFlow::registerType<R4DebugWOGGameFlow>();
+        SCCredit::registerType<SCCredit>();
         break;
     default:
         break;

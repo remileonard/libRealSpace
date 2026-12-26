@@ -8,6 +8,7 @@
 #include "TOMainMenu.h"
 #include "TOGameflow.h"
 #include "TOConvPlayer.h"
+#include "TOCredit.h"
 
 TOGameSelectMenu::TOGameSelectMenu() {
     this->music_playing = false;
@@ -108,6 +109,7 @@ void TOGameSelectMenu::onStrikeCommander() {
     this->stop();
     SCMainMenu::registerType<SCMainMenu>();
     SCGameFlow::registerType<SCGameFlow>();
+    SCCredit::registerType<SCCredit>();
     SCGameFlow::gensave_filename = "scgsave.tmp";
     SCConvPlayer::registerType<SCConvPlayer>();
     SCMainMenu *main = SCMainMenu::create();
@@ -124,6 +126,7 @@ void TOGameSelectMenu::onTacticalOperations() {
     SCState::getInstance().Reset();
     SCMainMenu::registerType<TOMainMenu>();
     SCGameFlow::registerType<TOGameFlow>();
+    SCCredit::registerType<TOCredit>();
     SCGameFlow::gensave_filename = "togsave.tmp";
     SCConvPlayer::registerType<TOConvPlayer>();
     SCMainMenu *main = SCMainMenu::create();
