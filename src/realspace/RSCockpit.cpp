@@ -295,6 +295,39 @@ void RSCockpit::parseMONI_MFDS_WEAP(uint8_t* data, size_t size) {
 }
 void RSCockpit::parseMONI_MFDS_WEAP_INFO(uint8_t* data, size_t size) {
     this->MONI.MFDS.WEAP.INFO = std::vector<uint8_t>(data, data + size);
+    MfdWeaponInfo &info = this->MONI.MFDS.WEAP_INFO;
+    ByteStream stream(data, size);
+    uint8_t field_6 = stream.ReadByte();
+    uint8_t field_7 = stream.ReadByte();
+    uint8_t field_3 = stream.ReadByte();
+    int16_t field_13 = stream.ReadShort();
+    uint8_t field_8 = stream.ReadByte();
+    uint8_t field_27 = stream.ReadByte();
+    info.arts.x = stream.ReadShort();
+    info.arts.y = stream.ReadShort();
+    uint8_t nb_hardpoints = stream.ReadByte();
+    info.hardpoint_shapes.clear();
+    info.hardpoint_counts.clear();
+    for (int i = 0; i < nb_hardpoints; i++) {
+        Point2D position;
+        position.x = stream.ReadShort();
+        position.y = stream.ReadShort();
+        info.hardpoint_shapes.push_back(position);
+    }
+    for (int i = 0; i < nb_hardpoints; i++) {
+        Point2D position;
+        position.x = stream.ReadShort();
+        position.y = stream.ReadShort();
+        info.hardpoint_counts.push_back(position);
+    }
+    info.selected_count.x = stream.ReadShort();
+    info.selected_count.y = stream.ReadShort();
+    int16_t field_56 = stream.ReadShort();
+    info.chaff.x = stream.ReadShort();
+    info.chaff.y = stream.ReadShort();
+    info.flare.x = stream.ReadShort();
+    info.flare.y = stream.ReadShort();
+    printf("COCKPIT: WEAP INFO %zu octets, champs %d %d %d %d %d %d %d, image (%d, %d), %d points d'emport, arme choisie (%d, %d), paillettes (%d, %d), fusees (%d, %d)\n", size, field_6, field_7, field_3, field_13, field_8, field_27, field_56, info.arts.x, info.arts.y, nb_hardpoints, info.selected_count.x, info.selected_count.y, info.chaff.x, info.chaff.y, info.flare.x, info.flare.y);
 }
 void RSCockpit::parseMONI_MFDS_WEAP_SHAP(uint8_t* data, size_t size) {
 	uint8_t *shape_data;

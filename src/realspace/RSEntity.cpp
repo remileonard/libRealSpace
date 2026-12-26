@@ -872,7 +872,12 @@ void RSEntity::parseREAL_OBJT_JETP_WEAP_INFO(uint8_t *data, size_t size) {
     this->lock_range = (float)stream.ReadInt32LE();
     this->lock_cone = (float)stream.ReadShort();
 }
-void RSEntity::parseREAL_OBJT_JETP_WEAP_DCOY(uint8_t *data, size_t size) {}
+void RSEntity::parseREAL_OBJT_JETP_WEAP_DCOY(uint8_t *data, size_t size) {
+    ByteStream stream(data, size);
+    this->chaff_count = stream.ReadUShort();
+    this->flare_count = stream.ReadUShort();
+    printf("ENTITY: DCOY paillettes %d, fusees %d\n", this->chaff_count, this->flare_count);
+}
 void RSEntity::parseREAL_OBJT_JETP_WEAP_WPNS(uint8_t *data, size_t size) {
     if (size < 10)
         return;

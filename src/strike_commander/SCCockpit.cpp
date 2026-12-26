@@ -894,16 +894,14 @@ void SCCockpit::RenderMFDSWeapon(Point2D pmfd_right, FrameBuffer *fb = nullptr) 
                                        pmfd_right_weapon.y};
     fb->printText(this->big_font, &pmfd_right_weapon_selected, (char *)weapon_names[static_cast<weapon_ids>(sel_weapon_id)].c_str(), 0, 0, (uint32_t)weapon_names[static_cast<weapon_ids>(sel_weapon_id)].length(), 1, 2);
 
-    Point2D pmfd_right_weapon_chaff{pmfd_right_weapon.x - 7 + this->cockpit->MONI.MFDS.WEAP.ARTS.GetShape(0)->GetWidth() / 2,
-                                    pmfd_right_weapon.y * 9};
-    std::string chaff_count = "C:"+std::to_string(this->player_plane->chaffs);
-    std::string flare_count = "F:"+std::to_string(this->player_plane->flares);
-    fb->printText(this->big_font, &pmfd_right_weapon_chaff, (char *)chaff_count.c_str(), 0, 0, 4, 1, 2);
-
-    Point2D pmfd_right_weapon_flare{pmfd_right_weapon.x - 7 +
-                                        this->cockpit->MONI.MFDS.WEAP.ARTS.GetShape(0)->GetWidth() / 2,
-                                    pmfd_right_weapon.y * 9};
-    fb->printText(this->big_font, &pmfd_right_weapon_flare, (char *)flare_count.c_str(), 0, 0, 4, 1, 2);
+    MfdWeaponInfo &weap_info = this->cockpit->MONI.MFDS.WEAP_INFO;
+    Point2D weap_origin{pmfd_right_weapon.x, pmfd_right_weapon.y - (weap_info.selected_count.y - 1)};
+    Point2D pmfd_right_weapon_chaff{weap_origin.x + weap_info.chaff.x, weap_origin.y + weap_info.chaff.y};
+    std::string chaff_count = "C:" + std::to_string(this->player_plane->chaffs);
+    fb->printText(this->big_font, &pmfd_right_weapon_chaff, (char *)chaff_count.c_str(), 0, 0, (uint32_t)chaff_count.length(), 1, 2);
+    Point2D pmfd_right_weapon_flare{weap_origin.x + weap_info.flare.x, weap_origin.y + weap_info.flare.y};
+    std::string flare_count = "F:" + std::to_string(this->player_plane->flares);
+    fb->printText(this->big_font, &pmfd_right_weapon_flare, (char *)flare_count.c_str(), 0, 0, (uint32_t)flare_count.length(), 1, 2);
 }
 
 void SCCockpit::RenderMFDSRadar(Point2D pmfd_left, float range, int mode, FrameBuffer *fb = nullptr) {

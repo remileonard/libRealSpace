@@ -65,6 +65,14 @@ struct InfoShape {
     RLEShape SHAP;
     RSImageSet ARTS;
 };
+struct MfdWeaponInfo {
+    Point2D arts{};
+    std::vector<Point2D> hardpoint_shapes;
+    std::vector<Point2D> hardpoint_counts;
+    Point2D selected_count{};
+    Point2D chaff{};
+    Point2D flare{};
+};
 struct InfoRSImageSet {
     std::vector<uint8_t> INFO;
     RSImageSet SHAP;
@@ -113,6 +121,7 @@ struct Moni {
         InfoShape GCAM;
         InfoShape WEAP;
         InfoShape DAMG;
+        MfdWeaponInfo WEAP_INFO;
     } MFDS;
     struct Inst {
         RAWSShape RAWS;

@@ -336,6 +336,8 @@ public:
     uint16_t life{0};
     float lock_range{20000.0f};
     float lock_cone{60.0f};
+    uint16_t chaff_count{0};
+    uint16_t flare_count{0};
     struct HitBox {
         std::string zone;
         float minimum[3]{0.0f, 0.0f, 0.0f};

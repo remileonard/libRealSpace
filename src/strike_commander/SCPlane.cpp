@@ -2010,6 +2010,9 @@ void SCPlane::launchDirect(int weapon_hard_point_id, SCMissionActors *target, SC
 void SCPlane::InitLoadout() {
     // this->object->entity->weaps
     // this->object->entity->hpts
+    this->chaffs = this->object->entity->chaff_count;
+    this->flares = this->object->entity->flare_count;
+    printf("PLANE: contre-mesures du DCOY, paillettes %d, fusees %d\n", this->chaffs, this->flares);
     this->weaps_load.resize(this->object->entity->hpts.size());
     for (int i=0; i < this->weaps_load.size(); i++) {
         this->weaps_load[i] = nullptr;
