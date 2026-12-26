@@ -366,6 +366,17 @@ static const std::vector<std::string> kPilotNames = {
     "Miguel",
     "Tex"
 };
+static const uint8_t SPEAKER_FIRST = 6;
+static const uint8_t SPEAKER_SECOND = 5;
+static const std::vector<std::string> kSpeakerNames = {
+    "DiBianca",
+    "Templeman",
+    "Isaac",
+    "Roberts",
+    "Baldwin",
+    "Yenawine",
+    "Savage"
+};
 static const std::vector<std::string> kPilotFigures = {
     "red1",
     "billy2",
@@ -402,12 +413,16 @@ void SCConvPlayer::selectWing(const ConvRecord &record) {
     this->wing_screen = static_cast<uint8_t>(record.value & 255);
     this->wing_number = static_cast<uint8_t>(record.value >> 8);
     this->wing_pilots.clear();
+    this->wing_order.clear();
+    this->wing_type = WingType::CHOSEN_ONLY;
     TreEntry *gameflowIFF = Assets.GetEntryByName(Assets.gameflow_filename);
     RSGameFlow flow;
     flow.InitFromRam(gameflowIFF->data, gameflowIFF->size);
     for (WING *wing : flow.game.wngs) {
         if (wing->info.ID == this->wing_number) {
             this->wing_pilots = wing->pilt;
+            this->wing_type = wing->type;
+            this->wing_order = wing->ordr;
             break;
         }
     }
@@ -416,9 +431,63 @@ void SCConvPlayer::selectWing(const ConvRecord &record) {
                this->wing_number);
         return;
     }
-    GameState.wingman = pilotWingmanName(this->wing_pilots[0]);
-    printf("CONV %d: SELECT_WING, ecran %d, escadre %d, %zu pilotes, equipier par defaut %s\n", this->conversationID,
-           this->wing_screen, this->wing_number, this->wing_pilots.size(), GameState.wingman.c_str());
+    printf("CONV %d: SELECT_WING, ecran %d, escadre %d, type %d, %zu pilotes, ORDR de %zu pilotes\n", this->conversationID, this->wing_screen, this->wing_number, (int)this->wing_type, this->wing_pilots.size(), this->wing_order.size());
+    this->applyWingType(this->wing_pilots[0]);
+}
+
+size_t SCConvPlayer::wingOrderIndex(uint8_t pilot, size_t skip) {
+    for (size_t k = 0; k < this->wing_order.size(); k++) {
+        if (this->wing_order[k] != pilot && k != skip) {
+            return k;
+        }
+    }
+    return this->wing_order.size();
+}
+
+std::string SCConvPlayer::wingOrderName(size_t index) {
+    if (index >= this->wing_order.size()) {
+        printf("CONV %d: escadre %d, ORDR sans pilote disponible (%zu pilotes)\n", this->conversationID, this->wing_number, this->wing_order.size());
+        return "";
+    }
+    return pilotWingmanName(this->wing_order[index]);
+}
+
+std::string SCConvPlayer::speakerName(uint8_t speaker) {
+    return kSpeakerNames[speaker];
+}
+
+void SCConvPlayer::applyWingType(uint8_t pilot) {
+    size_t first;
+    size_t second;
+    switch (this->wing_type) {
+    case WingType::CHOSEN_ONLY:
+        GameState.wingman = pilotWingmanName(pilot);
+        GameState.wingman_second = "";
+        GameState.wingman_third = "";
+        break;
+    case WingType::CHOSEN_AND_TWO_FROM_ORDER:
+        first = this->wingOrderIndex(pilot, this->wing_order.size());
+        second = this->wingOrderIndex(pilot, first);
+        GameState.wingman = pilotWingmanName(pilot);
+        GameState.wingman_second = this->wingOrderName(first);
+        GameState.wingman_third = this->wingOrderName(second);
+        break;
+    case WingType::CHOSEN_ONE_FROM_ORDER_AND_SPEAKER:
+        first = this->wingOrderIndex(pilot, this->wing_order.size());
+        GameState.wingman = pilotWingmanName(pilot);
+        GameState.wingman_second = this->wingOrderName(first);
+        GameState.wingman_third = this->speakerName(SPEAKER_FIRST);
+        break;
+    case WingType::CHOSEN_AND_TWO_SPEAKERS:
+        GameState.wingman = pilotWingmanName(pilot);
+        GameState.wingman_second = this->speakerName(SPEAKER_FIRST);
+        GameState.wingman_third = this->speakerName(SPEAKER_SECOND);
+        break;
+    default:
+        printf("CONV %d: escadre %d, type %d inconnu, equipiers inchanges\n", this->conversationID, this->wing_number, (int)this->wing_type);
+        return;
+    }
+    printf("CONV %d: escadre %d, type %d, pilote %d : $W = %s, $L = %s, $O = %s\n", this->conversationID, this->wing_number, (int)this->wing_type, pilot, GameState.wingman.c_str(), GameState.wingman_second.c_str(), GameState.wingman_third.c_str());
 }
 
 void SCConvPlayer::setWingmanChoice(ConvFrame *frame, const std::vector<uint8_t> &candidates) {
@@ -918,8 +987,8 @@ void SCConvPlayer::CheckFrameExpired(void) {
     }
 }
 
-// Codes du texte (Conv_DrawText_59F54), remplacés à chaque occurrence. $L et $O : vides pour les escadres de type 0,
-// les seules des données. $A, $B, $P, $T : état absent de libRealSpace, laissés tels quels comme un code inconnu.
+// Codes du texte (Conv_DrawText_59F54), remplacés à chaque occurrence. $A, $B, $P, $T : état absent de libRealSpace,
+// laissés tels quels comme un code inconnu.
 std::string SCConvPlayer::expandTextCodes(const std::string &raw) {
     std::string text;
     size_t i = 0;
@@ -938,7 +1007,11 @@ std::string SCConvPlayer::expandTextCodes(const std::string &raw) {
             text += GameState.player_callsign;
         } else if (code == 'W') {
             text += GameState.wingman;
-        } else if (code != 'L' && code != 'O') {
+        } else if (code == 'L') {
+            text += GameState.wingman_second;
+        } else if (code == 'O') {
+            text += GameState.wingman_third;
+        } else {
             text.push_back('$');
             text.push_back(code);
         }
@@ -1465,8 +1538,8 @@ void SCConvPlayer::runChoice(void) {
             if (frame->mode == ConvFrame::CONV_CONTRACT_CHOICE) {
                 this->answerQuestion(frame->choice == 1);
             } else {
-                GameState.wingman = pilotWingmanName(static_cast<uint8_t>(frame->choice));
-                printf("CONV %d: equipier choisi %s\n", this->conversationID, GameState.wingman.c_str());
+                printf("CONV %d: equipier choisi %d\n", this->conversationID, frame->choice);
+                this->applyWingType(static_cast<uint8_t>(frame->choice));
             }
             frame->SetExpired(true);
             closing = 24;

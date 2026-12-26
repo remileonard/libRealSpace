@@ -50,11 +50,10 @@ void RSGameFlow::parseMISS(uint8_t* data, size_t size) {
 }
 
 void RSGameFlow::parseMISS_INFO(uint8_t* data, size_t size) {
-	if (size < 1)
-		return;
-	this->tmpmiss->info.ID = data[0];
-	if (size > 1) {
-		this->tmpmiss->info.UNKOWN = data[1];
+	ByteStream bs(data, size);
+	this->tmpmiss->info.ID = bs.ReadByte();
+	if (!bs.IsEndOfStream()) {
+		this->tmpmiss->info.UNKOWN = bs.ReadByte();
 	}
 }
 
@@ -80,11 +79,11 @@ void RSGameFlow::parseMISS_SCEN(uint8_t* data, size_t size) {
 }
 
 void RSGameFlow::parseMISS_SCEN_INFO(uint8_t* data, size_t size) {
-	if (size < 1)
-		return;
-	this->tmpgfsc->info.ID = data[0];
-	if (size > 1)
-		this->tmpgfsc->info.UNKOWN = data[1];
+	ByteStream bs(data, size);
+	this->tmpgfsc->info.ID = bs.ReadByte();
+	if (!bs.IsEndOfStream()) {
+		this->tmpgfsc->info.UNKOWN = bs.ReadByte();
+	}
 }
 
 void RSGameFlow::parseMISS_SCEN_SPRT(uint8_t* data, size_t size) {
@@ -103,11 +102,11 @@ void RSGameFlow::parseMISS_SCEN_SPRT(uint8_t* data, size_t size) {
 }
 
 void RSGameFlow::parseMISS_SCEN_SPRT_INFO(uint8_t* data, size_t size) {
-	if (size < 1)
-		return;
-	this->tmpscsp->info.ID = data[0];
-	if (size > 1)
-		this->tmpscsp->info.UNKOWN = data[1];
+	ByteStream bs(data, size);
+	this->tmpscsp->info.ID = bs.ReadByte();
+	if (!bs.IsEndOfStream()) {
+		this->tmpscsp->info.UNKOWN = bs.ReadByte();
+	}
 }
 void RSGameFlow::parseOpCode(uint8_t *data, size_t size, std::vector<EFCT *>* efct_list) {
 	ByteStream stream(data, size);
@@ -158,6 +157,8 @@ void RSGameFlow::parseWRLD(uint8_t* data, size_t size) {
 void RSGameFlow::parseWRLD_MAPS(uint8_t* data, size_t size) {
 	IFFSaxLexer lexer;
 	this->tmpmap = new MAP();
+	this->tmpmap->sped = new SPED();
+	this->tmpmap->sped->speed = 1.0f;
 	std::unordered_map<std::string, std::function<void(uint8_t* data, size_t size)>> handlers;
 	handlers["INFO"] = std::bind(&RSGameFlow::parseWRLD_MAPS_INFO, this, std::placeholders::_1, std::placeholders::_2);
 	handlers["SPED"] = std::bind(&RSGameFlow::parseWRLD_MAPS_SPED, this, std::placeholders::_1, std::placeholders::_2);
@@ -168,41 +169,30 @@ void RSGameFlow::parseWRLD_MAPS(uint8_t* data, size_t size) {
 }
 
 void RSGameFlow::parseWRLD_MAPS_INFO(uint8_t* data, size_t size) {
-	if (size < 1)
-		return;
-	this->tmpmap->info.ID = data[0];
-	if (size > 1)
-		this->tmpmap->info.UNKOWN = data[1];
+	ByteStream bs(data, size);
+	this->tmpmap->info.ID = bs.ReadByte();
+	if (!bs.IsEndOfStream()) {
+		this->tmpmap->info.UNKOWN = bs.ReadByte();
+	}
 }
 
 void RSGameFlow::parseWRLD_MAPS_SPED(uint8_t* data, size_t size) {
-	if (size < 1)
-		return;
-	SPED* tmpsped = new SPED();
-	for (int i = 0; i < size; i++) {
-		tmpsped->unkown.push_back(data[i]);
-	}
-	this->tmpmap->sped = tmpsped;
+	ByteStream bs(data, size);
+	int32_t value = bs.ReadInt32LE();
+	this->tmpmap->sped->speed = (float)value / 4096.0f;
+	printf("GAMEFLOW: MAPS %d, SPED %d, %.3f pixel par image\n", this->tmpmap->info.ID, value, this->tmpmap->sped->speed);
 }
 
 void RSGameFlow::parseWRLD_MAPS_DATA(uint8_t* data, size_t size) {
-	if (size < 1)
-		return;
 	MAP_DATA* tmpmapdata = new MAP_DATA();
-	for (int i = 0; i < size; i++) {
-		tmpmapdata->unkown.push_back(data[i]);
-	}
-	int read = 0;
 	ByteStream bs(data, size);
 	int nbpoint = bs.ReadByte();
-	
-	while (read < nbpoint) {
+	for (int read = 0; read < nbpoint; read++) {
 		MAP_POINT* tmp_point = new MAP_POINT();
-		tmp_point->x = bs.ReadUShort();
-		tmp_point->y = bs.ReadUShort();
-		tmp_point->label = bs.ReadStringNoSize(128);
+		tmp_point->x = bs.ReadShort();
+		tmp_point->y = bs.ReadShort();
+		tmp_point->label = bs.ReadStringNoSize(size);
 		tmpmapdata->points.push_back(tmp_point);
-		read++;
 	}
 	this->tmpmap->data = tmpmapdata;
 }
@@ -220,8 +210,9 @@ void RSGameFlow::parseLOAD_LOAD(uint8_t* data, size_t size) {
 	if (size < 1)
 		return;
 	LOAD* tmpload = new LOAD();
-	for (int i = 0; i < size; i++) {
-		tmpload->load.push_back(data[i]);
+	ByteStream bs(data, size);
+	while (!bs.IsEndOfStream()) {
+		tmpload->load.push_back(bs.ReadByte());
 	}
 	this->game.load.push_back(tmpload);
 }
@@ -272,25 +263,33 @@ void RSGameFlow::parseWNGS_WING(uint8_t* data, size_t size) {
 	std::unordered_map<std::string, std::function<void(uint8_t* data, size_t size)>> handlers;
 	handlers["INFO"] = std::bind(&RSGameFlow::parseWNGS_WING_INFO, this, std::placeholders::_1, std::placeholders::_2);
 	handlers["PILT"] = std::bind(&RSGameFlow::parseWNGS_WING_PILT, this, std::placeholders::_1, std::placeholders::_2);
+	handlers["ORDR"] = std::bind(&RSGameFlow::parseWNGS_WING_ORDR, this, std::placeholders::_1, std::placeholders::_2);
 
 	lexer.InitFromRAM(data, size, handlers);
 	this->game.wngs.push_back(tmpwings);
 }
 
 void RSGameFlow::parseWNGS_WING_INFO(uint8_t* data, size_t size) {
-	if (size < 1)
-		return;
-	this->tmpwings->info.ID = data[0];
-	if (size > 1)
-		this->tmpwings->info.UNKOWN = data[1];
+	ByteStream bs(data, size);
+	this->tmpwings->info.ID = bs.ReadByte();
+	this->tmpwings->type = (WingType)bs.ReadByte();
+	this->tmpwings->info.UNKOWN = (uint8_t)this->tmpwings->type;
+	printf("GAMEFLOW: WING %d, type %d\n", this->tmpwings->info.ID, (int)this->tmpwings->type);
 }
 
 void RSGameFlow::parseWNGS_WING_PILT(uint8_t* data, size_t size) {
-	if (size < 1)
-		return;
-	for (int i = 0; i < size; i++) {
-		this->tmpwings->pilt.push_back(data[i]);
+	ByteStream bs(data, size);
+	while (!bs.IsEndOfStream()) {
+		this->tmpwings->pilt.push_back(bs.ReadByte());
 	}
+}
+
+void RSGameFlow::parseWNGS_WING_ORDR(uint8_t* data, size_t size) {
+	ByteStream bs(data, size);
+	while (!bs.IsEndOfStream()) {
+		this->tmpwings->ordr.push_back(bs.ReadByte());
+	}
+	printf("GAMEFLOW: WING %d, ORDR de %zu pilotes\n", this->tmpwings->info.ID, this->tmpwings->ordr.size());
 }
 
 void RSGameFlow::parseSTAT(uint8_t* data, size_t size) {
@@ -323,72 +322,58 @@ void RSGameFlow::parseSTAT_CHNG(uint8_t* data, size_t size) {
 }
 
 void RSGameFlow::parseSTAT_CHNG_INFO(uint8_t* data, size_t size) {
-	if (size < 1)
-		return;
-	this->tmpstat->info.ID = data[0];
-	if (size > 1)
-		this->tmpstat->info.UNKOWN = data[1];
+	ByteStream bs(data, size);
+	this->tmpstat->info.ID = bs.ReadByte();
+	if (!bs.IsEndOfStream()) {
+		this->tmpstat->info.UNKOWN = bs.ReadByte();
+	}
 }
 
 void RSGameFlow::parseSTAT_CHNG_PILT(uint8_t* data, size_t size) {
-	if (size < 5) {
-		return;
-	}
 	std::vector<PILT_CHANGE *>* tpilt = new std::vector<PILT_CHANGE*>();
 	ByteStream bs;
 	bs.Set(data, size);
-	size_t to_read = size / 5;
-	for (size_t i = 0; i < to_read; i++) {
+	while (!bs.IsEndOfStream()) {
 		PILT_CHANGE *pil = new PILT_CHANGE();
 		pil->op = bs.ReadByte();
 		pil->pilot_id = bs.ReadByte();
 		pil->air = bs.ReadByte();
-		pil->value = bs.ReadByte();
-		bs.ReadByte();
+		pil->value = bs.ReadUShort();
 		tpilt->push_back(pil);
 	}
 	this->tmpstat->pilt = tpilt;
 }
 
 void RSGameFlow::parseSTAT_CHNG_CASH(uint8_t* data, size_t size) {
-	if (size < 4)
-		return;
 	CHNG_CASH *cash_op;
 	ByteStream bs;
 	bs.Set(data, size);
 	cash_op = new CHNG_CASH();
 	cash_op->op = bs.ReadByte();
-	cash_op->value = bs.ReadInt24LEByte3();
+	cash_op->value = bs.ReadInt32LE();
 	
 	this->tmpstat->cash = cash_op;
 }
 
 void RSGameFlow::parseSTAT_CHNG_OVER(uint8_t* data, size_t size) {
-	if (size < 4)
-		return;
 	CHNG_CASH *cash_op;
 	ByteStream bs;
 	bs.Set(data, size);
 	cash_op = new CHNG_CASH();
 	cash_op->op = bs.ReadByte();
-	cash_op->value = bs.ReadInt24LEByte3();
+	cash_op->value = bs.ReadInt32LE();
 	this->tmpstat->over = cash_op;
 }
 
 void RSGameFlow::parseSTAT_CHNG_WEAP(uint8_t* data, size_t size) {
-	if (size < 4) {
-		return;
-	}
 	std::vector<WEAP_CHANGE*>* tweap = new std::vector<WEAP_CHANGE*>();
-
-	size_t to_read = size / 4;
 	ByteStream bs;
 	bs.Set(data, size);
-	for (size_t i = 0; i < to_read; i++) {
+	while (!bs.IsEndOfStream()) {
 		WEAP_CHANGE *weap = new WEAP_CHANGE();
 		weap->op = bs.ReadByte();
 		weap->weap_id = bs.ReadByte();
-		weap->value = bs.ReadShort();
+		weap->value = bs.ReadUShort();
 		tweap->push_back(weap);
 	}
 	this->tmpstat->weap = tweap;

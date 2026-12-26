@@ -9,6 +9,7 @@
 #pragma once
 #include "../realspace/ConvAssetManager.h"
 #include "../realspace/ConvData.h"
+#include "../realspace/RSGameflow.h"
 
 class SCConvPlayer;
 class ConvFrame {
@@ -120,6 +121,12 @@ protected:
     void prepareZones(void);
     SCZone *CheckZones(void);
     std::vector<uint8_t> wing_pilots;
+    WingType wing_type{WingType::CHOSEN_ONLY};
+    std::vector<uint8_t> wing_order;
+    size_t wingOrderIndex(uint8_t pilot, size_t skip);
+    std::string wingOrderName(size_t index);
+    std::string speakerName(uint8_t speaker);
+    void applyWingType(uint8_t pilot);
     void DrawText(void);
     std::string expandTextCodes(const std::string &raw);
     int txt_color{0};

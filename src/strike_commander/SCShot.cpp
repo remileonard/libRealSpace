@@ -350,6 +350,24 @@ void MapShot::init() {
     
     this->font = FontManager.GetFont("..\\..\\DATA\\FONTS\\OPTFONT.SHP");
 }
+void MapShot::SetSpeed(float speed) {
+    this->speed = speed;
+}
+
+int MapShot::segmentSteps(float dx, float dy) {
+    float big = (std::max)(fabsf(dx), fabsf(dy));
+    float small = (std::min)(fabsf(dx), fabsf(dy));
+    float len = big + floorf(small * 11.0f / 32.0f);
+    float step = floorf(this->speed * 4096.0f / len);
+    if (step < 1.0f) {
+        printf("MAPSHOT: segment de longueur %.0f trop long pour la vitesse %.3f, avance minimale\n", len, this->speed);
+        step = 1.0f;
+    }
+    int steps = (int)ceilf(4096.0f / step);
+    printf("MAPSHOT: segment dx %.0f dy %.0f, longueur %.0f, vitesse %.3f, avance %.0f / 4096, %d images\n", dx, dy, len, this->speed, step, steps);
+    return steps;
+}
+
 void MapShot::SetPoints(std::vector<MAP_POINT *> *points) { 
     this->points = points;
     point_counter = 0;
@@ -357,10 +375,7 @@ void MapShot::SetPoints(std::vector<MAP_POINT *> *points) {
 
     float dx = (float)((*this->points)[next_point_counter]->x - (*this->points)[point_counter]->x);
     float dy = (float)((*this->points)[next_point_counter]->y - (*this->points)[point_counter]->y);
-    float dist = sqrtf(dx * dx + dy * dy);
-    const float SPEED = 0.5f; // pixels par étape
-    this->nb_etapes = (int)(dist / SPEED);
-    if (this->nb_etapes < 1) this->nb_etapes = 1;
+    this->nb_etapes = this->segmentSteps(dx, dy);
 
     point_x_move = dx / (float)this->nb_etapes;
     point_y_move = dy / (float)this->nb_etapes;
@@ -402,10 +417,7 @@ void MapShot::runFrame(void) {
         
         float dx = (float)((*this->points)[next_point_counter]->x - (*this->points)[point_counter]->x);
         float dy = (float)((*this->points)[next_point_counter]->y - (*this->points)[point_counter]->y);
-        float dist = sqrtf(dx * dx + dy * dy);
-        const float SPEED = 0.5f;
-        this->nb_etapes = (int)(dist / SPEED);
-        if (this->nb_etapes < 1) this->nb_etapes = 1;
+        this->nb_etapes = this->segmentSteps(dx, dy);
 
         point_x_move = dx / (float)this->nb_etapes;
         point_y_move = dy / (float)this->nb_etapes;

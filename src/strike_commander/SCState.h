@@ -64,6 +64,8 @@ public:
     std::string player_callsign;
     std::string player_firstname;
     std::string wingman;
+    std::string wingman_second;
+    std::string wingman_third;
     int32_t score{0};
     int32_t ground_kills{0};
     int32_t air_kills{0};

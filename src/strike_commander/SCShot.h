@@ -79,11 +79,14 @@ class MapShot : public SCShot, public Creatable<MapShot> {
     float point_y_move;
     float current_x;
     float current_y;
+    float speed{1.0f};
+    int segmentSteps(float dx, float dy);
 public:
     using Creatable<MapShot>::create;
     using Creatable<MapShot>::registerType;
     MapShot() : SCShot() {};
     void init();
+    void SetSpeed(float speed);
     void SetPoints(std::vector<MAP_POINT *> *points);
     void runFrame(void);
 };

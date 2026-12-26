@@ -188,9 +188,10 @@ SCZone *SCGameFlow::CheckZones(void) {
     Mouse.setMode(SCMouse::CURSOR);
     return nullptr;
 }
-void SCGameFlow::playMapShot(std::vector<MAP_POINT *> *points) {
+void SCGameFlow::playMapShot(std::vector<MAP_POINT *> *points, float speed) {
     MapShot *map = MapShot::create();
     map->init();
+    map->SetSpeed(speed);
     map->SetPoints(points);
     this->pending_activities.push(map);
 }
@@ -377,7 +378,8 @@ void SCGameFlow::opShowMap(EFCT *instruction) {
         return;
     }
     if (instruction->value < this->gameFlowParser.game.wrld.size()) {
-        this->playMapShot(&this->gameFlowParser.game.wrld[instruction->value]->data->points);
+        MAP *map = this->gameFlowParser.game.wrld[instruction->value];
+        this->playMapShot(&map->data->points, map->sped->speed);
     }
 }
 
@@ -691,7 +693,11 @@ void SCGameFlow::opApplyChange(EFCT *instruction) {
                 GameState.weapon_inventory[weapon_ids_mapping[weapon->weap_id]] = weapon->value;
                 break;
             case 1:
-                GameState.weapon_inventory[weapon_ids_mapping[weapon->weap_id]] -= weapon->value;
+                if (GameState.weapon_inventory[weapon_ids_mapping[weapon->weap_id]] < (int)weapon->value) {
+                    GameState.weapon_inventory[weapon_ids_mapping[weapon->weap_id]] = 0;
+                } else {
+                    GameState.weapon_inventory[weapon_ids_mapping[weapon->weap_id]] -= weapon->value;
+                }
                 break;
             case 0:
                 GameState.weapon_inventory[weapon_ids_mapping[weapon->weap_id]] += weapon->value;
@@ -707,15 +713,20 @@ void SCGameFlow::opApplyChange(EFCT *instruction) {
                 GameState.kill_board[pil->pilot_id][KillBoardType::GROUND_KILL] = 0;
                 printf("GAMEFLOW: APPLY_CHANGE, pilote %d ajoute au tableau des victoires\n", pil->pilot_id);
             }
+            KillBoardType type = pil->air == 0 ? KillBoardType::AIR_KILL : KillBoardType::GROUND_KILL;
             switch (pil->op) {
             case 2:
-                GameState.kill_board[pil->pilot_id][pil->air] = pil->value;
+                GameState.kill_board[pil->pilot_id][type] = pil->value;
                 break;
             case 1:
-                GameState.kill_board[pil->pilot_id][pil->air] -= pil->value;
+                if (GameState.kill_board[pil->pilot_id][type] < (int)pil->value) {
+                    GameState.kill_board[pil->pilot_id][type] = 0;
+                } else {
+                    GameState.kill_board[pil->pilot_id][type] -= pil->value;
+                }
                 break;
             case 0:
-                GameState.kill_board[pil->pilot_id][pil->air] += pil->value;
+                GameState.kill_board[pil->pilot_id][type] += pil->value;
                 break;
             }
         }

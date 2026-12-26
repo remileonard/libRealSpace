@@ -172,7 +172,7 @@ protected:
     virtual void opIfLoadedFlag(EFCT *instruction);
     SCZone *CheckZones(void);
     virtual void createScen();
-    virtual void playMapShot(std::vector<MAP_POINT *> *points);
+    virtual void playMapShot(std::vector<MAP_POINT *> *points, float speed);
     virtual void flyMission(uint8_t missionid);
     virtual void playShot(uint8_t shotId);
     virtual void playConv(uint8_t convId);

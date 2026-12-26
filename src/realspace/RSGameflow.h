@@ -37,7 +37,7 @@ struct MISS {
 	std::vector<GAMEFLOW_SCEN*> scen;
 };
 struct SPED {
-	std::vector<uint8_t> unkown;
+	float speed;
 };
 struct MAP_POINT {
 	int x;
@@ -45,7 +45,6 @@ struct MAP_POINT {
 	std::string label;
 };
 struct MAP_DATA {
-	std::vector<uint8_t> unkown;
 	std::vector<MAP_POINT*> points;
 };
 struct MAP {
@@ -60,19 +59,27 @@ struct MLST {
 	std::vector<std::string *> data;
 	std::vector<std::string *> prtl;
 };
+enum class WingType : uint8_t {
+	CHOSEN_ONLY = 0,
+	CHOSEN_AND_TWO_FROM_ORDER = 1,
+	CHOSEN_ONE_FROM_ORDER_AND_SPEAKER = 2,
+	CHOSEN_AND_TWO_SPEAKERS = 3
+};
 struct WING {
 	INFO info;
+	WingType type;
 	std::vector<uint8_t> pilt;
+	std::vector<uint8_t> ordr;
 };
 struct CHNG_CASH {
 	uint8_t op;
-	uint32_t value;
+	int32_t value;
 };
 struct PILT_CHANGE {
 	uint8_t op;
 	uint8_t air;
 	uint8_t pilot_id;
-	uint8_t value;
+	uint16_t value;
 };
 struct WEAP_CHANGE {
 	uint8_t op;
@@ -342,6 +349,8 @@ protected:
 	 * @param size The size of the data
 	 */
 	void parseWNGS_WING_PILT(uint8_t* data, size_t size);
+
+	void parseWNGS_WING_ORDR(uint8_t* data, size_t size);
 
 	/**
 	 * Parses the stat data
