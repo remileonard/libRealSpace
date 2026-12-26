@@ -1385,9 +1385,8 @@ void SCPlane::Render() {
             }
         }
         Renderer.drawModelWithChilds(this->object->entity, Renderer.lodLevel, pos, orientation, wheel_index, thrust, weapons);
-        if (this->object->alive == false) {
-            this->RenderSmoke();
-        } else {
+        this->RenderSmoke();
+        if (this->object->alive) {
             this->RenderSimulatedObject();
         }
     }

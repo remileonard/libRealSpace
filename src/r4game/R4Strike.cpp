@@ -129,9 +129,7 @@ void R4Strike::renderWorld() {
             continue;
         }
         if (actor->plane != nullptr) {
-            if (!actor->plane->object->alive) {
-                actor->plane->RenderSmoke();
-            }
+            actor->plane->RenderSmoke();
             this->afterPlaneRendered(actor->plane, Vector3D(actor->plane->x, actor->plane->y, actor->plane->z), actor->plane->getThrust());
         } else if (actor->smoke != nullptr) {
             actor->smoke->render(camera->getPosition());
@@ -163,9 +161,7 @@ void R4Strike::renderPlayerPlane() {
         SCStrike::renderPlayerPlane();
         return;
     }
-    if (!this->player_plane->object->alive) {
-        this->player_plane->RenderSmoke();
-    }
+    this->player_plane->RenderSmoke();
     this->afterPlaneRendered(this->player_plane, Vector3D(this->player_plane->x, this->player_plane->y, this->player_plane->z), this->player_plane->getThrust());
 }
 
