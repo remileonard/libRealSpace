@@ -125,6 +125,7 @@ protected:
     void loadoutExit(bool fly);
     void runEffect();
     void runEffectAfterLoad();
+    void restartMusicAfterLoad(void);
     // Instructions du script : numéro de commande → fonction (initInstructions). Chaque fonction lit et modifie l'état
     // des tests (script_execute, script_else_seen, script_if_depth) : un test ouvre un niveau, une commande n'agit que
     // si scriptExecuting().

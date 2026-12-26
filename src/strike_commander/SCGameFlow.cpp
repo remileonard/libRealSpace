@@ -97,6 +97,7 @@ void SCGameFlow::loadGame(std::string filename) {
     this->runEffectAfterLoad();
     this->efect = nullptr;
     this->loadMiss();
+    this->restartMusicAfterLoad();
     this->autoSave();
 }
 
@@ -751,6 +752,12 @@ void SCGameFlow::opApplyChange(EFCT *instruction) {
     }
 }
 
+void SCGameFlow::restartMusicAfterLoad(void) {
+    printf("GAMEFLOW: reprise de partie, serie de musique %d, humeur 0\n", GameState.tune_modifier);
+    Mixer.music->SelectSet(1, GameState.tune_modifier);
+    this->setMusic(0);
+}
+
 /**
  * Runs the current effect based on the efect vector and currentOptCode.
  *
@@ -821,6 +828,7 @@ void SCGameFlow::InitFromGameState() {
     this->runEffectAfterLoad();
     this->efect = nullptr;
     this->loadMiss();
+    this->restartMusicAfterLoad();
 }
 /**
  * Creates a new miss in the game flow.
