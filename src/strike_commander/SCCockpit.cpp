@@ -2163,9 +2163,9 @@ void SCCockpit::drawStatus(Point2D pmfd_text, FrameBuffer *fb) {
     position.y = (std::max)(0, pmfd_text.y - plaque_height - 1);
     background->SetPosition(&position);
     fb->drawShape(background);
-    RLEShape *small = font->GetShapeForChar('a');
+    RLEShape *vsmall = font->GetShapeForChar('a');
     RLEShape *capital = font->GetShapeForChar('A');
-    int ascent = small != nullptr ? small->GetTop() : capital->GetTop();
+    int ascent = vsmall != nullptr ? vsmall->GetTop() : capital->GetTop();
     int offset = plaque.margin_y + (plaque_height - 2 * plaque.margin_y - ascent) / 2;
     Point2D text_position;
     text_position.x = pmfd_text.x;

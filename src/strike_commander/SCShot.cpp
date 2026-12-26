@@ -355,9 +355,9 @@ void MapShot::SetSpeed(float speed) {
 }
 
 int MapShot::segmentSteps(float dx, float dy) {
-    float big = (std::max)(fabsf(dx), fabsf(dy));
-    float small = (std::min)(fabsf(dx), fabsf(dy));
-    float len = big + floorf(small * 11.0f / 32.0f);
+    float vbig = (std::max)(fabsf(dx), fabsf(dy));
+    float vsmall = (std::min)(fabsf(dx), fabsf(dy));
+    float len = vbig + floorf(vsmall * 11.0f / 32.0f);
     float step = floorf(this->speed * 4096.0f / len);
     if (step < 1.0f) {
         printf("MAPSHOT: segment de longueur %.0f trop long pour la vitesse %.3f, avance minimale\n", len, this->speed);
