@@ -429,6 +429,8 @@ void SCSimulatedObject::Simulate(int tps) {
                     this->blast(this->target);
                     return;
                 }
+                this->hit_zone = "BIGSPHER";
+                printf("MISSILE: %s explose par la fusee de proximite pres de %s, zone BIGSPHER\n", this->obj->name.c_str(), this->target->actor_name.c_str());
                 auto hit_event = std::make_unique<MissionEventActorHit>();
                 hit_event->attacker = this->shooter;
                 hit_event->target = this->target;

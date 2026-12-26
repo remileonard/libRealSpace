@@ -91,6 +91,9 @@ protected:
     void RenderMFDSRadarImplementation(Point2D pmfd_left, float range, const char* mode_name, bool air_mode, FrameBuffer *fb);
     void RenderMFDSRadarSingleTargetImplementation(Point2D pmfd_left, float range, const char *mode_name, bool air_mode, FrameBuffer *fb);
     bool radarContactPosition(MISN_PART *contact, Point2D pmfd_center, float range, bool air_mode, Point2D &position);
+    SCMissionActors *radarTargetActor(void);
+    int sttRangeNm(float distance);
+    int sttAspect(SCMissionActors *target);
     void RenderRadarHorizon(Point2D pmfd_center, FrameBuffer *fb);
     void RenderGroundContact(SCMissionActors *contact, bool hostile, Point2D position, Point2D top_left, Point2D bottom_right, FrameBuffer *fb);
     void BuildPaletteLUT();
@@ -160,6 +163,7 @@ public:
     bool is_shooting{false};
 
     int radar_zoom{1};
+    int stt_range_nm{10};
     int throttle{0};
     int comm_target{0};
     int frame{0};

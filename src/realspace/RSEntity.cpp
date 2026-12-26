@@ -927,10 +927,10 @@ void RSEntity::parseREAL_OBJT_JETP_WEAP_DAMG_SYSM(uint8_t *data, size_t size) {
     ByteStream bs(data, size);
 
     this->life = bs.ReadShort();
-    size_t nb_sysm = (size - 2) / 18;
-    // Vie de l'avion : somme des points de ses systèmes.
+    size_t nb_sysm = this->life;
+    printf("ENTITY: SYSM %zu composants annonces, %zu enregistrements presents\n", nb_sysm, (size - 2) / 18);
     this->health = 0;
-    for (size_t i=0; i<nb_sysm;i++) {
+    for (size_t i = 0; i < nb_sysm; i++) {
         uint16_t pv = bs.ReadShort();
         std::string sub_system = bs.ReadString(8);
         std::string main_system = bs.ReadString(8);

@@ -442,9 +442,6 @@ bool SCMissionActors::takeDamage(SCSimulatedObject *weapon) {
         return this->health <= 0;
     }
     std::string zone = weapon->hit_zone;
-    if (weapon->obj->entity_type == EntityType::missiles) {
-        zone = "FUSELAGE";
-    }
     return this->damagePlane(points, zone, weapon->obj->name);
 }
 

@@ -1530,7 +1530,6 @@ void SCPlane::updateEngineSound() {
     bool heard = mission->isEngineAudible() && this->object != nullptr && this->object->alive && (!mission->engine_nearest_only || mission->engine_plane == this);
     if (!heard) {
         if (this->engine_sound != -1) {
-            printf("ENGINE %s: muet (%s)\n", this->pilot->actor_name.c_str(), this->object != nullptr && this->object->alive ? "pas le plus proche" : "detruit");
             if (this->engine_sound != SoundEffectIds::ENGINE_OFF) {
                 mission->stopEffect((SoundEffectIds)this->engine_sound, this);
             }
@@ -1540,14 +1539,12 @@ void SCPlane::updateEngineSound() {
         return;
     }
     if (this->engine_sound != -1 && this->engine_sound != SoundEffectIds::ENGINE_OFF && !mission->isEffectPlaying((SoundEffectIds)this->engine_sound, this)) {
-        printf("ENGINE %s: son %d termine\n", this->pilot->actor_name.c_str(), this->engine_sound);
         this->engine_sound = -1;
     }
     bool transition = this->engine_sound == SoundEffectIds::ENGINE_START_MIL || this->engine_sound == SoundEffectIds::ENGINE_START_AFB || this->engine_sound == SoundEffectIds::ENGINE_MIL_SHUT_DOWN || this->engine_sound == SoundEffectIds::ENGINE_AFB_TO_MIL;
     if (transition) {
         this->engine_sound_time += GameTimer::getInstance().getDeltaTime();
         if (this->engine_sound_time > 2.5f) {
-            printf("ENGINE %s: transition %d arretee apres 2,5 s\n", this->pilot->actor_name.c_str(), this->engine_sound);
             mission->stopEffect((SoundEffectIds)this->engine_sound, this);
             this->engine_sound = -1;
         }
@@ -1611,7 +1608,6 @@ void SCPlane::updateEngineSound() {
     }
     this->engine_previous_notch = notch;
     if (next != this->engine_sound) {
-        printf("ENGINE %s: manette %d, cran %d, son %d -> %d (%s)\n", this->pilot->actor_name.c_str(), throttle, notch, this->engine_sound, next, reason);
         if (this->engine_sound != -1 && this->engine_sound != SoundEffectIds::ENGINE_OFF) {
             mission->stopEffect((SoundEffectIds)this->engine_sound, this);
         }

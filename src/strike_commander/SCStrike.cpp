@@ -783,6 +783,10 @@ void SCStrike::keyRadarZoomIn() {
     if (this->isChaseView() || this->isExternalView()) {
         return;
     }
+    if (this->cockpit->radar_mode == RadarMode::ASST) {
+        printf("RADAR: zoom ignore en mode STT\n");
+        return;
+    }
     this->cockpit->radar_zoom -= 1;
     if (this->cockpit->radar_zoom < 1) {
         this->cockpit->radar_zoom = 1;
@@ -791,6 +795,10 @@ void SCStrike::keyRadarZoomIn() {
 
 void SCStrike::keyRadarZoomOut() {
     if (this->isChaseView() || this->isExternalView()) {
+        return;
+    }
+    if (this->cockpit->radar_mode == RadarMode::ASST) {
+        printf("RADAR: zoom ignore en mode STT\n");
         return;
     }
     this->cockpit->radar_zoom += 1;

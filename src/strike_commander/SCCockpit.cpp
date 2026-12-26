@@ -1000,120 +1000,181 @@ void SCCockpit::RenderGroundContact(SCMissionActors *contact, bool hostile, Poin
     }
 }
 
-void SCCockpit::RenderMFDSRadarSingleTargetImplementation(Point2D pmfd_left, float range, const char *mode_name, bool air_mode,
-                                              FrameBuffer *fb = nullptr) {
+SCMissionActors *SCCockpit::radarTargetActor(void) {
+    for (auto actor : this->current_mission->enemies) {
+        if (actor->object == this->current_target) {
+            return actor;
+        }
+    }
+    for (auto actor : this->current_mission->friendlies) {
+        if (actor->object == this->current_target) {
+            return actor;
+        }
+    }
+    return nullptr;
+}
+
+int SCCockpit::sttRangeNm(float distance) {
+    const int max_range_nm = 80;
+    int distance_nm = (int)(distance / 1852.0f);
+    if (distance_nm >= max_range_nm) {
+        return 0;
+    }
+    int range_nm = max_range_nm / 8;
+    while (range_nm - 2 < distance_nm) {
+        range_nm = range_nm * 2;
+    }
+    return range_nm;
+}
+
+int SCCockpit::sttAspect(SCMissionActors *target) {
+    Vector3D velocity = target->plane->worldVelocity();
+    Vector3D to_player = {
+        this->player->position.x - target->object->position.x,
+        this->player->position.y - target->object->position.y,
+        this->player->position.z - target->object->position.z
+    };
+    float lengths = velocity.Length() * to_player.Length();
+    if (lengths <= 0.0f) {
+        return 0;
+    }
+    float cosine = (velocity.x * to_player.x + velocity.y * to_player.y + velocity.z * to_player.z) / lengths;
+    if (cosine > 1.0f) {
+        cosine = 1.0f;
+    }
+    if (cosine < -1.0f) {
+        cosine = -1.0f;
+    }
+    int aspect = (int)radToDegree(acosf(cosine));
+    if (this->radar_360) {
+        return aspect;
+    }
+    float velocity_heading = radToDegree(atan2f(velocity.x, -velocity.z));
+    float to_player_heading = radToDegree(atan2f(to_player.x, -to_player.z));
+    int difference = (int)velocity_heading - (int)to_player_heading;
+    if (difference < 0) {
+        difference += 360;
+    }
+    if (difference < 180) {
+        aspect = -aspect;
+    }
+    return aspect;
+}
+
+void SCCockpit::RenderMFDSRadarSingleTargetImplementation(Point2D pmfd_left, float range, const char *mode_name, bool air_mode, FrameBuffer *fb = nullptr) {
     if (!fb) {
         fb = VGA.getFrameBuffer();
     }
-    // Calcul des positions et dimensions
     Point2D pmfd_center = {
         pmfd_left.x + this->cockpit->MONI.SHAP.GetWidth() / 2,
         pmfd_left.y + this->cockpit->MONI.SHAP.GetHeight() / 2,
     };
     this->RenderMFDS(pmfd_left, fb);
 
-    // Dimensions du radar
-    Point2D radar_size = {100, 80};
-    Point2D bottom_right = {pmfd_left.x + radar_size.x, pmfd_left.y + radar_size.y};
-
-    // Choisir les ressources en fonction du mode
+    Point2D radar_size = {
+        100,
+        80
+    };
+    Point2D bottom_right = {
+        pmfd_left.x + radar_size.x,
+        pmfd_left.y + radar_size.y
+    };
     auto &radar_arts = this->cockpit->MONI.MFDS.AARD.ARTS;
     int bg_shape_index = this->radar_360 ? 4 : 3;
-
-    // Position du fond du radar
     Point2D radar_bg_pos = pmfd_left;
-
-    
     radar_bg_pos.x += this->cockpit->MONI.SHAP.GetWidth() / 2 - radar_arts.GetShape(bg_shape_index)->GetWidth() / 2;
-    
     radar_bg_pos.y += this->cockpit->MONI.SHAP.GetHeight() / 2 - radar_arts.GetShape(bg_shape_index)->GetHeight() / 2;
-
-    // Dessine le fond du radar
     radar_arts.GetShape(bg_shape_index)->SetPosition(&radar_bg_pos);
     fb->drawShape(radar_arts.GetShape(bg_shape_index));
-
-    // Affiche les infos textuelles
-    Point2D pmfd_text = {radar_bg_pos.x + 10, radar_bg_pos.y + 2};
-    std::string rzoom_str = "10";
-    switch (this->radar_zoom) {
-    case 1:
-        rzoom_str = "10";
-        break;
-    case 2:
-        rzoom_str = "20";
-        break;
-    case 3:
-        rzoom_str = "40";
-        break;
-    case 4:
-        rzoom_str = "80";
-        break;
-    default:
-        rzoom_str = "10";
-        break;
-    }
-    fb->printText(this->big_font, &pmfd_text, (char *)rzoom_str.c_str(), 0, 0, 2, 1, 2);
-
-    std::string mode_text = " " + std::string(mode_name) + " ";
-    fb->printText(this->big_font, &pmfd_text, const_cast<char *>(mode_text.c_str()), 0, 0, (int)mode_text.length(), 2, 2);
 
     if (!this->radar_360) {
         this->RenderRadarHorizon(pmfd_center, fb);
     }
 
-    // Fonction pour dessiner un contact sur le radar
-    auto drawContact = [&](SCMissionActors *object, bool isFriendly, bool isDestroyed) {
-        // Vérifier si l'entité correspond au mode actuel
-        bool valid_entity;
-        if (!object->is_active)
-            return;
-
-        Point2D screenPos;
-        if (!this->radarContactPosition(object->object, pmfd_center, range, true, screenPos)) {
-            return;
+    SCMissionActors *target = this->radarTargetActor();
+    bool contact = false;
+    Point2D screen_pos;
+    if (target != nullptr && target->plane != nullptr) {
+        Vector3D offset = {
+            target->object->position.x - this->player->position.x,
+            target->object->position.y - this->player->position.y,
+            target->object->position.z - this->player->position.z
+        };
+        int range_nm = this->sttRangeNm(offset.Length());
+        if (range_nm > 0) {
+            if (range_nm != this->stt_range_nm) {
+                printf("RADAR STT: portee %d milles, cible a %.0f m\n", range_nm, offset.Length());
+            }
+            this->stt_range_nm = range_nm;
+            contact = this->radarContactPosition(target->object, pmfd_center, range_nm * 1852.0f, true, screen_pos);
         }
+    }
 
-        // Vérifie si le contact est dans les limites du MFD
-        if (screenPos.x <= pmfd_left.x || screenPos.x >= pmfd_left.x + this->cockpit->MONI.SHAP.GetWidth() ||
-            screenPos.y <= pmfd_left.y || screenPos.y >= pmfd_left.y + this->cockpit->MONI.SHAP.GetHeight())
-            return;
-
-        // Sélectionne l'icône appropriée
-        int iconIndex;
-        
-        iconIndex = 10;
-    
-        // Dessine l'icône
-        Point2D iconPos = {screenPos.x - radar_arts.GetShape(iconIndex)->leftDist, screenPos.y - radar_arts.GetShape(iconIndex)->topDist};
-        radar_arts.GetShape(iconIndex)->SetPosition(&iconPos);
-        fb->drawShapeWithBox(radar_arts.GetShape(iconIndex), pmfd_left.x, bottom_right.x, pmfd_left.y, bottom_right.y);
-        Point2D targetPos = {screenPos.x - 2, screenPos.y - 1};
-        std::string altitude_str = std::to_string((int)object->object->position.y);
-        std::string heading_str = std::to_string((int)object->object->azymuth);
-        std::string speed_str = std::to_string(object->plane != nullptr ? (int)object->plane->airspeed: 0);
-        Point2D textPos = {targetPos.x + 10, targetPos.y};
-        fb->printText(this->big_font, &textPos, (char *)altitude_str.c_str(), 0, 0, (uint32_t)altitude_str.length(), 1, 1);
-        textPos.x = targetPos.x + 10;
-        textPos.y = textPos.y + 6;
-        fb->printText(this->big_font, &textPos, (char *)heading_str.c_str(), 0, 0, (uint32_t)heading_str.length(), 1, 1);
-        textPos.x = targetPos.x + 10;
-        textPos.y = textPos.y + 6;
-        fb->printText(this->big_font, &textPos, (char *)speed_str.c_str(), 0, 0, (uint32_t)speed_str.length(), 1, 1);
+    Point2D origin = {
+        radar_bg_pos.x,
+        radar_bg_pos.y + 2
     };
+    std::string range_str = std::to_string(this->stt_range_nm);
+    Point2D range_pos = {
+        origin.x + 10,
+        origin.y
+    };
+    fb->printText(this->big_font, &range_pos, (char *)range_str.c_str(), 0, 0, (uint32_t)range_str.length(), 1, 2);
+    std::string mode_text = "STT";
+    Point2D mode_pos = {
+        origin.x + 25,
+        origin.y
+    };
+    fb->printText(this->big_font, &mode_pos, (char *)mode_text.c_str(), 0, 0, (uint32_t)mode_text.length(), 1, 2);
 
-    // Dessine les ennemis 
-    for (auto actor : this->current_mission->enemies) {
-        if (actor->object == this->current_target) {
-            drawContact(actor, false, actor->is_destroyed);
-        }
+    if (!contact) {
+        return;
     }
+    int altitude = (int)(target->object->position.y * 3.27734375f) / 1000;
+    if (altitude < 0) {
+        altitude = 0;
+    }
+    int heading = (int)(360.0f - target->plane->azimuthf / 10.0f);
+    heading = heading % 360;
+    if (heading < 0) {
+        heading += 360;
+    }
+    int speed = (int)(target->plane->worldVelocity().Length() * 1.94140625f);
+    int aspect = this->sttAspect(target);
+    char text[16];
+    snprintf(text, sizeof(text), "AL%02d", altitude);
+    Point2D altitude_pos = {
+        origin.x + 60,
+        origin.y
+    };
+    fb->printText(this->big_font, &altitude_pos, text, 0, 0, (uint32_t)strlen(text), 1, 2);
+    snprintf(text, sizeof(text), "HD%03d", heading);
+    Point2D heading_pos = {
+        origin.x + 51,
+        origin.y + 34
+    };
+    fb->printText(this->big_font, &heading_pos, text, 0, 0, (uint32_t)strlen(text), 1, 2);
+    snprintf(text, sizeof(text), "SP%03dK", speed);
+    Point2D speed_pos = {
+        origin.x + 51,
+        origin.y + 40
+    };
+    fb->printText(this->big_font, &speed_pos, text, 0, 0, (uint32_t)strlen(text), 1, 2);
+    snprintf(text, sizeof(text), "AS%03d", aspect);
+    Point2D aspect_pos = {
+        origin.x + 51,
+        origin.y + 46
+    };
+    fb->printText(this->big_font, &aspect_pos, text, 0, 0, (uint32_t)strlen(text), 1, 2);
 
-    // Dessine les alliés (sauf le joueur)
-    for (auto actor : this->current_mission->friendlies) {
-        if (actor->object == this->current_target) {
-            drawContact(actor, true, actor->is_destroyed);
-        }
-    }
+    int icon_index = target->plane->ejected ? 1 : 10;
+    RLEShape *icon = radar_arts.GetShape(icon_index);
+    Point2D icon_pos = {
+        screen_pos.x - icon->leftDist,
+        screen_pos.y - icon->topDist
+    };
+    icon->SetPosition(&icon_pos);
+    fb->drawShapeWithBox(icon, pmfd_left.x, bottom_right.x, pmfd_left.y, bottom_right.y);
 }
 
 void SCCockpit::RenderMFDSRadarImplementation(Point2D pmfd_left, float range, const char *mode_name, bool air_mode,
