@@ -42,6 +42,10 @@ void PSGameFlow::playConv(uint8_t convId) {
 }
 
 // Copie de SCGameFlow::flyMission avec PSStrike.
+void PSGameFlow::autoSave(void) {
+    printf("PS GAMEFLOW: pas de sauvegarde automatique\n");
+}
+
 void PSGameFlow::flyMission(uint8_t missionid) {
     PSStrike *fly = new PSStrike();
     fly->init();

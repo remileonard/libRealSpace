@@ -73,6 +73,19 @@ void TOState::writeText(std::vector<uint8_t> &content, const std::string &text, 
     content.insert(content.end(), written.begin(), written.end());
 }
 
+bool TOState::checkVersion(const std::string &filename) {
+    std::ifstream file(filename, std::ios::binary);
+    if (!file) {
+        printf("TOSTATE: %s absent\n", filename.c_str());
+        return false;
+    }
+    std::string version(FILE_HEADER.size(), '\0');
+    file.read(&version[0], FILE_HEADER.size());
+    bool valid = version == FILE_HEADER;
+    printf("TOSTATE: %s, version %s, valide %d\n", filename.c_str(), version.c_str(), valid);
+    return valid;
+}
+
 bool TOState::load(const std::string &filename) {
     std::ifstream file(filename, std::ios::binary);
     if (!file) {

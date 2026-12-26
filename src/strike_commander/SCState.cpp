@@ -13,6 +13,19 @@
 SCState::SCState() {
     
 }
+
+bool SCState::checkVersion(std::string filename) {
+    std::ifstream file(filename, std::ios::binary);
+    if (!file) {
+        printf("SCSTATE: %s absent\n", filename.c_str());
+        return false;
+    }
+    std::string version(7, '\0');
+    file.read(&version[0], 7);
+    bool valid = version == "SCB1.22";
+    printf("SCSTATE: %s, version %s, valide %d\n", filename.c_str(), version.c_str(), valid);
+    return valid;
+}
 bool SCState::Load(std::string filename) {
     const size_t file_size = 593;
 

@@ -8,6 +8,7 @@
 
 class WOGGameFlow : public virtual SCGameFlow {
 public:
+    void autoSave(void) override;
     enum WOGGameflowCommand : uint8_t {
         WOG_PLAY_CONV = 0,
         WOG_PLAY_SCENE = 1,

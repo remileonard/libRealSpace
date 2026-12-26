@@ -190,6 +190,12 @@ public:
 
     virtual bool acquireBestThreat(bool allow_new_target);
     void onObjectiveSet(bool assigned);
+    SCMissionActors *wing_lead{nullptr};
+    void setHuntArea(uint8_t center_spot, uint8_t settings_spot);
+    void setNavAltitude(float altitude);
+    void setNavSpeed(float speed);
+    void setLeader(SCMissionActors *leader);
+    void setWingLead(SCMissionActors *lead);
     char decision[480]{};           // chemin de decision du dernier tick (trace de DebugStrike)
     char tournament_scores[160]{};  // dernier tournoi : identifiant:note des candidats retenus
     void decide(const char *format, ...);
@@ -342,6 +348,7 @@ protected:
     bool returnToBase(Vector3D point, Vector3D velocity);
     bool navSolutionToPoint();
     bool flyToWaypointOrder(uint8_t point_spot, uint8_t velocity_spot);
+    bool flyToAreaCenterOrder(uint8_t area_id, uint8_t velocity_spot);
     bool defendAreaOrder(uint8_t arg);
     bool defendExec();
     int opposingCampAlive();

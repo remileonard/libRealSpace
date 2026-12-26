@@ -43,6 +43,10 @@ void WOGGameFlow::createScen() {
     }
 }
 
+void WOGGameFlow::autoSave(void) {
+    printf("WOG GAMEFLOW: pas de sauvegarde automatique\n");
+}
+
 void WOGGameFlow::flyMission(uint8_t missionid) {
     WOGGameState.flight_from_gameflow = true;
     SCStrike *fly = SCStrike::create();
@@ -327,6 +331,9 @@ void WOGGameFlow::opGotoNextMission(EFCT *instruction) {
 
 void WOGGameFlow::applyMissionReport(void) {
     SCGameFlow::applyMissionReport();
+    if (GameState.mission_report.exit_code == MISSION_EXIT_ABORTED) {
+        return;
+    }
     int16_t kills = GameState.mission_report.kills[PilotsId::PLAYER][KillBoardType::AIR_KILL];
     WOGGameState.slots[0].value += kills;
     printf("WOG GAMEFLOW: retour de vol, %d victoires, total du joueur %d\n", kills, WOGGameState.slots[0].value);

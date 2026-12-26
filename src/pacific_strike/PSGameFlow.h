@@ -15,6 +15,7 @@ protected:
     PSState &PSGameState = PSState::getInstance();
 
 public:
+    void autoSave(void) override;
     // Commandes propres à Pacific Strike (noms proposés dans l'analyse).
     enum PSGameflowCommand : uint8_t {
         PS_PLAY_ENDING = 2,

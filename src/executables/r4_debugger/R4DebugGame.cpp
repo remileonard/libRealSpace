@@ -265,12 +265,14 @@ void R4DebugGame::registerTypes(Game game) {
         SCStrike::registerType<R4DebugStrike>();
         SCConvPlayer::registerType<SCConvPlayer>();
         SCGameFlow::registerType<R4DebugGameFlow>();
+        SCGameFlow::gensave_filename = "scgsave.tmp";
         break;
     case Game::TACTICAL_OPERATIONS:
         SCNavMap::registerType<SCNavMap>();
         SCStrike::registerType<R4DebugStrike>();
         SCConvPlayer::registerType<TOConvPlayer>();
         SCGameFlow::registerType<R4DebugTOGameFlow>();
+        SCGameFlow::gensave_filename = "togsave.tmp";
         break;
     case Game::PACIFIC_STRIKE:
         SCNavMap::registerType<SCNavMap>();

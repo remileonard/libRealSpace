@@ -1298,7 +1298,7 @@ void CatalogueScene::placeOrder(std::vector<EFCT *> *script, uint8_t sprite_id) 
             break;
         }
     }
-    // Gameflow_Catalog_52662 : achats ajoutés à [partie+643] ; applyMissionReport les retire de l'argent (le jeu : au départ en vol).
+    // Gameflow_Catalog_52662 : achats ajoutés à [partie+643].
     GameState.weapons_costs += cost;
     printf("CATALOG: commande de %d, achats %d, argent %d\n", cost, GameState.weapons_costs, GameState.proj_cash);
     this->onclick(nullptr, sprite_id);

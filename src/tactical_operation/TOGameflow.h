@@ -12,10 +12,12 @@ public:
     ~TOGameFlow();
     void initInstructions() override;
     void playMidGame(uint8_t midGameId) override;
+    void opPlayMidgame(EFCT *instruction) override;
     void opWeaponLoadout(EFCT *instruction) override;
     // Fichier de partie de Tactical Operations : 598 octets (Gameflow_SaveGameFile_5357F).
     void loadGame(std::string filename) override;
     void saveGame(std::string filename) override;
+    void autoSave(void) override;
     // Écrans du déroulement avec les images et palettes d'OPTSHPS2.PAK et OPTPALS2.PAK (TOScene).
     void createScen() override;
     // Tableau des victoires avec les indicatifs de Tactical Operations (TOKillBoardScene).

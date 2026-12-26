@@ -24,6 +24,10 @@ struct MISN_TRAINING {
     uint8_t pilot_level{ 0 };
 };
 
+enum MissionExitCode : uint8_t {
+    MISSION_EXIT_PLAYER_DEAD = 2,
+    MISSION_EXIT_ABORTED = 5
+};
 struct MissionReport {
     uint8_t exit_code{0};                                                    // EXIT (2 = joueur mort)
     std::string mission_name;                                                // INFO
@@ -97,5 +101,6 @@ public:
     SCState();
     bool Load(std::string filename);
     void Save(std::string filename);
+    bool checkVersion(std::string filename);
     void Reset();
 };

@@ -123,7 +123,7 @@ struct MISN {
     std::vector<int16_t> flags;
     std::vector<CAST *> casting;
     std::vector<std::vector<PROG> *> prog;
-    std::vector<uint8_t> nums;
+    std::vector<int32_t> nums;
     std::vector<MISN_PART *> parts;
     std::vector<uint16_t> team;
     std::vector<MISN_SCEN *> scenes;

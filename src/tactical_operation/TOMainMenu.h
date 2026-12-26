@@ -13,4 +13,5 @@ class TOMainMenu : public SCMainMenu {
 protected:
     void LoadGame(std::string filename) override;
     void OnStartNewGame() override;
+    bool gensaveAvailable(void) override;
 };

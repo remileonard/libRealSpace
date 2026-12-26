@@ -13,6 +13,7 @@ public:
 
     bool load(const std::string &filename);
     bool save(const std::string &filename);
+    bool checkVersion(const std::string &filename);
     void Reset();
 
 private:

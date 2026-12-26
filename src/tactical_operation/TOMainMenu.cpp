@@ -15,7 +15,14 @@ void TOMainMenu::LoadGame(std::string filename) {
     }
     SCGameFlow *gfl = SCGameFlow::create();
     gfl->InitFromGameState();
+    if (filename != SCGameFlow::gensave_filename) {
+        gfl->autoSave();
+    }
     Game->addActivity(gfl);
+}
+
+bool TOMainMenu::gensaveAvailable(void) {
+    return TOState::getInstance().checkVersion(SCGameFlow::gensave_filename);
 }
 
 void TOMainMenu::OnStartNewGame() {

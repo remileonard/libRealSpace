@@ -418,6 +418,7 @@ bool SCAIBrain::moraleReaction() {
     bool player_side = player != nullptr && owner->team_id == player->team_id;
     SCMissionActors *leader = this->leaderActor();
     bool leader_is_player = leader != nullptr && leader == player;
+    bool lead_is_player = leader_is_player || (wing_lead != nullptr && wing_lead == player);
     bool following = owner->current_command == OP_SET_OBJ_FOLLOW_ALLY;
     if (morale >= 4) {
         if (!player_side) {
@@ -435,7 +436,7 @@ bool SCAIBrain::moraleReaction() {
             printf("AI %s#%d morale=%d flees\n", owner->actor_name.c_str(), owner->actor_id, morale);
             return true;
         }
-        if (leader_is_player && !mood.disciplined && following) {
+        if (lead_is_player && !mood.disciplined && following) {
             if (last_attacker != nullptr && last_attacker == player && !mood.enemies_active) {
                 mood.mutiny = true;
                 air_target = player;
@@ -452,7 +453,7 @@ bool SCAIBrain::moraleReaction() {
             }
             return false;
         }
-        if (leader_is_player && (reaction_level == REACT_ENGAGED || reaction_level == REACT_MISSILE)) {
+        if (lead_is_player && (reaction_level == REACT_ENGAGED || reaction_level == REACT_MISSILE)) {
             this->say(6, false);
         }
         return false;
@@ -783,6 +784,74 @@ bool SCAIBrain::flyToWaypointOrder(uint8_t point_spot, uint8_t velocity_spot) {
         this->applyNavigation(point, velocity, 2.0f);
     }
     return true;
+}
+
+bool SCAIBrain::flyToAreaCenterOrder(uint8_t area_id, uint8_t velocity_spot) {
+    std::vector<AREA *> &areas = owner->mission->mission->mission_data.areas;
+    std::vector<SPOT *> &spots = owner->mission->mission->mission_data.spots;
+    Vector3D point = area_id < areas.size() ? areas[area_id]->position : Vector3D(0.0f, 0.0f, 0.0f);
+    Vector3D velocity = velocity_spot < spots.size() ? spots[velocity_spot]->position : Vector3D(0.0f, 0.0f, 0.0f);
+    owner->current_objective = OP_SET_OBJ_FLY_TO_AREA_CENTER;
+    if (velocity.x == 0.0f && velocity.z == 0.0f) {
+        return this->returnToBase(point, velocity);
+    }
+    bool running = this->behaviorRunning();
+    if (!running && nav.reached && (nav.point - point).Length() < 1.0f) {
+        if (!owner->current_command_executed) {
+            printf("AI %s#%d centre de la zone %d atteint, au cap voulu\n", owner->actor_name.c_str(), owner->actor_id, area_id);
+        }
+        owner->current_command_executed = true;
+        objective_locked = false;
+        return false;
+    }
+    owner->current_command_executed = false;
+    if (running) {
+        this->tickBehavior();
+    } else {
+        this->applyNavigation(point, velocity, 2.0f);
+    }
+    return true;
+}
+
+void SCAIBrain::setHuntArea(uint8_t center_spot, uint8_t settings_spot) {
+    std::vector<SPOT *> &spots = owner->mission->mission->mission_data.spots;
+    Vector3D center = center_spot < spots.size() ? spots[center_spot]->position : Vector3D(0.0f, 0.0f, 0.0f);
+    Vector3D settings = settings_spot < spots.size() ? spots[settings_spot]->position : Vector3D(0.0f, 0.0f, 0.0f);
+    nav.reference = nullptr;
+    nav.center = center;
+    nav.radius = floorf(settings.x);
+    nav.speed = -settings.z;
+    nav.altitude = settings.y;
+    printf("AI %s#%d zone de chasse : centre spot %d, rayon %.0f, vitesse %.1f, altitude %.0f (spot %d)\n", owner->actor_name.c_str(), owner->actor_id, center_spot, nav.radius, nav.speed, nav.altitude, settings_spot);
+}
+
+void SCAIBrain::setNavAltitude(float altitude) {
+    if (nav.altitude != altitude) {
+        printf("AI %s#%d altitude de navigation %.0f -> %.0f\n", owner->actor_name.c_str(), owner->actor_id, nav.altitude, altitude);
+    }
+    nav.altitude = altitude;
+}
+
+void SCAIBrain::setNavSpeed(float speed) {
+    if (nav.speed != speed) {
+        printf("AI %s#%d vitesse de navigation %.1f -> %.1f\n", owner->actor_name.c_str(), owner->actor_id, nav.speed, speed);
+    }
+    nav.speed = speed;
+}
+
+void SCAIBrain::setLeader(SCMissionActors *leader) {
+    if (owner->current_command == OP_SET_OBJ_FOLLOW_ALLY && owner->current_command_arg != leader->actor_id) {
+        printf("AI %s#%d chef suivi %d -> %s#%d\n", owner->actor_name.c_str(), owner->actor_id, owner->current_command_arg, leader->actor_name.c_str(), leader->actor_id);
+        owner->current_command_arg = (uint8_t)leader->actor_id;
+    }
+    formation.leader_state = 0;
+}
+
+void SCAIBrain::setWingLead(SCMissionActors *lead) {
+    if (wing_lead != lead) {
+        printf("AI %s#%d chef designe (+0x147) %s#%d\n", owner->actor_name.c_str(), owner->actor_id, lead->actor_name.c_str(), lead->actor_id);
+    }
+    wing_lead = lead;
 }
 
 bool SCAIBrain::onGlidePath() {
@@ -1207,6 +1276,13 @@ bool SCAIBrain::executeGoalAction() {
         break;
         case OP_SET_OBJ_FLY_TO_WP:
             return this->flyToWaypointOrder(owner->current_command_arg, owner->current_command_arg2);
+        case OP_SET_OBJ_FLY_TO_AREA_CENTER:
+            return this->flyToAreaCenterOrder(owner->current_command_arg, owner->current_command_arg2);
+        case OP_SET_OBJ_HUNT_AREA:
+            owner->current_command_executed = false;
+            owner->current_objective = OP_SET_OBJ_HUNT_AREA;
+            this->combatStep(false);
+            return true;
         case OP_SET_OBJ_FOLLOW_ALLY:
             return this->followAllyOrder(owner->current_command_arg);
         case OP_SET_OBJ_DESTROY_TARGET:
@@ -2633,7 +2709,7 @@ void SCAIBrain::radioEvents() {
     RadioEvents &last = mission->radio_events_last;
     if (owner->team_id == 1) {
         bool leader_is_player = this->leaderActor() == player;
-        if (leader_is_player) {
+        if (leader_is_player || wing_lead == player) {
             this->radioCheck(player);
         }
         if (last_attacker == player && last.player_hit_friend && this->mayTalk(0x0E)) {

@@ -63,6 +63,9 @@ public:
 
     virtual void init();
     void InitFromGameState();
+    inline static std::string gensave_filename{"scgsave.tmp"};
+    bool mission_script_running{false};
+    virtual void autoSave(void);
     void createMiss();
     void loadMiss();
     void runFrame(void);
@@ -113,6 +116,7 @@ protected:
     bool player_loadout_pending{false};
     uint8_t weapon_loadout_id{ 255 };
     virtual void applyMissionReport(void);
+    void chargeFlightCosts(void);
     void setMusic(uint8_t track);
     void clicked(std::vector<EFCT *> *script, uint8_t id);
     virtual void loadGame(std::string filename);

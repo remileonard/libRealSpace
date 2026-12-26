@@ -97,7 +97,7 @@ void SCGameFlow::loadGame(std::string filename) {
     this->runEffectAfterLoad();
     this->efect = nullptr;
     this->loadMiss();
-    
+    this->autoSave();
 }
 
 void SCGameFlow::saveGame(std::string filename) {
@@ -115,6 +115,15 @@ void SCGameFlow::saveGame(std::string filename) {
 
     GameState.Save(filename);
     this->frequest->requested_file = "";
+    this->autoSave();
+}
+
+void SCGameFlow::autoSave(void) {
+    GameState.current_mission = this->current_miss;
+    GameState.next_mission = this->next_miss;
+    GameState.current_scene = this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen]->info.ID;
+    GameState.Save(gensave_filename);
+    printf("GAMEFLOW: sauvegarde automatique %s, mission %d, mission suivante %d, ecran %d\n", gensave_filename.c_str(), GameState.current_mission, GameState.next_mission, GameState.current_scene);
 }
 
 
@@ -285,6 +294,13 @@ void SCGameFlow::runEffect() {
     }
     this->efect = nullptr;
     this->currentOptCode = 0;
+    if (this->mission_script_running) {
+        this->mission_script_running = false;
+        printf("GAMEFLOW: script de la mission %d termine, vol demande %d, fin de partie %d\n", this->current_miss, !this->fly_mission.empty(), this->isGameOver);
+        if (this->fly_mission.empty() && !this->isGameOver) {
+            this->autoSave();
+        }
+    }
 }
 
 // Vrai si tous les tests ouverts ont réussi : les commandes sont jouées, sinon sautées.
@@ -370,7 +386,7 @@ void SCGameFlow::opIfMissSuccess(EFCT *instruction) {
 }
 
 void SCGameFlow::opIfLastMissSuccess(EFCT *instruction) {
-    this->openTest(GameState.mission_flyed_success[GameState.mission_flyed], "IF_LAST_MISS_SUCCESS");
+    this->openTest(GameState.mission_report.results[2] != 0, "IF_RESULT_3");
 }
 
 void SCGameFlow::opShowMap(EFCT *instruction) {
@@ -609,10 +625,12 @@ void SCGameFlow::opCheckBalance(EFCT *instruction) {
         this->playConv(GAMOVER_NO_INSURANCE);
         this->playCredits(true);
         this->isGameOver = true;
+        this->script_stopped = true;
     } else if (GameState.proj_cash < 0) {
         this->playConv(GAMEOVER_NO_MONEY);
         this->playCredits(true);
         this->isGameOver = true;
+        this->script_stopped = true;
     }
 }
 
@@ -828,6 +846,7 @@ void SCGameFlow::createMiss() {
         this->efect = this->gameFlowParser.game.game[this->current_miss]->efct;
     }
 
+    this->mission_script_running = true;
     this->runEffect();
     this->createScen();
 }
@@ -923,6 +942,12 @@ void SCGameFlow::setMusic(uint8_t track) {
 // Retour de vol : le compte rendu de SCStrike est appliqué à la partie (Gameflow_ReadMissionResult_4B544 du jeu).
 void SCGameFlow::applyMissionReport(void) {
     MissionReport &report = GameState.mission_report;
+    if (report.exit_code == MISSION_EXIT_ABORTED) {
+        printf("GAMEFLOW: mission %s abandonnee (code de sortie %d), compte rendu ignore, argent %d, retour au menu d'accueil\n", report.mission_name.c_str(), report.exit_code, GameState.proj_cash);
+        this->next_miss = 0;
+        this->isGameOver = true;
+        return;
+    }
     GameState.missions_flags.assign(report.results.begin(), report.results.end());
     // WPNS : le stock d'armes est remplacé par le compte rendu (Gameflow_ReadMissionResult_4B544).
     if (report.weapons_reported) {
@@ -942,12 +967,13 @@ void SCGameFlow::applyMissionReport(void) {
     }
     if (report.planes_lost > 0) {
         GameState.player_ejected = true;
-        GameState.f16_replacements += 500000 * report.planes_lost;
         GameState.lost_aircraft += report.planes_lost;
     }
-    GameState.cash = GameState.proj_cash - GameState.over_head;
-    GameState.proj_cash = GameState.cash + report.results[1] * 1000 - GameState.weapons_costs - GameState.f16_replacements;
-    GameState.weapons_costs = 0;
+    GameState.f16_replacements = 500000 * report.planes_lost;
+    GameState.proj_cash += report.results[1] * 1000;
+    GameState.proj_cash -= GameState.f16_replacements;
+    GameState.cash = GameState.proj_cash + GameState.f16_replacements;
+    printf("GAMEFLOW: retour de vol, gain %d, F-16 remplaces %d, argent %d\n", report.results[1] * 1000, GameState.f16_replacements, GameState.proj_cash);
     for (auto &pilot : report.kills) {
         if (pilot.first == PilotsId::PLAYER) {
             continue;
@@ -957,13 +983,21 @@ void SCGameFlow::applyMissionReport(void) {
     }
     printf("GAMEFLOW: compte rendu applique, mission %d %s, succes %d, gain %d milliers, mort %d, ejecte %d, argent %d\n",
            GameState.mission_flyed, report.mission_name.c_str(), report.results[0] > 0, report.results[1],
-           GameState.player_dead, GameState.player_ejected, GameState.cash);
+           GameState.player_dead, GameState.player_ejected, GameState.proj_cash);
     // Joueur mort (code de sortie 2) : cinématique 33 puis fin du déroulement, sans script (runFrame, file pending_activities).
     if (GameState.player_dead) {
         this->playMidGame(33);
         this->playCredits(true, true);
         this->isGameOver = true;
     }
+}
+
+void SCGameFlow::chargeFlightCosts(void) {
+    printf("GAMEFLOW: depart en vol, argent %d, frais fixes %d, achats %d\n", GameState.proj_cash, GameState.over_head, GameState.weapons_costs);
+    GameState.proj_cash -= GameState.over_head + GameState.weapons_costs;
+    GameState.weapons_costs = 0;
+    GameState.cash = GameState.proj_cash + GameState.f16_replacements;
+    printf("GAMEFLOW: depart en vol, argent restant %d\n", GameState.proj_cash);
 }
 
 void SCGameFlow::runFrame(void) {
@@ -991,6 +1025,7 @@ void SCGameFlow::runFrame(void) {
     if (this->fly_mission.size() > 0) {
         SCStrike *c = this->fly_mission.front();
         this->fly_mission.pop();
+        this->chargeFlightCosts();
         Game->addActivity(c);
         this->mission_report_pending = true;
         return;

@@ -67,6 +67,21 @@ void TOGameFlow::playMidGame(uint8_t midGameId) {
     }
 }
 
+void TOGameFlow::opPlayMidgame(EFCT *instruction) {
+    if (!this->scriptExecuting()) {
+        return;
+    }
+    this->playMidGame(instruction->value);
+    if (instruction->value == 2) {
+        printf("GAMEFLOW: PLAY_MIDGAME 2, fin de la campagne : generique puis menu\n");
+        this->playCredits(false);
+        this->isGameOver = true;
+    } else if (instruction->value == 3) {
+        printf("GAMEFLOW: PLAY_MIDGAME 3, fin de la campagne : menu sans generique\n");
+        this->isGameOver = true;
+    }
+}
+
 void TOGameFlow::opWeaponLoadoutAlt(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         this->openTest(false, "WEAPON_LOADOUT_ALT");
@@ -155,6 +170,7 @@ void TOGameFlow::loadGame(std::string filename) {
     this->runEffectAfterLoad();
     this->efect = nullptr;
     this->loadMiss();
+    this->autoSave();
 }
 
 void TOGameFlow::saveGame(std::string filename) {
@@ -171,6 +187,15 @@ void TOGameFlow::saveGame(std::string filename) {
 
     TOState::getInstance().save(filename);
     this->frequest->requested_file = "";
+    this->autoSave();
+}
+
+void TOGameFlow::autoSave(void) {
+    GameState.current_mission = this->current_miss;
+    GameState.next_mission = this->next_miss;
+    GameState.current_scene = this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen]->info.ID;
+    TOState::getInstance().save(gensave_filename);
+    printf("TO GAMEFLOW: sauvegarde automatique %s, mission %d, mission suivante %d, ecran %d\n", gensave_filename.c_str(), GameState.current_mission, GameState.next_mission, GameState.current_scene);
 }
 
 // Copie de SCGameFlow::createScen : écran de Tactical Operations (TOScene).

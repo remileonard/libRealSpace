@@ -108,6 +108,7 @@ void TOGameSelectMenu::onStrikeCommander() {
     this->stop();
     SCMainMenu::registerType<SCMainMenu>();
     SCGameFlow::registerType<SCGameFlow>();
+    SCGameFlow::gensave_filename = "scgsave.tmp";
     SCConvPlayer::registerType<SCConvPlayer>();
     SCMainMenu *main = SCMainMenu::create();
     main->init();
@@ -123,6 +124,7 @@ void TOGameSelectMenu::onTacticalOperations() {
     SCState::getInstance().Reset();
     SCMainMenu::registerType<TOMainMenu>();
     SCGameFlow::registerType<TOGameFlow>();
+    SCGameFlow::gensave_filename = "togsave.tmp";
     SCConvPlayer::registerType<TOConvPlayer>();
     SCMainMenu *main = SCMainMenu::create();
     main->init();

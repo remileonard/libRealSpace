@@ -200,8 +200,8 @@ void RSMission::parseMISN_SPOT(uint8_t *data, size_t size) {
 }
 void RSMission::parseMISN_NUMS(uint8_t *data, size_t size) {
     ByteStream stream(data, size);
-    for (int i = 0; i < size; i++) {
-        this->mission_data.nums.push_back(stream.ReadByte());
+    while (!stream.IsEndOfStream()) {
+        this->mission_data.nums.push_back(stream.ReadInt32LE());
     }
 }
 void RSMission::parseMISN_MSGS(uint8_t *data, size_t size) {

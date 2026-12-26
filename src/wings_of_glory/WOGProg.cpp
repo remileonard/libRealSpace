@@ -288,14 +288,20 @@ void WOGProg::opToggleFlag(const PROG &instruction) {
     this->setVariable("variable inversee", instruction.arg, this->variable(instruction.arg) == 0 ? 1 : 0);
 }
 
-// opcode 130 : bit « égal » = octet d'état de la scène n non nul
 void WOGProg::opIsSceneActive(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    std::vector<MISN_SCEN *> &scenes = this->mission->mission->mission_data.scenes;
-    bool active = instruction.arg < scenes.size() && scenes[instruction.arg]->is_enabled != 0;
-    this->compare_flag = active ? PROG_CMP_EQUAL : PROG_CMP_NOT_EQUAL;
+    this->compare_flag &= ~PROG_CMP_EQUAL;
+    for (auto scene : this->mission->mission->mission_data.scenes) {
+        if (scene->area_id == (int16_t)instruction.arg) {
+            if (scene->is_enabled != 0) {
+                this->compare_flag |= PROG_CMP_EQUAL;
+            }
+            return;
+        }
+    }
+    printf("WOGProg %d: OP_IS_SCENE_ACTIVE, aucune scene pour la zone %d\n", this->prog_id, instruction.arg);
 }
 
 // opcode 137 : registre = 43E44h(objet n), rôle non établi
