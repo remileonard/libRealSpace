@@ -229,7 +229,7 @@ protected:
     int last_weapon_mask{-1};
     int burst_remaining{0};                      // entite+0x280
     uint16_t last_fired_weapon{0};               // entite+0x10D
-    int last_fire_second{0};                     // entite+0x109
+    int last_fire_second{-100};                  // entite+0x109 : aucun tir au debut de la mission
     SCMissionActors *station_tracked{nullptr};   // point d'emport engage +0x0D : objet suivi
     bool selector_ran{false};                    // bit 2 de +0x28B
     bool escort_leader_free{false};              // bit 1 de +0x28B : pose par l'ailier, leader non engage
