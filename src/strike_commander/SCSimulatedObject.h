@@ -66,6 +66,8 @@ public:
     bool isBlastWeapon();
     virtual void timeScaleChanged(float ratio);
     void blast(SCMissionActors *touched = nullptr);
+    void explode(Vector3D position);
+    std::string explosionZone(SCMissionActors *entity, Vector3D position);
     int hit_points{-1};
     static void modelFrame(SCMissionActors *entity, Vector3D &position, Vector3D &right, Vector3D &up, Vector3D &back);
 };

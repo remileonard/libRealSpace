@@ -37,6 +37,11 @@ public:
     SCSimulatedObject *weapon{nullptr};
     SCMission *mission{nullptr};
 };
+class MissionEventExplosionHit: public MissionEventActorHit {
+public:
+    int points{0};
+    std::string zone;
+};
 class MissionEventSceneActivated: public EventMessage {
 public:
     MISN_SCEN *scene{nullptr};

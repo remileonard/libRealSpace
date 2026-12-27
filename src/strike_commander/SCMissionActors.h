@@ -67,6 +67,8 @@ public:
     int weaponDamage(SCSimulatedObject *weapon);
     void damageZone(std::string zone, int points);
     bool takeDamage(SCSimulatedObject *weapon);
+    int explosion_points{-1};
+    std::string explosion_zone;
     bool damagePlane(int points, std::string zone, std::string source);
     void collideWith(SCMissionActors *other, std::string zone, int points);
     SCMissionActors();

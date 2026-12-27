@@ -331,6 +331,90 @@ void SCSimulatedObject::blast(SCMissionActors *touched) {
     this->alive = false;
 }
 
+void SCSimulatedObject::explode(Vector3D position) {
+    this->alive = false;
+    this->mission->explosions.push_back(new SCExplosion(this->obj->explos->objct, position));
+    this->mission->playEffect(SoundEffectIds::EXPLOSION_1, position);
+    float radius = (float)this->obj->explos->x;
+    float power = (float)this->obj->explos->y;
+    if (radius <= 0.0f || power <= 0.0f) {
+        return;
+    }
+    for (auto entity : this->mission->actors) {
+        if (entity->is_destroyed || !entity->object->alive || entity->object->entity == nullptr) {
+            continue;
+        }
+        if (!entity->is_active && entity != this->mission->player) {
+            continue;
+        }
+        Vector3D entity_position = entity->object->position;
+        if (entity->plane != nullptr) {
+            entity_position = {
+                entity->plane->x,
+                entity->plane->y,
+                entity->plane->z
+            };
+        }
+        Vector3D delta = entity_position - position;
+        float gap = (std::max)(0.0f, delta.Length() - entity->object->entity->extent_radius);
+        if (gap >= radius) {
+            continue;
+        }
+        int points = (int)(power * (radius - gap) / radius);
+        if (points <= 0) {
+            continue;
+        }
+        std::string zone = entity->plane != nullptr ? this->explosionZone(entity, position) : "";
+        printf("EXPLOSION: %s touche %s a %.1f m (ecart %.1f m), %d points, zone %s\n", this->obj->name.c_str(), entity->actor_name.c_str(), delta.Length(), gap, points, zone.c_str());
+        auto hit_event = std::make_unique<MissionEventExplosionHit>();
+        hit_event->attacker = this->shooter;
+        hit_event->target = entity;
+        hit_event->weapon = this;
+        hit_event->mission = this->mission;
+        hit_event->points = points;
+        hit_event->zone = zone;
+        MessageBus::getInstance().publish(std::move(hit_event));
+    }
+}
+
+std::string SCSimulatedObject::explosionZone(SCMissionActors *entity, Vector3D position) {
+    RSEntity *target_entity = entity->object->entity;
+    if (target_entity->hit_boxes.empty()) {
+        return "BIGSPHER";
+    }
+    Vector3D origin;
+    Vector3D right;
+    Vector3D up;
+    Vector3D back;
+    modelFrame(entity, origin, right, up, back);
+    Vector3D offset = position - origin;
+    float local[3];
+    local[0] = offset.DotProduct(&right);
+    local[1] = -offset.DotProduct(&back);
+    local[2] = offset.DotProduct(&up);
+    std::string best_zone = "BIGSPHER";
+    float best_distance = 0.0f;
+    bool found = false;
+    for (const auto &box : target_entity->hit_boxes) {
+        float squared = 0.0f;
+        for (int axis = 0; axis < 3; axis++) {
+            float outside = 0.0f;
+            if (local[axis] < box.minimum[axis]) {
+                outside = box.minimum[axis] - local[axis];
+            } else if (local[axis] > box.maximum[axis]) {
+                outside = local[axis] - box.maximum[axis];
+            }
+            squared += outside * outside;
+        }
+        if (!found || squared < best_distance) {
+            found = true;
+            best_distance = squared;
+            best_zone = box.zone;
+        }
+    }
+    return best_zone;
+}
+
 bool SCSimulatedObject::CheckCollision(SCMissionActors *entity) { 
     BoudingBox *bb{nullptr};
     Vector3D position = { this->x, this->y, this->z };
@@ -378,7 +462,10 @@ void SCSimulatedObject::Simulate(int tps) {
     if (this->obj->dynn_miss != nullptr) {
         Vector3D current = {this->x, this->y, this->z};
         if ((this->elapsed + 1.0f / (float)(std::max)(tps, 1)) >= (float)this->obj->missile_flight_time) {
-            if (!this->is_simulated) {
+            if (!this->is_simulated && this->mission->usesComponentDamage()) {
+                printf("MISSILE: %s explose en fin de duree de vol (%d s)\n", this->obj->name.c_str(), this->obj->missile_flight_time);
+                this->explode(current);
+            } else if (!this->is_simulated) {
                 this->mission->explosions.push_back(new SCExplosion(this->obj->explos->objct, current));
                 this->mission->playEffect(SoundEffectIds::EXPLOSION_1, current);
             }
@@ -414,6 +501,11 @@ void SCSimulatedObject::Simulate(int tps) {
         if (this->decoy_target != nullptr && !this->is_simulated) {
             Vector3D decoy_position = {this->decoy_target->x, this->decoy_target->y, this->decoy_target->z};
             if ((decoy_position - current).Length() < (float)this->obj->missile_fuse_radius) {
+                if (this->mission->usesComponentDamage()) {
+                    printf("MISSILE: %s explose par la fusee de proximite pres d'un leurre\n", this->obj->name.c_str());
+                    this->explode(current);
+                    return;
+                }
                 this->mission->explosions.push_back(new SCExplosion(this->obj->explos->objct, current));
                 this->mission->playEffect(SoundEffectIds::EXPLOSION_1, current);
                 this->alive = false;
@@ -429,8 +521,12 @@ void SCSimulatedObject::Simulate(int tps) {
                     this->blast(this->target);
                     return;
                 }
-                this->hit_zone = "BIGSPHER";
-                printf("MISSILE: %s explose par la fusee de proximite pres de %s, zone BIGSPHER\n", this->obj->name.c_str(), this->target->actor_name.c_str());
+                if (this->mission->usesComponentDamage()) {
+                    printf("MISSILE: %s explose par la fusee de proximite pres de %s\n", this->obj->name.c_str(), this->target->actor_name.c_str());
+                    this->target->weapon_shooted_at_me = nullptr;
+                    this->explode(current);
+                    return;
+                }
                 auto hit_event = std::make_unique<MissionEventActorHit>();
                 hit_event->attacker = this->shooter;
                 hit_event->target = this->target;
@@ -482,7 +578,10 @@ void SCSimulatedObject::Simulate(int tps) {
                 if (this->target != nullptr) {
                     this->target->weapon_shooted_at_me = nullptr;
                 }
-                if (entity->object->alive == true) {
+                if (this->mission->usesComponentDamage() && this->obj->entity_type == EntityType::missiles) {
+                    printf("MISSILE: %s touche %s, choc puis explosion\n", this->obj->name.c_str(), entity->actor_name.c_str());
+                    this->explode(position);
+                } else if (entity->object->alive == true) {
                     this->mission->explosions.push_back(new SCExplosion(this->obj->explos->objct, position));
                     this->mission->playEffect(SoundEffectIds::EXPLOSION_1, position);
                 }

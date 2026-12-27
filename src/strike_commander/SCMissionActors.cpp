@@ -432,6 +432,9 @@ void SCMissionActors::damageZone(std::string zone, int points) {
 bool SCMissionActors::takeDamage(SCSimulatedObject *weapon) {
     RSEntity *entity = this->object->entity;
     int points = this->weaponDamage(weapon);
+    if (this->explosion_points >= 0) {
+        points = this->explosion_points;
+    }
     if (this->plane == nullptr) {
         if (entity->indestructible) {
             printf("DEGATS: %s indestructible\n", this->actor_name.c_str());
@@ -444,6 +447,9 @@ bool SCMissionActors::takeDamage(SCSimulatedObject *weapon) {
     std::string zone = weapon->hit_zone;
     if (weapon->obj->entity_type == EntityType::missiles) {
         zone = "FUSELAGE";
+    }
+    if (this->explosion_points >= 0) {
+        zone = this->explosion_zone;
     }
     return this->damagePlane(points, zone, weapon->obj->name);
 }
@@ -639,9 +645,19 @@ void SCMissionActors::onEvent(const EventMessage &event) {
 void SCMissionActors::onGettingHit(const MissionEventActorHit &event) {
     if (event.attacker != nullptr && event.target != nullptr && event.target == this) {
         event.weapon->alive = false;
+        const MissionEventExplosionHit *explosion_hit = dynamic_cast<const MissionEventExplosionHit *>(&event);
+        if (explosion_hit != nullptr) {
+            this->explosion_points = explosion_hit->points;
+            this->explosion_zone = explosion_hit->zone;
+        }
         this->hasBeenHit(event.weapon, event.attacker);
+        this->explosion_points = -1;
+        this->explosion_zone.clear();
         
         event.target->weapon_shooted_at_me = nullptr;
+        if (explosion_hit != nullptr) {
+            return;
+        }
         if (event.target->object->alive == true) {
             if (event.weapon->obj->entity_type == EntityType::tracer) {
                 // Impact d'une traçante (version CD-ROM, vers 4965A) : effet 9 sans distance pour le joueur en vue cockpit, effet 10 sinon.
