@@ -2231,7 +2231,15 @@ void SCStrike::runFrame(void) {
 
     bool vrShouldRender = false;
     const uint32_t eyeCount = Screen ? Screen->vrStereoEyeCount() : 0;
-    if (eyeCount >= 2 && Screen->vrPrepareStereoFrame(vrShouldRender)) {
+    const bool options_open = this->flight_options != nullptr && this->flight_options->is_open;
+    if (eyeCount >= 2 && options_open && !this->vr_flat_for_options) {
+        printf("VR: panneau des options ouvert, image plate dans le casque\n");
+    }
+    if (eyeCount >= 2 && !options_open && this->vr_flat_for_options) {
+        printf("VR: panneau des options ferme, retour a la vue a deux yeux\n");
+    }
+    this->vr_flat_for_options = eyeCount >= 2 && options_open;
+    if (eyeCount >= 2 && !options_open && Screen->vrPrepareStereoFrame(vrShouldRender)) {
         if (!vrShouldRender) {
             Screen->vrEndStereoFrame();
             return;

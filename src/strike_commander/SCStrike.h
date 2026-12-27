@@ -49,6 +49,7 @@ protected:
     int max_stick_y{0};
     int stick_sensitivity{1};
     int eye_y{3};
+    bool vr_flat_for_options{false};
     int radio_mission_timer{0};
     int music{2};
     
