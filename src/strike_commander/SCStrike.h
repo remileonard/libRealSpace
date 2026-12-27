@@ -50,6 +50,8 @@ protected:
     int stick_sensitivity{1};
     int eye_y{3};
     bool vr_flat_for_options{false};
+    bool vr_veil_active{false};
+    void drawEyeVeil(const Matrix &view);
     int radio_mission_timer{0};
     int music{2};
     
