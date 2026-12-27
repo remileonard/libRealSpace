@@ -127,10 +127,10 @@ void RSSmokeSet::parseSMOK_TYPE_SMOK_INFO(uint8_t *data, size_t size) {
     RSSmokeModel &m = models.back();
     ByteStream bs(data, size);
     m.renderMode = bs.ReadByte();
-    m.spacing = bs.ReadInt32LE() / 256.0f;
-    m.sizeStart = bs.ReadInt32LE() / 256.0f;
-    m.sizeEnd = bs.ReadInt32LE() / 256.0f;
-    m.life = bs.ReadInt32LE() / 256.0f;
+    m.spacing = bs.ReadFixedFloatLE();
+    m.sizeStart = bs.ReadFixedFloatLE();
+    m.sizeEnd = bs.ReadFixedFloatLE();
+    m.life = bs.ReadFixedFloatLE();
     // Math_RandomJitter_54E1C ne prend que le mot bas.
     m.jitter = static_cast<int16_t>(bs.ReadInt32LE() & 0xFFFF) / 256.0f;
     m.shadeStart = bs.ReadByte();
@@ -218,9 +218,21 @@ RSObjectSmoke readObjectSmoke(uint8_t *data, size_t size) {
     ByteStream bs(data, size);
     smoke.present = true;
     smoke.type = bs.ReadByte();
-    float c0 = bs.ReadInt32LE() / 256.0f;
-    float c1 = bs.ReadInt32LE() / 256.0f;
-    float c2 = bs.ReadInt32LE() / 256.0f;
+    float c0 = 0.0f;
+    float c1 = 0.0f;
+    float c2 = 0.0f;
+    if (size >= 5) {
+        c0 = bs.ReadFixedFloatLE();
+    }
+    if (size >= 9) {
+        c1 = bs.ReadFixedFloatLE();
+    }
+    if (size >= 13) {
+        c2 = bs.ReadFixedFloatLE();
+    }
+    if (size < 13) {
+        printf("SMOK: chunk de %zu octets au lieu de 13, type %d, composantes absentes a 0 (%.2f %.2f %.2f)\n", size, smoke.type, c0, c1, c2);
+    }
     smoke.x = c1;
     smoke.y = c2;
     smoke.z = c0;
@@ -239,9 +251,9 @@ RSSmokeGeneratorInfo readSmokeGeneratorInfo(uint8_t *data, size_t size) {
     RSSmokeGeneratorInfo info;
     ByteStream bs(data, size);
     info.type = bs.ReadByte();
-    info.duration = bs.ReadInt32LE() / 256.0f;
-    info.rise = bs.ReadInt32LE() / 256.0f;
-    info.interval = bs.ReadInt32LE() / 256.0f;
+    info.duration = bs.ReadFixedFloatLE();
+    info.rise = bs.ReadFixedFloatLE();
+    info.interval = bs.ReadFixedFloatLE();
     info.chance = bs.ReadUShort();
     info.removeAtEnd = bs.ReadByte();
     return info;

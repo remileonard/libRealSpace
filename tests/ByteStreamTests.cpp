@@ -330,7 +330,7 @@ TEST_F(ByteStreamTest, ReadFixedFloatLE_WithMidValue_ReturnsCorrectFraction_AndA
     
     EXPECT_EQ(0, stream.GetCurrentPosition());
     float result = stream.ReadFixedFloatLE();
-    float expected = 127.0f / 255.0f;
+    float expected = 127.0f / 256.0f;
     EXPECT_FLOAT_EQ(expected, result);
     EXPECT_EQ(4, stream.GetCurrentPosition());
 }
@@ -364,7 +364,7 @@ TEST_F(ByteStreamTest, ReadFixedFloatBE_WithMidValue_ReturnsCorrectFraction_AndA
     
     EXPECT_EQ(0, stream.GetCurrentPosition());
     float result = stream.ReadFixedFloatBE();
-    float expected = 128.0f / 255.0f;
+    float expected = 128.0f / 256.0f;
     EXPECT_FLOAT_EQ(expected, result);
     EXPECT_EQ(4, stream.GetCurrentPosition());
 }

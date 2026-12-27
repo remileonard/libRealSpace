@@ -42,14 +42,12 @@ void RSImageSet::InitFromPakEntry(PakEntry *entry) {
     }
     if (palettesOffset < entry->size) {
         uint8_t *palettesData = entry->data + palettesOffset;
+        size_t palettesSize = entry->size - palettesOffset;
         RSPalette *palette = new RSPalette();
-        uint32_t pal_size = 0;
-        pal_size |= *(palettesData+4) << 24;
-        pal_size |= *(palettesData+5) << 16;
-        pal_size |= *(palettesData+6) << 8;
-        pal_size |= *(palettesData+7) << 0;
-        if (*(palettesData+8)=='P') {
-            palette->initFromFileRam(palettesData, pal_size+8);
+        ByteStream header(palettesData, palettesSize);
+        header.MoveForward(8);
+        if (header.ReadByte() == 'P') {
+            palette->initFromFileRam(palettesData, palettesSize);
             this->palettes.push_back(palette);
             RLEShape *shape = RLEShape::GetEmptyShape();
             this->shapes.push_back(shape);

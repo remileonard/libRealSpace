@@ -34,6 +34,8 @@ private:
 	void Parse(std::unordered_map<std::string, std::function<void(uint8_t* data, size_t size)>> events);
 	bool paddingBeforeTag();
 	bool chunkStartsAt(size_t offset);
+	size_t childrenEnd(size_t start, size_t length);
+	bool safeChunkEnd(size_t offset);
 
 	ByteStream *stream;
 	uint8_t* data;
