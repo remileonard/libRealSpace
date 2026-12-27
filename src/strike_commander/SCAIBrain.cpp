@@ -1062,13 +1062,13 @@ bool SCAIBrain::acquireBestThreat(bool allow_new_target) {
             }
         }
     }
-    SCSimulatedObject *missile = owner->weapon_shooted_at_me;
-    if (missile != nullptr && missile->alive && missile->target == owner && missile->obj->entity_type == EntityType::missiles && missile->obj->wdat->target_domain == 1) {
+    for (SCSimulatedObject *missile : this->incomingMissiles()) {
         missile_candidates++;
         ThreatScore score = this->scoreMissile(missile);
         missile_threshold = owner->profile->ai.atrb.FL + score.aptitude;
         bool accepted = this->skillCheck(owner->profile->ai.atrb.FL, score.aptitude);
         int total = weight_a * score.a + weight_b * score.b;
+        printf("AI %s#%d missile %s de %s : B=%d si=%d score=%d %s\n", owner->actor_name.c_str(), owner->actor_id, missile->obj->name.c_str(), missile->shooter != nullptr ? missile->shooter->actor_name.c_str() : "?", score.b, score.aptitude, total, accepted ? "vu" : "pas vu");
         if (accepted) {
             missile_threat = missile;
             if (total > best_score) {
@@ -1384,6 +1384,25 @@ ThreatScore SCAIBrain::scoreGroundCandidate(SCMissionActors *candidate, Vector3D
     return score;
 }
 
+std::vector<SCSimulatedObject *> SCAIBrain::incomingMissiles() {
+    std::vector<SCSimulatedObject *> missiles;
+    for (auto actor : owner->mission->actors) {
+        this->collectIncomingMissiles(actor->weapons_shooted, missiles);
+        if (actor->plane != nullptr) {
+            this->collectIncomingMissiles(actor->plane->weaps_object, missiles);
+        }
+    }
+    return missiles;
+}
+
+void SCAIBrain::collectIncomingMissiles(const std::vector<SCSimulatedObject *> &shots, std::vector<SCSimulatedObject *> &missiles) {
+    for (SCSimulatedObject *weapon : shots) {
+        if (weapon != nullptr && weapon->alive && weapon->target == owner && weapon->obj->entity_type == EntityType::missiles && weapon->obj->wdat->target_domain == 1) {
+            missiles.push_back(weapon);
+        }
+    }
+}
+
 ThreatScore SCAIBrain::scoreMissile(SCSimulatedObject *missile) {
     ThreatScore score;
     Vector3D missile_position = {missile->x, missile->y, missile->z};
@@ -1566,25 +1585,30 @@ bool SCAIBrain::testMissileLock(RSEntity *missile) {
     return locked == air_target;
 }
 
+int SCAIBrain::missilesInFlight(const std::vector<SCSimulatedObject *> &shots) {
+    int count = 0;
+    for (SCSimulatedObject *weapon : shots) {
+        if (weapon != nullptr && weapon->alive && weapon->obj->entity_type == EntityType::missiles) {
+            count++;
+        }
+    }
+    return count;
+}
+
 // AI_WeaponRecoveryBusy_9027 : delai apres un tir, t = secondes depuis le dernier tir (horloge +0x175 - +0x109)
 bool SCAIBrain::weaponRecoveryBusy() {
-    float elapsed = retarget.clock - (float) last_fire_second;
+    float elapsed = retarget.clock - last_fire_time;
     int flying = owner->profile->ai.atrb.FL;
     if (elapsed < (float) (flying - 13) && last_fired_weapon != 0x800 && last_fired_weapon != 0) {
         // missile encore en vol (categorie 8, lance par moi) ; Pilot_SkillCheck_B1 : un seul tolere
         bool tolerate = this->skillCheck(owner->profile->ai.atrb.TH, 0);
-        bool tolerated = false;
-        for (auto weapon : owner->weapons_shooted) {
-            if (weapon == nullptr || !weapon->alive || weapon->obj->entity_type != EntityType::missiles) {
-                continue;
-            }
-            if (!tolerated && tolerate) {
-                tolerated = true;
-                continue;
-            }
-            return true;
+        int in_flight = this->missilesInFlight(owner->weapons_shooted) + this->missilesInFlight(owner->plane->weaps_object);
+        int allowed = tolerate ? 1 : 0;
+        bool busy = in_flight > allowed;
+        if (busy) {
+            printf("AI %s#%d delai missile : %d missiles en vol, %d tolere, %.2f s depuis le tir (FL %d)\n", owner->actor_name.c_str(), owner->actor_id, in_flight, allowed, elapsed, flying);
         }
-        return false;
+        return busy;
     }
     if (last_fired_weapon == 0x800) {
         return elapsed < (float) (16 - owner->profile->ai.atrb.TH) / 8.0f;
@@ -1655,13 +1679,13 @@ bool SCAIBrain::behaviorSelector() {
         RSIntel &intel = owner->mission->intel;
         printf("AI %s#%d selector target=%s d=%.0f ahead=%.0f busy=%d elapsed=%.1f last_fired=0x%X loaded=0x%X missiles_allowed=%d mask=0x%X quality=%d snapped=%d tracked=%s trigger=%d (gun<%.0f long>%.0f short<%.0f)\n",
                owner->actor_name.c_str(), owner->actor_id, air_target->actor_name.c_str(), direction.Length(), owner->plane->forward.AngleBetween(direction),
-               busy ? 1 : 0, retarget.clock - (float) last_fire_second, last_fired_weapon, this->loadedWeaponMask(), intel.status_flag ? 1 : 0,
+               busy ? 1 : 0, retarget.clock - last_fire_time, last_fired_weapon, this->loadedWeaponMask(), intel.status_flag ? 1 : 0,
                busy ? 0 : weapon_mask, quality, snapped ? 1 : 0, station_tracked != nullptr ? station_tracked->actor_name.c_str() : "none", trigger ? 1 : 0,
                (float) intel.range_gun, (float) intel.range_medium, (float) intel.range_long);
     }
     if (trigger) {
         last_fired_weapon = weapon_mask;
-        last_fire_second = (int) floorf(retarget.clock);
+        last_fire_time = retarget.clock;
         pilot->Fire(weapon_mask, air_target);
         if (weapon_mask != 0x800 && air_target == owner->mission->player) {
             // AI_BehaviorSelector : arme autre que le canon tiree sur le joueur -> byte_6E4C0
@@ -2062,14 +2086,22 @@ void SCAIBrain::missileCountermeasures() {
             }
         }
     }
-    if (active_decoys < 20 && this->skillCheck(owner->profile->ai.atrb.FL, 0) && !this->weaponRecoveryBusy()) {
+    int flying = owner->profile->ai.atrb.FL;
+    float delay = (float) (16 - flying) / 8.0f + 0.5f;
+    float since = retarget.clock - last_decoy_attempt;
+    if (active_decoys < 20 && since >= delay) {
+        last_decoy_attempt = retarget.clock;
+        bool rolled = this->skillCheck(flying, 0);
         int weapon_id = missile_threat->obj->wdat->weapon_id;
         int missile_mask = weapon_id >= 1 ? (1 << (weapon_id - 1)) : 0;
         bool chaff = (missile_mask & 0x700) != 0;
-        owner->plane->DeployCountermeasure(chaff);
-        this->decide(chaff ? "leurre : paillettes" : "leurre : fusees");
+        printf("AI %s#%d leurre : essai apres %.2f s (delai %.2f s, FL %d), jet %s, %s, %d leurres en vol\n", owner->actor_name.c_str(), owner->actor_id, since, delay, flying, rolled ? "reussi" : "rate", chaff ? "paillettes" : "fusees", active_decoys);
+        if (rolled) {
+            owner->plane->DeployCountermeasure(chaff);
+            this->decide(chaff ? "leurre : paillettes" : "leurre : fusees");
+        }
     }
-    last_fire_second = (int) floorf(retarget.clock);
+    last_fire_time = retarget.clock;
 }
 
 void SCAIBrain::computeAttitudeError(Vector3D direction, float &heading_error, float &pitch_error) {

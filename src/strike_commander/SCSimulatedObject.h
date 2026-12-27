@@ -66,6 +66,8 @@ public:
     bool isBlastWeapon();
     virtual void timeScaleChanged(float ratio);
     void blast(SCMissionActors *touched = nullptr);
+    void explode(Vector3D position);
+    std::string explosionZone(SCMissionActors *entity, Vector3D position);
     int hit_points{-1};
     static void modelFrame(SCMissionActors *entity, Vector3D &position, Vector3D &right, Vector3D &up, Vector3D &back);
 };
@@ -76,6 +78,9 @@ public:
     void timeScaleChanged(float ratio) override;
     void Simulate(int tps) override;
     void Render() override;
+    void renderTracer(void);
+    void renderTracerGlow(Vector3D center, Vector3D camera_position, Vector3D color);
+    EffectVertex glowVertex(Vector3D position, Vector3D color, float alpha);
     std::tuple<Vector3D, Vector3D> ComputeTrajectory(int tps) override;
     std::tuple<Vector3D, Vector3D> ComputeTrajectoryUntilGround(int tps);
 };

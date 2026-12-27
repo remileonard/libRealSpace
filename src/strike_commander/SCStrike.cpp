@@ -93,6 +93,71 @@ static void drawTargetSquareOverlay(int32_t viewportW,
     glMatrixMode(GL_MODELVIEW);
 
 }
+void SCStrike::drawEyeVeil(const Matrix &view) {
+    const SCCockpit::ScreenEffect &effect = this->cockpit->screen_effect;
+    bool active = effect.fade > 0.0f;
+    if (active != this->vr_veil_active) {
+        printf("VR: voile %s (fondu %.2f, couleur %.2f %.2f %.2f)\n", active ? "actif" : "retire", effect.fade, effect.color.x, effect.color.y, effect.color.z);
+        this->vr_veil_active = active;
+    }
+    if (!active) {
+        return;
+    }
+    const float distance = 1.6f;
+    const float half_size = 20.0f;
+    Matrix eye = invertRigidBodyMatrix(view);
+    Vector3D right = {
+        eye.v[0][0],
+        eye.v[0][1],
+        eye.v[0][2]
+    };
+    Vector3D up = {
+        eye.v[1][0],
+        eye.v[1][1],
+        eye.v[1][2]
+    };
+    Vector3D back = {
+        eye.v[2][0],
+        eye.v[2][1],
+        eye.v[2][2]
+    };
+    Vector3D position = {
+        eye.v[3][0],
+        eye.v[3][1],
+        eye.v[3][2]
+    };
+    Vector3D center = position - back * distance;
+    Vector3D corners[4] = {
+        center - right * half_size + up * half_size,
+        center + right * half_size + up * half_size,
+        center + right * half_size - up * half_size,
+        center - right * half_size - up * half_size
+    };
+    const int order[6] = {
+        0,
+        1,
+        2,
+        0,
+        2,
+        3
+    };
+    EffectVertex vertices[6];
+    for (int i = 0; i < 6; i++) {
+        const Vector3D &corner = corners[order[i]];
+        vertices[i].x = corner.x;
+        vertices[i].y = corner.y;
+        vertices[i].z = corner.z;
+        vertices[i].u = 0.0f;
+        vertices[i].v = 0.0f;
+        vertices[i].r = effect.color.x;
+        vertices[i].g = effect.color.y;
+        vertices[i].b = effect.color.z;
+        vertices[i].a = (std::min)(effect.fade, 1.0f);
+    }
+    Renderer.clearDepth();
+    Renderer.drawTriangles(vertices, 6, 0, BlendMode::Alpha, false);
+}
+
 void SCStrike::renderVirtualCockpit() {
     if (this->virtual_cockpit != nullptr) {
         VirtualCockpitContext ctx;
@@ -1461,6 +1526,8 @@ void SCStrike::refreshTargetOptions() {
     this->smart_targeting = config.getBool("Cockpit", "smart_targeting", true);
     this->current_mission->easy_gun_hits = config.getBool("Gameplay", "easy_gun_hits", true);
     this->current_mission->gun_round_by_round = config.getBool("Gameplay", "gun_round_by_round", true);
+    this->current_mission->tracer_glow = config.getBool("Game", "tracer_glow", true);
+    printf("TRACEUR: halo %d\n", this->current_mission->tracer_glow);
     printf("CANON: decompte %s\n", this->current_mission->gun_round_by_round ? "coup par coup (1 munition et 1 x degats par traceur)" : "du jeu (burst munitions et burst x degats par traceur)");
     printf("CIBLE: automatique %d, verrouillage 360 %d, allies ignores %d\n", this->auto_target, this->target_lock_360, this->smart_targeting);
 }
@@ -2229,7 +2296,15 @@ void SCStrike::runFrame(void) {
 
     bool vrShouldRender = false;
     const uint32_t eyeCount = Screen ? Screen->vrStereoEyeCount() : 0;
-    if (eyeCount >= 2 && Screen->vrPrepareStereoFrame(vrShouldRender)) {
+    const bool options_open = this->flight_options != nullptr && this->flight_options->is_open;
+    if (eyeCount >= 2 && options_open && !this->vr_flat_for_options) {
+        printf("VR: panneau des options ouvert, image plate dans le casque\n");
+    }
+    if (eyeCount >= 2 && !options_open && this->vr_flat_for_options) {
+        printf("VR: panneau des options ferme, retour a la vue a deux yeux\n");
+    }
+    this->vr_flat_for_options = eyeCount >= 2 && options_open;
+    if (eyeCount >= 2 && !options_open && Screen->vrPrepareStereoFrame(vrShouldRender)) {
         if (!vrShouldRender) {
             Screen->vrEndStereoFrame();
             return;
@@ -2256,6 +2331,7 @@ void SCStrike::runFrame(void) {
             camera->setCustomMatrices(eyeInfo.projection, eyeInfo.view);
             this->cockpit->is_3d_cockpit = true;
             renderScene(eyeInfo.width, eyeInfo.height, 0.0f, true);
+            this->drawEyeVeil(eyeInfo.view);
 
 			if (this->cockpit && this->cockpit->target) {
 				drawTargetSquareOverlay(

@@ -331,6 +331,90 @@ void SCSimulatedObject::blast(SCMissionActors *touched) {
     this->alive = false;
 }
 
+void SCSimulatedObject::explode(Vector3D position) {
+    this->alive = false;
+    this->mission->explosions.push_back(new SCExplosion(this->obj->explos->objct, position));
+    this->mission->playEffect(SoundEffectIds::EXPLOSION_1, position);
+    float radius = (float)this->obj->explos->x;
+    float power = (float)this->obj->explos->y;
+    if (radius <= 0.0f || power <= 0.0f) {
+        return;
+    }
+    for (auto entity : this->mission->actors) {
+        if (entity->is_destroyed || !entity->object->alive || entity->object->entity == nullptr) {
+            continue;
+        }
+        if (!entity->is_active && entity != this->mission->player) {
+            continue;
+        }
+        Vector3D entity_position = entity->object->position;
+        if (entity->plane != nullptr) {
+            entity_position = {
+                entity->plane->x,
+                entity->plane->y,
+                entity->plane->z
+            };
+        }
+        Vector3D delta = entity_position - position;
+        float gap = (std::max)(0.0f, delta.Length() - entity->object->entity->extent_radius);
+        if (gap >= radius) {
+            continue;
+        }
+        int points = (int)(power * (radius - gap) / radius);
+        if (points <= 0) {
+            continue;
+        }
+        std::string zone = entity->plane != nullptr ? this->explosionZone(entity, position) : "";
+        printf("EXPLOSION: %s touche %s a %.1f m (ecart %.1f m), %d points, zone %s\n", this->obj->name.c_str(), entity->actor_name.c_str(), delta.Length(), gap, points, zone.c_str());
+        auto hit_event = std::make_unique<MissionEventExplosionHit>();
+        hit_event->attacker = this->shooter;
+        hit_event->target = entity;
+        hit_event->weapon = this;
+        hit_event->mission = this->mission;
+        hit_event->points = points;
+        hit_event->zone = zone;
+        MessageBus::getInstance().publish(std::move(hit_event));
+    }
+}
+
+std::string SCSimulatedObject::explosionZone(SCMissionActors *entity, Vector3D position) {
+    RSEntity *target_entity = entity->object->entity;
+    if (target_entity->hit_boxes.empty()) {
+        return "BIGSPHER";
+    }
+    Vector3D origin;
+    Vector3D right;
+    Vector3D up;
+    Vector3D back;
+    modelFrame(entity, origin, right, up, back);
+    Vector3D offset = position - origin;
+    float local[3];
+    local[0] = offset.DotProduct(&right);
+    local[1] = -offset.DotProduct(&back);
+    local[2] = offset.DotProduct(&up);
+    std::string best_zone = "BIGSPHER";
+    float best_distance = 0.0f;
+    bool found = false;
+    for (const auto &box : target_entity->hit_boxes) {
+        float squared = 0.0f;
+        for (int axis = 0; axis < 3; axis++) {
+            float outside = 0.0f;
+            if (local[axis] < box.minimum[axis]) {
+                outside = box.minimum[axis] - local[axis];
+            } else if (local[axis] > box.maximum[axis]) {
+                outside = local[axis] - box.maximum[axis];
+            }
+            squared += outside * outside;
+        }
+        if (!found || squared < best_distance) {
+            found = true;
+            best_distance = squared;
+            best_zone = box.zone;
+        }
+    }
+    return best_zone;
+}
+
 bool SCSimulatedObject::CheckCollision(SCMissionActors *entity) { 
     BoudingBox *bb{nullptr};
     Vector3D position = { this->x, this->y, this->z };
@@ -378,7 +462,10 @@ void SCSimulatedObject::Simulate(int tps) {
     if (this->obj->dynn_miss != nullptr) {
         Vector3D current = {this->x, this->y, this->z};
         if ((this->elapsed + 1.0f / (float)(std::max)(tps, 1)) >= (float)this->obj->missile_flight_time) {
-            if (!this->is_simulated) {
+            if (!this->is_simulated && this->mission->usesComponentDamage()) {
+                printf("MISSILE: %s explose en fin de duree de vol (%d s)\n", this->obj->name.c_str(), this->obj->missile_flight_time);
+                this->explode(current);
+            } else if (!this->is_simulated) {
                 this->mission->explosions.push_back(new SCExplosion(this->obj->explos->objct, current));
                 this->mission->playEffect(SoundEffectIds::EXPLOSION_1, current);
             }
@@ -414,6 +501,11 @@ void SCSimulatedObject::Simulate(int tps) {
         if (this->decoy_target != nullptr && !this->is_simulated) {
             Vector3D decoy_position = {this->decoy_target->x, this->decoy_target->y, this->decoy_target->z};
             if ((decoy_position - current).Length() < (float)this->obj->missile_fuse_radius) {
+                if (this->mission->usesComponentDamage()) {
+                    printf("MISSILE: %s explose par la fusee de proximite pres d'un leurre\n", this->obj->name.c_str());
+                    this->explode(current);
+                    return;
+                }
                 this->mission->explosions.push_back(new SCExplosion(this->obj->explos->objct, current));
                 this->mission->playEffect(SoundEffectIds::EXPLOSION_1, current);
                 this->alive = false;
@@ -429,8 +521,12 @@ void SCSimulatedObject::Simulate(int tps) {
                     this->blast(this->target);
                     return;
                 }
-                this->hit_zone = "BIGSPHER";
-                printf("MISSILE: %s explose par la fusee de proximite pres de %s, zone BIGSPHER\n", this->obj->name.c_str(), this->target->actor_name.c_str());
+                if (this->mission->usesComponentDamage()) {
+                    printf("MISSILE: %s explose par la fusee de proximite pres de %s\n", this->obj->name.c_str(), this->target->actor_name.c_str());
+                    this->target->weapon_shooted_at_me = nullptr;
+                    this->explode(current);
+                    return;
+                }
                 auto hit_event = std::make_unique<MissionEventActorHit>();
                 hit_event->attacker = this->shooter;
                 hit_event->target = this->target;
@@ -482,7 +578,10 @@ void SCSimulatedObject::Simulate(int tps) {
                 if (this->target != nullptr) {
                     this->target->weapon_shooted_at_me = nullptr;
                 }
-                if (entity->object->alive == true) {
+                if (this->mission->usesComponentDamage() && this->obj->entity_type == EntityType::missiles) {
+                    printf("MISSILE: %s touche %s, choc puis explosion\n", this->obj->name.c_str(), entity->actor_name.c_str());
+                    this->explode(position);
+                } else if (entity->object->alive == true) {
                     this->mission->explosions.push_back(new SCExplosion(this->obj->explos->objct, position));
                     this->mission->playEffect(SoundEffectIds::EXPLOSION_1, position);
                 }
@@ -720,13 +819,155 @@ void GunSimulatedObject::Simulate(int tps) {
     }
 }
 
+void GunSimulatedObject::renderTracer(void) {
+    Vector3D head = {
+        this->x,
+        this->y,
+        this->z
+    };
+    Vector3D velocity = {
+        this->vx,
+        this->vy,
+        this->vz
+    };
+    float speed = velocity.Length();
+    if (speed <= 0.0f) {
+        return;
+    }
+    Vector3D dir = velocity * (1.0f / speed);
+    Vector3D shooter_position = this->shooter->object->position;
+    if (this->shooter->plane != nullptr) {
+        Vector3D muzzle = this->shooter->plane->hardpointOffset(0);
+        shooter_position = {
+            this->shooter->plane->x + muzzle.x,
+            this->shooter->plane->y + muzzle.y,
+            this->shooter->plane->z + muzzle.z
+        };
+    }
+    Vector3D ahead = head - shooter_position;
+    float ahead_distance = ahead.DotProduct(&dir);
+    if (ahead_distance <= 0.0f) {
+        return;
+    }
+    float length = (std::min)(speed * this->obj->tracer_info->shooter_speed_part, (std::min)(this->distance, ahead_distance));
+    Texel *head_texel = Renderer.getPalette()->GetRGBColor(this->obj->tracer_head_color);
+    Texel *tail_texel = Renderer.getPalette()->GetRGBColor(this->obj->tracer_tail_color);
+    Vector3D head_color = {
+        head_texel->r / 255.0f,
+        head_texel->g / 255.0f,
+        head_texel->b / 255.0f
+    };
+    Vector3D tail_color = {
+        tail_texel->r / 255.0f,
+        tail_texel->g / 255.0f,
+        tail_texel->b / 255.0f
+    };
+    Point3D camera_point = Renderer.camera.getPosition();
+    Vector3D camera_position = {
+        camera_point.x,
+        camera_point.y,
+        camera_point.z
+    };
+    Vector3D forward = Renderer.camera.getForward();
+    forward.Normalize();
+    const float near_distance = 1.0f;
+    Vector3D to_head = head - camera_position;
+    float head_depth = to_head.DotProduct(&forward);
+    float depth_rate = dir.DotProduct(&forward);
+    float start = 0.0f;
+    float end = length;
+    if (depth_rate > 0.0f) {
+        end = (std::min)(end, (head_depth - near_distance) / depth_rate);
+    } else if (depth_rate < 0.0f) {
+        start = (std::max)(start, (head_depth - near_distance) / depth_rate);
+    } else if (head_depth < near_distance) {
+        return;
+    }
+    if (end <= start) {
+        return;
+    }
+    const int max_pieces = 64;
+    int pieces = 0;
+    float along = start;
+    while (along < end && pieces < max_pieces) {
+        Vector3D point = head - dir * along;
+        Vector3D to_point = point - camera_position;
+        float step = (std::max)(1.0f, 0.2f * to_point.Length());
+        step = (std::min)(step, end - along);
+        float middle = along + step * 0.5f;
+        float t = middle / length;
+        Vector3D center = head - dir * middle;
+        Vector3D color = head_color * (1.0f - t) + tail_color * t;
+        float alpha = 1.0f - 0.75f * t;
+        Renderer.drawTracer(center, dir, step, 1.5f, color, alpha);
+        along += step;
+        pieces++;
+    }
+    if (this->mission->tracer_glow && start == 0.0f) {
+        this->renderTracerGlow(head, camera_position, tail_color);
+    }
+}
+
+EffectVertex GunSimulatedObject::glowVertex(Vector3D position, Vector3D color, float alpha) {
+    EffectVertex vertex;
+    vertex.x = position.x;
+    vertex.y = position.y;
+    vertex.z = position.z;
+    vertex.u = 0.0f;
+    vertex.v = 0.0f;
+    vertex.r = color.x;
+    vertex.g = color.y;
+    vertex.b = color.z;
+    vertex.a = alpha;
+    return vertex;
+}
+
+void GunSimulatedObject::renderTracerGlow(Vector3D center, Vector3D camera_position, Vector3D color) {
+    const int sides = 6;
+    const float radius_pixels = 4.0f;
+    const float center_alpha = 0.4f;
+    const float rim_alpha = 0.15f;
+    Vector3D look = camera_position - center;
+    float distance = look.Length();
+    if (distance <= 0.0f) {
+        return;
+    }
+    look = look * (1.0f / distance);
+    Vector3D world_up = {
+        0.0f,
+        1.0f,
+        0.0f
+    };
+    Vector3D right = world_up.CrossProduct(&look);
+    if (right.Length() <= 0.0001f) {
+        world_up = {
+            1.0f,
+            0.0f,
+            0.0f
+        };
+        right = world_up.CrossProduct(&look);
+    }
+    right.Normalize();
+    Vector3D up = look.CrossProduct(&right);
+    up.Normalize();
+    float fov_radians = Renderer.fov * (float)M_PI / 180.0f;
+    float radius = radius_pixels * distance * tanf(fov_radians * 0.5f) / ((float)Renderer.height * 0.5f);
+    EffectVertex vertices[sides * 3];
+    for (int i = 0; i < sides; i++) {
+        float first_angle = (float)i * 2.0f * (float)M_PI / (float)sides;
+        float second_angle = (float)(i + 1) * 2.0f * (float)M_PI / (float)sides;
+        Vector3D first = center + right * (cosf(first_angle) * radius) + up * (sinf(first_angle) * radius);
+        Vector3D second = center + right * (cosf(second_angle) * radius) + up * (sinf(second_angle) * radius);
+        vertices[i * 3] = this->glowVertex(center, color, center_alpha);
+        vertices[i * 3 + 1] = this->glowVertex(first, color, rim_alpha);
+        vertices[i * 3 + 2] = this->glowVertex(second, color, rim_alpha);
+    }
+    Renderer.drawTriangles(vertices, sides * 3, 0, BlendMode::Additive, false);
+}
+
 void GunSimulatedObject::Render() {
     if (this->obj->vertices.size() == 0) {
-        Vector3D pos = {this->x, this->y, this->z};
-        Vector3D dir =  {this->vx, this->vy, this->vz};
-        dir.Normalize();
-        Vector3D color = {1.0f, 0.85f, 0.3f}; // jaune-orangé typique d'un traceur
-        Renderer.drawTracer(pos, dir, 20.0f /*longueur monde*/, 3.0f /*largeur en px*/, color, 0.9f);
+        this->renderTracer();
     } else {
         Vector3D pos = {this->x, this->y, this->z};
         Vector3D orient = {this->azimuthf, this->elevationf, 0.0f};

@@ -1012,7 +1012,7 @@ void DebugStrike::brainState(SCMissionActors *actor) {
                     ctx.head_on);
     }
     if (ImGui::CollapsingHeader("Tir")) {
-        ImGui::Text("Rafale restante %d, derniere arme %d, dernier tir a %d s", brain->burst_remaining, brain->last_fired_weapon, brain->last_fire_second);
+        ImGui::Text("Rafale restante %d, derniere arme %d, dernier tir a %.2f s", brain->burst_remaining, brain->last_fired_weapon, brain->last_fire_time);
         ImGui::Text("Objet suivi par le point d'emport %s", actorLabel(brain->station_tracked).c_str());
         ImGui::Text("Missile signale %p", (void *) brain->complained_missile);
     }

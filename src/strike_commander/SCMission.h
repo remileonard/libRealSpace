@@ -162,6 +162,7 @@ public:
     void applyDifficulty();
     bool easy_gun_hits{true};
     bool gun_round_by_round{true};
+    bool tracer_glow{true};
     int gunRoundsPerTracer(RSEntity *shot);
     bool show_weapons{true};
     bool midair_collisions{true};
