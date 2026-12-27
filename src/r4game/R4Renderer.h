@@ -27,7 +27,9 @@
 struct R4Settings {
     bool shadows = false;
     int shadowMapSize = 2048;
-    float shadowDistance = 1500;
+    // the reach of the last cascade, in units of the game (2 = 1 m), and the maps that share it (1 to 4)
+    float shadowDistance = 30000;
+    int shadowCascades = 4;
     bool treeShadows = false;
     bool forests = false;
     r4bridge::ForestMode forestMode = r4bridge::ForestMode::TEXTURES;

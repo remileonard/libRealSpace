@@ -171,6 +171,7 @@ void R4Settings::load() {
     shadows = config.getBool("R4nkine", "shadows", shadows);
     shadowMapSize = std::clamp(config.getInt("R4nkine", "shadow_map_size", shadowMapSize), 256, 8192);
     shadowDistance = std::max(100.0f, number("shadow_distance", shadowDistance));
+    shadowCascades = std::clamp(config.getInt("R4nkine", "shadow_cascades", shadowCascades), 1, r4::render::kMaxShadowCascades);
     treeShadows = config.getBool("R4nkine", "tree_shadows", treeShadows);
     std::string mode = config.getString("R4nkine", "forests", "off");
     forests = mode == "noise" || mode == "textures";
@@ -1928,7 +1929,8 @@ void R4Renderer::flush() {
     options.shadows = settings_.shadows && !view_.toTexture;
     options.shadowMapSize = settings_.shadowMapSize;
     options.shadowDistance = settings_.shadowDistance;
-    options.shadowCasterReach = 8000;
+    options.shadowCascades = settings_.shadowCascades;
+    options.shadowCasterReach = 16000;
     options.shadowMask = settings_.treeShadows ? 0xffffffffu : ~kForestMask;
     options.shadowStrength = settings_.shadowStrength;
     renderer_->setTarget(view_.toTexture ? targetView_ : screen->sceneTarget());
