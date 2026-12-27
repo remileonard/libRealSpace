@@ -2276,7 +2276,7 @@ void R4DebugFlight::uiBrainState(r4::ui::Context &gui, SCMissionActors *actor) {
         gui.treePop();
     }
     if (gui.treeNode("Tir")) {
-        text(gui, fmt("Rafale restante %d, derniere arme %d, dernier tir a %d s", brain->burst_remaining, brain->last_fired_weapon, brain->last_fire_second));
+        text(gui, fmt("Rafale restante %d, derniere arme %d, dernier tir a %.2f s", brain->burst_remaining, brain->last_fired_weapon, brain->last_fire_time));
         text(gui, fmt("Objet suivi par le point d'emport %s", actorLabel(brain->station_tracked).c_str()));
         text(gui, fmt("Missile signale %p", (void *)brain->complained_missile));
         gui.treePop();
