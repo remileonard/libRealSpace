@@ -179,7 +179,7 @@ protected:
     void setTimeScale(float scale);
     void registerSimulatorInputs();
     void openFlightOptions();
-    void updateScreenEffect();
+    void updateScreenEffect(Vector3D look);
     void closeFlightOptions();
     void renderFlightOptions();
     void stopAllSounds(const char *reason);

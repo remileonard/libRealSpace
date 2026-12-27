@@ -2288,7 +2288,6 @@ void SCStrike::runFrame(void) {
     } break;
     }
     this->afterCameraPlaced();
-    this->updateScreenEffect();
     if (this->virtual_cockpit != nullptr) {
         this->virtual_cockpit->beginFrame();
     }
@@ -2306,6 +2305,7 @@ void SCStrike::runFrame(void) {
     this->vr_flat_for_options = eyeCount >= 2 && options_open;
     if (eyeCount >= 2 && !options_open && Screen->vrPrepareStereoFrame(vrShouldRender)) {
         if (!vrShouldRender) {
+            this->updateScreenEffect(camera->getForward());
             Screen->vrEndStereoFrame();
             return;
         }
@@ -2323,10 +2323,21 @@ void SCStrike::runFrame(void) {
         worldFromLocal.v[3][2] = camPos.z;
         worldFromLocal.v[3][3] = 1.0f;
 
+        bool screen_effect_updated = false;
         for (uint32_t eye = 0; eye < eyeCount; ++eye) {
             VRStereoEyeRenderInfo eyeInfo;
             if (!Screen->vrBeginStereoEye(eye, worldFromLocal, metersToWorld, zNear, zFar, eyeInfo)) {
                 continue;
+            }
+            if (!screen_effect_updated) {
+                Matrix eye_world = invertRigidBodyMatrix(eyeInfo.view);
+                Vector3D look = {
+                    -eye_world.v[2][0],
+                    -eye_world.v[2][1],
+                    -eye_world.v[2][2]
+                };
+                this->updateScreenEffect(look);
+                screen_effect_updated = true;
             }
             camera->setCustomMatrices(eyeInfo.projection, eyeInfo.view);
             this->cockpit->is_3d_cockpit = true;
@@ -2344,9 +2355,13 @@ void SCStrike::runFrame(void) {
         }
 
         camera->clearCustomMatrices();
+        if (!screen_effect_updated) {
+            this->updateScreenEffect(camera->getForward());
+        }
         Screen->vrEndStereoFrame();
         return;
     }
+    this->updateScreenEffect(camera->getForward());
 
     float vertical_offset = this->verticalOffset;
     if (this->isOutsideCockpit() && this->current_mission->camera_director->hasStrikeCameras()) {
@@ -2596,7 +2611,7 @@ void SCStrike::closeFlightOptions() {
     this->refreshFlightSettings();
 }
 
-void SCStrike::updateScreenEffect() {
+void SCStrike::updateScreenEffect(Vector3D look) {
     bool options_open = this->flight_options != nullptr && this->flight_options->is_open;
     bool cockpit_view = false;
     switch (this->camera_mode) {
@@ -2616,7 +2631,7 @@ void SCStrike::updateScreenEffect() {
     if (!this->pause_simu) {
         seconds = GameTimer::getInstance().getDeltaTime();
     }
-    this->cockpit->updateScreenEffect(camera->getForward(), cockpit_view && !options_open, seconds);
+    this->cockpit->updateScreenEffect(look, cockpit_view && !options_open, seconds);
     const SCCockpit::ScreenEffect &effect = this->cockpit->screen_effect;
     Screen->setScreenEffect(effect.saturation, effect.fade, effect.color.x, effect.color.y, effect.color.z);
 }
