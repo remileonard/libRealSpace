@@ -327,6 +327,8 @@ public:
     DYNN_MISS *dynn_miss{nullptr};
     SWPN_DATA *swpn_data{nullptr};
     TRCR_INFO *tracer_info{nullptr};
+    uint8_t tracer_head_color{0};
+    uint8_t tracer_tail_color{0};
     RSEntity *destroyed_object{nullptr};
     std::string destroyed_object_name;
     std::string cockpit_name;
@@ -487,6 +489,8 @@ protected:
     void parseREAL_APPR_POLY_QUAD_MAPS(uint8_t *data, size_t size);
 
     void parseREAL_APPR_DIST(uint8_t *data, size_t size);
+    void parseREAL_APPR_TRCR(uint8_t *data, size_t size);
+    void parseREAL_APPR_TRCR_INFO(uint8_t *data, size_t size);
     void parseREAL_OBJT_EJEC(uint8_t *data, size_t size);
     void parseREAL_OBJT_EJEC_DATA(uint8_t *data, size_t size);
     void parseREAL_APPR_ANIM(uint8_t *data, size_t size);

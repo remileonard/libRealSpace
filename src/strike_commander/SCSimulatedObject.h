@@ -76,6 +76,9 @@ public:
     void timeScaleChanged(float ratio) override;
     void Simulate(int tps) override;
     void Render() override;
+    void renderTracer(void);
+    void renderTracerGlow(Vector3D center, Vector3D camera_position, Vector3D color);
+    EffectVertex glowVertex(Vector3D position, Vector3D color, float alpha);
     std::tuple<Vector3D, Vector3D> ComputeTrajectory(int tps) override;
     std::tuple<Vector3D, Vector3D> ComputeTrajectoryUntilGround(int tps);
 };

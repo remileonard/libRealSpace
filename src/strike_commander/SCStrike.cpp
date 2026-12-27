@@ -1461,6 +1461,8 @@ void SCStrike::refreshTargetOptions() {
     this->smart_targeting = config.getBool("Cockpit", "smart_targeting", true);
     this->current_mission->easy_gun_hits = config.getBool("Gameplay", "easy_gun_hits", true);
     this->current_mission->gun_round_by_round = config.getBool("Gameplay", "gun_round_by_round", true);
+    this->current_mission->tracer_glow = config.getBool("Game", "tracer_glow", true);
+    printf("TRACEUR: halo %d\n", this->current_mission->tracer_glow);
     printf("CANON: decompte %s\n", this->current_mission->gun_round_by_round ? "coup par coup (1 munition et 1 x degats par traceur)" : "du jeu (burst munitions et burst x degats par traceur)");
     printf("CIBLE: automatique %d, verrouillage 360 %d, allies ignores %d\n", this->auto_target, this->target_lock_360, this->smart_targeting);
 }

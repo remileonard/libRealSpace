@@ -979,7 +979,20 @@ void RSEntity::parseREAL_APPR(uint8_t *data, size_t size) {
     handlers["AFTB"] = std::bind(&RSEntity::parseREAL_APPR_POLY, this, std::placeholders::_1, std::placeholders::_2);
     handlers["ANIM"] = std::bind(&RSEntity::parseREAL_APPR_ANIM, this, std::placeholders::_1, std::placeholders::_2);
     handlers["DIST"] = std::bind(&RSEntity::parseREAL_APPR_DIST, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["TRCR"] = std::bind(&RSEntity::parseREAL_APPR_TRCR, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
+}
+void RSEntity::parseREAL_APPR_TRCR(uint8_t *data, size_t size) {
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
+    handlers["INFO"] = std::bind(&RSEntity::parseREAL_APPR_TRCR_INFO, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+void RSEntity::parseREAL_APPR_TRCR_INFO(uint8_t *data, size_t size) {
+    ByteStream stream(data, size);
+    this->tracer_head_color = stream.ReadByte();
+    this->tracer_tail_color = stream.ReadByte();
+    printf("ENTITY: apparence TRCR, couleurs %d et %d\n", this->tracer_head_color, this->tracer_tail_color);
 }
 void RSEntity::parseREAL_APPR_POLY(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;

@@ -29,13 +29,13 @@ const JetCockpitLayout &SCJetVirtualCockpit::f16Layout() {
 const JetCockpitLayout &SCJetVirtualCockpit::f22Layout() {
     static const JetCockpitLayout layout = {
         // hud
-        {{5.8f, 2.0f, -1.22f}, {5.8f, 2.0f, 1.35f}, {6.0f, -0.8f, 1.35f}, {6.0f, -0.8f, -1.22f}},
+        {{6.75f, 2.0f, -1.22f}, {6.75f, 2.0f, 1.35f}, {6.95f, -0.8f, 1.35f}, {6.95f, -0.8f, -1.22f}},
         // mfd_right
-        {{8.2f, -2.95f, -3.3f}, {8.2f, -2.95f, -1.35f}, {8.1f, -5.0f, -1.35f}, {8.1f, -5.0f, -3.3f}},
+        {{7.135f, -2.593f, 1.307f}, {7.120f, -2.603f, 2.978f}, {7.149f, -4.261f, 3.028f}, {7.123f, -4.257f, 1.314f}},
         // mfd_left
-        {{8.2f, -2.95f, 1.35f}, {8.2f, -2.95f, 3.3f}, {8.1f, -5.0f, 3.3f}, {8.1f, -5.0f, 1.35f}},
+        {{7.095f, -2.588f, -2.840f}, {7.135f, -2.593f, -1.198f}, {7.123f, -4.256f, -1.198f}, {7.110f, -4.256f, -2.845f}},
         // raws
-        {{5.8f, -0.95f, -0.54f}, {5.8f, -0.95f, 0.64f}, {5.8f, -1.835f, 0.64f}, {5.8f, -1.835f, -0.54f}},
+        {{7.144f, -1.173f, -0.658f}, {7.144f, -1.173f, 0.818f}, {7.136f, -2.324f, 0.818f}, {7.136f, -2.317f, -0.658f}},
         // alti, speed: no analog gauges in the F-22 cockpit
         {},
         {},
@@ -43,12 +43,35 @@ const JetCockpitLayout &SCJetVirtualCockpit::f22Layout() {
         {{6.1f, -0.95f, -1.90f}, {6.1f, -0.95f, 2.020f}, {6.1f, -1.10f, 2.020f}, {6.1f, -1.10f, -1.90f}},
         // mouse
         {{6.05f, -1.10f, -1.0f}, {6.05f, -1.10f, 1.0f}, {6.05f, -2.10f, 1.0f}, {6.05f, -2.10f, -1.0f}},
+        // mfd_center
+        {{7.135f, -2.490f, -1.094f}, {7.135f, -2.505f, 1.221f}, {7.122f, -4.395f, 1.221f}, {7.123f, -4.361f, -1.094f}},
     };
     return layout;
 }
 
 SCJetVirtualCockpit::SCJetVirtualCockpit(SCCockpit *cockpit, const JetCockpitLayout &layout)
     : SCVirtualCockpit(cockpit), layout(layout) {}
+
+SCJetVirtualCockpit::~SCJetVirtualCockpit() {
+    delete this->mfd_center_framebuffer;
+    this->mfd_center_framebuffer = nullptr;
+}
+
+void SCJetVirtualCockpit::renderMFDCenter() {
+    if (this->mfd_center_framebuffer == nullptr) {
+        this->mfd_center_framebuffer = new FrameBuffer(this->cockpit->mfd_right_framebuffer->width, this->cockpit->mfd_right_framebuffer->height);
+        printf("VCOCKPIT: MFD central %dx%d (armes), MFD gauche radar ou communications, MFD droit camera ou degats\n", this->mfd_center_framebuffer->width, this->mfd_center_framebuffer->height);
+    }
+    this->cockpit->RenderMFDSWeapon({0, 0}, this->mfd_center_framebuffer);
+}
+
+void SCJetVirtualCockpit::renderMFDCameraOrDamage() {
+    if (this->cockpit->show_cam) {
+        this->cockpit->RenderMFDSCamera({0, 0}, this->cockpit->mfd_right_framebuffer);
+    } else {
+        this->cockpit->RenderMFDSDamage({0, 0}, this->cockpit->mfd_right_framebuffer);
+    }
+}
 
 void SCJetVirtualCockpit::updateInstruments(const VirtualCockpitContext &ctx) {
     this->renderHUD(ctx);
@@ -57,7 +80,13 @@ void SCJetVirtualCockpit::updateInstruments(const VirtualCockpitContext &ctx) {
     }
     if (this->cockpit->cockpit->MONI.SHAP.data != nullptr && this->cockpit->mfd_right_framebuffer != nullptr &&
         this->cockpit->mfd_left_framebuffer != nullptr) {
-        this->renderMFDRight();
+        if (this->layout.mfd_center.empty()) {
+            this->renderMFDRight();
+        } else {
+            this->renderMFDCameraOrDamage();
+            this->renderMFDCenter();
+            this->addPanel(this->mfd_center_framebuffer, this->layout.mfd_center);
+        }
         this->addPanel(this->cockpit->mfd_right_framebuffer, this->layout.mfd_right);
         this->renderMFDLeft();
         this->addPanel(this->cockpit->mfd_left_framebuffer, this->layout.mfd_left);
