@@ -229,7 +229,7 @@ protected:
     int last_weapon_mask{-1};
     int burst_remaining{0};                      // entite+0x280
     uint16_t last_fired_weapon{0};               // entite+0x10D
-    float last_fire_time{0.0f};
+    float last_fire_time{-100.0f};
     float last_decoy_attempt{-1000.0f};
     SCMissionActors *station_tracked{nullptr};   // point d'emport engage +0x0D : objet suivi
     bool selector_ran{false};                    // bit 2 de +0x28B
