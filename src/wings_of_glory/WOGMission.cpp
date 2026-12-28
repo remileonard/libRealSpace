@@ -139,25 +139,12 @@ SCProg *WOGMission::createProg(SCMissionActors *actor, std::vector<PROG> prog, u
 }
 
 SCPlane *WOGMission::createPlane(MISN_PART *part) {
-    RSEntity *entity = part->entity;
-    BoudingBox *box = entity->GetBoudingBpx();
-    float halfSpan = (box->max.z - box->min.z) / 2.0f;
-    float maxG = 0.0f;
-    float fuelKg = 0.0f;
-    float rollRate = 0.0f;
-    float pitchRate = 0.0f;
-    WOGEntity *wogEntity = dynamic_cast<WOGEntity *>(entity);
+    WOGEntity *wogEntity = dynamic_cast<WOGEntity *>(part->entity);
     // chargement de la mission (WPNS, WPNG ou WPNB), lu par WOGPlane::InitLoadout
     if (wogEntity != nullptr) {
         wogEntity->selectLoadout(this->loadout_type);
     }
-    if (wogEntity != nullptr && wogEntity->wog_jdyn != nullptr) {
-        maxG = (float)wogEntity->wog_jdyn->max_g;
-        fuelKg = wogEntity->wog_jdyn->fuel_kg;
-        rollRate = wogEntity->wog_jdyn->max_roll_rate_dps;
-        pitchRate = (float)wogEntity->wog_jdyn->max_alpha_command_deg;
-    }
-    return new WOGPlane(maxG, -maxG / 2.0f, 40.0f, 60.0f, pitchRate, rollRate, entity->wing_area, (float)entity->weight_in_kg, fuelKg, 0.0f, halfSpan, 0.83f, 0, this->area, part->position.x, part->position.y, part->position.z);
+    return new WOGPlane(this->area, part);
 }
 
 RSProf *WOGMission::LoadProfile(std::string name) {

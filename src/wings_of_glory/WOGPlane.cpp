@@ -110,22 +110,15 @@ const char *const STRUCTURE_COMPONENTS[] = {
 const size_t STRUCTURE_COMPONENT_COUNT = 6;
 }
 
-WOGPlane::WOGPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, float ELEVF_CSTE, float ROLLFF_CSTE, float s, float W, float fuel_weight, float Mthrust, float b, float ie_pi_AR, int MIN_LIFT_SPEED, RSArea *area, float x, float y, float z)
-    : SCJetpPlane(LmaxDEF, LminDEF, Fmax, Smax, ELEVF_CSTE, ROLLFF_CSTE, s, W, fuel_weight, Mthrust, b, ie_pi_AR, MIN_LIFT_SPEED, area, x, y, z) {
+WOGPlane::WOGPlane(RSArea *area, MISN_PART *part) : SCJetpPlane(area, part) {
     for (int i = 0; i < GUN_KINDS; i++) {
         this->gun_heat[i] = GUN_HEAT_MIN;
         this->gun_jammed[i] = false;
     }
+    this->loadFromWOGEntity();
 }
 
 void WOGPlane::loadFromWOGEntity() {
-    if (this->wog_loaded) {
-        return;
-    }
-    if (this->object == nullptr || this->object->entity == nullptr) {
-        return;
-    }
-    this->loadFromEntity();
     WOGEntity *entity = dynamic_cast<WOGEntity *>(this->object->entity);
     if (entity == nullptr || entity->wog_jdyn == nullptr) {
         printf("WOGPlane: %s sans JDYN de Wings of Glory\n", this->object->member_name.c_str());
@@ -150,10 +143,10 @@ void WOGPlane::loadFromWOGEntity() {
 
 // vitesse où la portance à l'incidence de décrochage (champs 8, 17 et 18 de JDYN) égale le poids, à l'altitude de l'avion
 float WOGPlane::stallSpeed() {
-    this->loadFromWOGEntity();
     if (!this->wog_loaded) {
         return 0.0f;
     }
+    this->updateMass();
     float stall = (float)this->wog_jdyn->stall_alpha_deg;
     float coefficient = this->wog_jdyn->lift_slope * stall + this->wog_jdyn->lift_at_zero;
     float speed = sqrtf(2.0f * this->mass_kg * G_SI / (this->airDensity(this->y) * coefficient * this->wog_gain_wing));
@@ -906,7 +899,6 @@ void WOGPlane::burnFuelAndOil(float dt) {
 }
 
 void WOGPlane::Simulate() {
-    this->loadFromWOGEntity();
     if (this->isPlayer()) {
         this->readFlightOptions();
     }

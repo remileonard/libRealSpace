@@ -136,8 +136,7 @@ void SCMission::respawnActor(SCMissionActors *actor) {
 }
 
 SCPlane *SCMission::createPlane(MISN_PART *part) {
-    RSEntity *entity = part->entity;
-    return new SCJetpPlane(entity->jdyn->max_g, -(float)entity->jdyn->max_g / 2.0f, 40.0f, 60.0f, (float)entity->jdyn->pitch_rate_limit_dps / 2.0f, (float)entity->jdyn->rate_limit_dps / 2.0f, entity->wing_area, (float)entity->weight_in_kg, (float)entity->jdyn->fuel_capacity, (float)entity->thrust_in_newton, sqrtf(entity->wing_area / ((float)M_PI * 0.83f * entity->jdyn->induced_drag_k)), entity->jdyn->induced_drag_k, (int)entity->jdyn->stall_speed_ms, this->area, part->position.x, part->position.y, part->position.z);
+    return new SCJetpPlane(this->area, part);
 }
 
 void SCMission::createPlayer(SCMissionActors *actor) {
@@ -160,7 +159,6 @@ void SCMission::createPlayer(SCMissionActors *actor) {
         part->entity->loadWeaponLoad(weapon_entry->data, weapon_entry->size);
         printf("MISSION: emport impose du joueur %s\n", part->weapon_load.c_str());
     }
-    actor->plane->object = part;
     actor->plane->InitLoadout();
     actor->plane->pilot = actor;
     this->actors.push_back(actor);
@@ -219,7 +217,6 @@ void SCMission::createAiPlane(SCMissionActors *actor) {
         part->entity->weaps.shrink_to_fit();
         part->entity->parseREAL_OBJT_JETP(weapon_entry->data, weapon_entry->size);
     }
-    actor->plane->object = part;
     actor->plane->InitLoadout();
     actor->plane->pilot = actor;
     

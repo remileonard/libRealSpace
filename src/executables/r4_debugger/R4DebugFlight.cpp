@@ -1494,10 +1494,14 @@ void R4DebugFlight::uiSimInfo(r4::ui::Context &gui) {
     text(gui, fmt("flight [roller:%4f, elevator:%4f, rudder:%4f]", plane->rollers, plane->elevator, plane->rudder));
     text(gui, fmt("Acceleration (vx,vy,vz) [%.3f ,%.3f ,%.3f ]", plane->vx, plane->vy, plane->vz));
     text(gui, fmt("Acceleration (ax,ay,az) [%.3f ,%.3f ,%.3f ]", plane->ax, plane->ay, plane->az));
-    text(gui, fmt("Forces : drag %.3f, gravity drag %.3f, lift drag %.3f, thrust %.3f, lift %.3f, weight %.3f", plane->drag_force, plane->gravity_drag_force, plane->lift_drag_force, plane->thrust_force, plane->lift_force, plane->gravity_force));
-    text(gui, fmt("Lift %.3f, cl %.3f, ae %.3f, cdp %.3f, titl %.3f, stall %d", plane->lift, plane->Cl, plane->ae, plane->Cdp, plane->tilt_factor, plane->wing_stall));
+    text(gui, fmt("Forces : drag %.3f, thrust %.3f, lift %.3f, weight %.3f", plane->drag_force, plane->thrust_force, plane->lift_force, plane->gravity_force));
+    text(gui, fmt("ae %.3f, stall %d", plane->ae, plane->wing_stall));
+    OldPlane *old_model = dynamic_cast<OldPlane *>(plane);
+    if (old_model != nullptr) {
+        text(gui, fmt("Gravity drag %.3f, lift drag %.3f, drag %.3f", old_model->gravity_drag_force, old_model->lift_drag_force, old_model->drag));
+        text(gui, fmt("Lift %.3f, cl %.3f, cdp %.3f, titl %.3f", old_model->lift, old_model->Cl, old_model->Cdp, old_model->tilt_factor));
+    }
     text(gui, fmt("Gravity %.3f", plane->gravity));
-    text(gui, fmt("Drag %.3f", plane->drag));
     text(gui, fmt("Inv mass %.8f", plane->inverse_mass));
     text(gui, fmt("Thrust %.3f", plane->thrust_force));
     text(gui, fmt("G-Load %.3f", plane->g_load));
@@ -1685,6 +1689,8 @@ void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
         this->plane_roll_rate_max_ = plane_to_load->jdyn->rate_limit_dps;
         this->plane_pitch_rate_max_ = plane_to_load->jdyn->max_turn_rate_dps;
         SCPlane *new_plane = nullptr;
+        MISN_PART *part = this->strike_->player_plane->object;
+        part->entity = plane_to_load;
         surface = surface * 10.7639f;
         envergure = envergure * 3.28084f;
         this->plane_wing_aspect_ratio_ = (envergure * envergure) / surface;
@@ -1697,7 +1703,7 @@ void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
             surface = plane_to_load->wing_area;
             weight = (float)plane_to_load->weight_in_kg;
             fuel = (float)plane_to_load->jdyn->fuel_capacity;
-            new_plane = new SCSimplePlane(10.0f, -7.0f, 40.0f, 40.0f, twist_rate, roll_rate, surface, weight, fuel, thrust, envergure, 0.83f, 120, this->strike_->current_mission->area, this->strike_->player_plane->x, this->strike_->player_plane->y, this->strike_->player_plane->z);
+            new_plane = new SCSimplePlane(10.0f, -7.0f, 40.0f, 40.0f, twist_rate, roll_rate, surface, weight, fuel, thrust, envergure, 0.83f, 120, this->strike_->current_mission->area, part);
             new_plane->yaw = this->strike_->player_plane->azimuthf;
             break;
         case 1:
@@ -1708,7 +1714,7 @@ void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
             fuel = (float)plane_to_load->jdyn->fuel_capacity;
             twist_rate = (float)plane_to_load->jdyn->pitch_rate_limit_dps / 3.0f;
             roll_rate = (float)plane_to_load->jdyn->rate_limit_dps / 3.0f;
-            new_plane = new SCJdynPlane(plane_to_load->jdyn->max_g, -(float)plane_to_load->jdyn->max_g / 2.0f, 40.0f, 60.0f, twist_rate, roll_rate, surface, weight, fuel, thrust, envergure, plane_to_load->jdyn->induced_drag_k, (int)plane_to_load->jdyn->stall_speed_ms, this->strike_->current_mission->area, this->strike_->player_plane->x, this->strike_->player_plane->y, this->strike_->player_plane->z);
+            new_plane = new SCJdynPlane(plane_to_load->jdyn->max_g, -(float)plane_to_load->jdyn->max_g / 2.0f, 40.0f, 60.0f, twist_rate, roll_rate, surface, weight, fuel, thrust, envergure, plane_to_load->jdyn->induced_drag_k, (int)plane_to_load->jdyn->stall_speed_ms, this->strike_->current_mission->area, part);
             new_plane->yaw = this->strike_->player_plane->azimuthf;
             break;
         case 2:
@@ -1716,10 +1722,10 @@ void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
                 twist_rate = 30.0f;
                 roll_rate = 100.0f;
                 fuel = 0;
-                new_plane = new SCPlane(10.0f, -7.0f, 40.0f, 40.0f, twist_rate, roll_rate, surface, weight, fuel, thrust, envergure, 0.83f, 120, this->strike_->current_mission->area, this->strike_->player_plane->x, this->strike_->player_plane->y, this->strike_->player_plane->z);
+                new_plane = new OldPlane(10.0f, -7.0f, 40.0f, 40.0f, twist_rate, roll_rate, surface, weight, fuel, thrust, envergure, 0.83f, 120, this->strike_->current_mission->area, part);
             } else {
                 const ImperialPlane &plane_data = imperialPlanes().at(this->plane_name_);
-                new_plane = new SCPlane(plane_data.LmaxDef, plane_data.LminDef, plane_data.Fmax, plane_data.Fmin, plane_data.ELEVF_CSTE, plane_data.ROLLF_CSTE, plane_data.s, plane_data.W, plane_data.fuel_weight, plane_data.Mthrust, plane_data.b, plane_data.ie_pi_AR, (int)plane_data.MIN_LIFT_SPEED, this->strike_->current_mission->area, this->strike_->player_plane->x, this->strike_->player_plane->y, this->strike_->player_plane->z);
+                new_plane = new OldPlane(plane_data.LmaxDef, plane_data.LminDef, plane_data.Fmax, plane_data.Fmin, plane_data.ELEVF_CSTE, plane_data.ROLLF_CSTE, plane_data.s, plane_data.W, plane_data.fuel_weight, plane_data.Mthrust, plane_data.b, plane_data.ie_pi_AR, (int)plane_data.MIN_LIFT_SPEED, this->strike_->current_mission->area, part);
                 envergure = plane_data.b;
                 weight = plane_data.W;
                 fuel = plane_data.fuel_weight;
@@ -1732,12 +1738,7 @@ void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
             weight = (float)plane_to_load->weight_in_kg;
             fuel = (float)plane_to_load->jdyn->fuel_capacity;
             envergure = sqrtf(surface / ((float)M_PI * 0.83f * plane_to_load->jdyn->induced_drag_k));
-            MISN_PART *part = this->strike_->player_plane->object;
-            part->entity = plane_to_load;
             new_plane = this->strike_->current_mission->createPlane(part);
-            new_plane->x = this->strike_->player_plane->x;
-            new_plane->y = this->strike_->player_plane->y;
-            new_plane->z = this->strike_->player_plane->z;
             printf("R4DEBUG: modele de vol du jeu (createPlane de la mission)\n");
             break;
         }
@@ -1747,8 +1748,10 @@ void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
         this->plane_weight_ = weight;
         this->plane_fuel_ = fuel;
         new_plane->simple_simulation = false;
-        new_plane->object = this->strike_->player_plane->object;
-        new_plane->object->entity = plane_to_load;
+        new_plane->x = this->strike_->player_plane->x;
+        new_plane->y = this->strike_->player_plane->y;
+        new_plane->z = this->strike_->player_plane->z;
+        new_plane->position = Vector3D(new_plane->x, new_plane->y, new_plane->z);
         new_plane->yaw = this->strike_->player_plane->yaw;
         new_plane->pilot = this->strike_->player_plane->pilot;
         SCPlane *previous = this->strike_->player_plane;
@@ -1800,9 +1803,12 @@ void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
     text(gui, fmt("Thrust: %.2f", this->plane_thrust_));
     text(gui, fmt("Weight: %.2f", this->plane_weight_));
     text(gui, fmt("Fuel: %.2f", this->plane_fuel_));
-    text(gui, fmt("Surface: %.2f", this->strike_->player_plane->s));
+    OldPlane *old_model = dynamic_cast<OldPlane *>(this->strike_->player_plane);
+    text(gui, fmt("Surface: %.2f", old_model != nullptr ? old_model->s : this->strike_->player_plane->object->entity->wing_area));
     text(gui, fmt("Wing aspect ratio: %.2f", this->plane_wing_aspect_ratio_));
-    text(gui, fmt("Induced efficiency: %.2f", this->strike_->player_plane->ie_pi_AR));
+    if (old_model != nullptr) {
+        text(gui, fmt("Induced efficiency: %.2f", old_model->ie_pi_AR));
+    }
     text(gui, fmt("Roll rate max: %.2f", this->plane_roll_rate_max_));
     text(gui, fmt("Pitch rate max: %.2f", this->plane_pitch_rate_max_));
     text(gui, fmt("G-Load: Max %.2f, Min %.2f", this->strike_->player_plane->Lmax, this->strike_->player_plane->Lmin));

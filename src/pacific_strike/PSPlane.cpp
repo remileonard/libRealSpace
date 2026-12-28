@@ -3,7 +3,7 @@
 #include "PSDamage.h"
 #include "PSTorpedo.h"
 
-PSPlane::PSPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, float ELEVF_CSTE, float ROLLFF_CSTE, float s, float W, float fuel_weight, float Mthrust, float b, float ie_pi_AR, int MIN_LIFT_SPEED, RSArea *area, float x, float y, float z) : SCJetpPlane(LmaxDEF, LminDEF, Fmax, Smax, ELEVF_CSTE, ROLLFF_CSTE, s, W, fuel_weight, Mthrust, b, ie_pi_AR, MIN_LIFT_SPEED, area, x, y, z) {
+PSPlane::PSPlane(RSArea *area, MISN_PART *part) : SCJetpPlane(area, part) {
     this->gun_firing = true;
 }
 

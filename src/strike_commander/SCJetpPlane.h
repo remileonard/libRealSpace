@@ -6,10 +6,6 @@
 //  unites SI, piloté par les donnees des chunks IFF de la FORM DYNM d'un
 //  JETP (DYNM=masse, THRS=poussee, STBL=stabilite, JDYN=enveloppe de vol).
 //
-//  Objet independant : ne remplace ni ne modifie SCPlane (modele generique)
-//  ni SCJdynPlane (tentative metrique existante, valeurs devinees). Les
-//  trois coexistent pour comparaison directe.
-//
 //  Reference complete de l'algorithme et de chaque champ :
 //  strike_commander_re/analysis/DATA_MODEL.md  (§6.2, citations assembleur)
 //  strike_commander_re/analysis/PHYSICS.md     (spec d'implementation)
@@ -27,7 +23,6 @@ protected:
     // WorldObject_IntegrateBodyMotion_3D31D dans l'original) ; pitch/yaw/roll en sont derives.
 
     // --- Coefficients par avion, charges une fois depuis object->entity ---
-    bool entity_loaded{false};
     bool realistic_flight{false};
 
     // Depart en decrochage franc (portance forcee a zero) -- Aero_ComputeLiftAndSideForce loc_481CF.
@@ -161,10 +156,7 @@ protected:
     void onPlaneWreck(const PlaneWreckEvent &event) override;
 
 public:
-    SCJetpPlane();
-    SCJetpPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, float ELEVF_CSTE, float ROLLFF_CSTE, float s,
-                float W, float fuel_weight, float Mthrust, float b, float ie_pi_AR, int MIN_LIFT_SPEED,
-                RSArea *area, float x, float y, float z);
+    SCJetpPlane(RSArea *area, MISN_PART *part);
     ~SCJetpPlane();
     void Simulate() override;
     float maxRollRate() override;

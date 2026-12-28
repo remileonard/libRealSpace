@@ -41,49 +41,25 @@ float roundAttitude(float value, float step) {
 }
 }
 
-SCJetpPlane::SCJetpPlane() {
-    this->attitude.Identity();
-}
-
-SCJetpPlane::SCJetpPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, float ELEVF_CSTE, float ROLLFF_CSTE,
-                          float s, float W, float fuel_weight, float Mthrust, float b, float ie_pi_AR,
-                          int MIN_LIFT_SPEED, RSArea *area, float x, float y, float z)
-    : SCPlane(LmaxDEF, LminDEF, Fmax, Smax, ELEVF_CSTE, ROLLFF_CSTE, s, W, fuel_weight, Mthrust, b, ie_pi_AR,
-              MIN_LIFT_SPEED, area, x, y, z) {
-    // Valeurs de repli tant que object->entity->jdyn n'est pas encore attache par l'appelant
-    // (loadFromEntity() les remplace par les vraies donnees JDYN/DYNM/THRS/STBL des que possible).
-    this->mass_kg = W;
-    this->empty_mass_kg = W;
-    this->thrust_max_n = Mthrust;
-    this->fuel_capacity_kg = fuel_weight;
-    this->fuel_kg = fuel_weight;
-    this->fuel = (int)this->fuel_kg;
-    this->inverse_mass = (this->mass_kg > 0.0f) ? (1.0f / this->mass_kg) : 0.0f;
+SCJetpPlane::SCJetpPlane(RSArea *area, MISN_PART *part) : SCPlane(area, part) {
     // position/velocity sont l'etat maitre depuis updatePosition() : il faut les amorcer avec les
     // coordonnees de spawn, sinon ils restent a (0,0,0) (sous le sol -> crash immediat au chargement).
-    this->position = Vector3D(x, y, z);
+    this->position = part->position;
     this->velocity = Vector3D(0.0f, 0.0f, 0.0f);
     this->ptw.Clear();
     this->attitude.Identity();
     this->incremental.Clear();
+    this->loadFromEntity();
 }
 
 SCJetpPlane::~SCJetpPlane() {
 }
 
 void SCJetpPlane::loadFromEntity() {
-    if (this->entity_loaded) {
-        return;
-    }
-    if (this->object == nullptr || this->object->entity == nullptr) {
-        return;
-    }
-
     this->loadDynamics();
     this->fuel_kg = this->fuel_capacity_kg;
     this->fuel = (int)this->fuel_kg;
     this->updateMass();
-    this->entity_loaded = true;
 
     if (!this->airdens.isLoaded()) {
         TreEntry *airdensEntry = AssetManager::getInstance().GetEntryByName("..\\..\\DATA\\AIRDENS.TBL");
@@ -134,7 +110,7 @@ void SCJetpPlane::setFlightOptions(bool stalls, bool easy_landings) {
 }
 
 void SCJetpPlane::refreshDynamics() {
-    if (!this->entity_loaded || Config::getInstance().getBool("Gameplay", "realistic_flight", false) == this->realistic_flight) {
+    if (Config::getInstance().getBool("Gameplay", "realistic_flight", false) == this->realistic_flight) {
         return;
     }
     this->loadDynamics();
@@ -176,8 +152,6 @@ void SCJetpPlane::readDynamics(RSEntity *entity) {
         this->pitch_stick_gain = (float)jdyn->pitch_stick_gain;
         this->pitch_load_gain = (float)jdyn->max_g;
     }
-
-    this->Mthrust = this->thrust_max_n;
 
     printf(
         "SCJetpPlane::loadFromEntity jdyn=%p mass_kg=%.2f thrust_max_n=%.2f stability_gain=%.4f parasite_drag=%.4f\n",
@@ -923,8 +897,6 @@ void SCJetpPlane::updatePlaneStatus() {
 }
 
 void SCJetpPlane::Simulate() {
-    if (!this->entity_loaded)
-        this->loadFromEntity();
     this->updateDamageGains();
     this->updateMass();
 
@@ -1093,7 +1065,6 @@ float SCJetpPlane::groundSteeringSpeed() {
 
 void SCJetpPlane::updateMass() {
     this->mass_kg = this->empty_mass_kg + this->fuel_kg + this->storesMassKg();
-    this->W = this->mass_kg;
     this->inverse_mass = (this->mass_kg > 0.0f) ? (1.0f / this->mass_kg) : 0.0f;
 }
 

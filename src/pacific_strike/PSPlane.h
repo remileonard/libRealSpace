@@ -74,7 +74,7 @@ protected:
 
 public:
     void setDifficulty(int player_flight_model, int enemy_intelligence);
-    PSPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, float ELEVF_CSTE, float ROLLFF_CSTE, float s, float W, float fuel_weight, float Mthrust, float b, float ie_pi_AR, int MIN_LIFT_SPEED, RSArea *area, float x, float y, float z);
+    PSPlane(RSArea *area, MISN_PART *part);
     void computeThrust() override;
     void InitLoadout() override;
     int isOnRunWay() override;

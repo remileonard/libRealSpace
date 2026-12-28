@@ -7,13 +7,10 @@ const float DRAG_COEFFICIENT = 0.47f;
 const float MAX_LIFT_COEFFICIENT = 2.0f; // Coefficient de portance maximum
 const float LIFT_COEFFICIENT = 0.5f; // Doit être ajusté en fonction de la forme de l'objet
 const float WING_AREA = 1.0f; // m^2
-SCJdynPlane::SCJdynPlane() {
-
-}
 SCJdynPlane::SCJdynPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, float ELEVF_CSTE, float ROLLFF_CSTE, float s, float W,
         float fuel_weight, float Mthrust, float b, float ie_pi_AR, int MIN_LIFT_SPEED,
-        RSArea *area, float x, float y, float z
-    ): SCPlane(LmaxDEF, LminDEF, Fmax, Smax, ELEVF_CSTE, ROLLFF_CSTE, s, W, fuel_weight, Mthrust, b, ie_pi_AR, MIN_LIFT_SPEED, area, x, y, z) {
+        RSArea *area, MISN_PART *part
+    ): OldPlane(LmaxDEF, LminDEF, Fmax, Smax, ELEVF_CSTE, ROLLFF_CSTE, s, W, fuel_weight, Mthrust, b, ie_pi_AR, MIN_LIFT_SPEED, area, part) {
     this->acceleration = {0.0f, 0.0f, 0.0f};
     this->velocity = {0.0f, 0.0f, 0.0f};
     this->thrust_force = 0.0f;
@@ -27,9 +24,6 @@ SCJdynPlane::SCJdynPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, f
     this->weaps_load.reserve(9);
     this->weaps_load.resize(9);
     this->status = 0;
-    this->x = 0.0f;
-    this->y = 0.0f;
-    this->z = 0.0f;
     this->roll = 0;
     this->roll_speed = 0;
     this->yaw = 0.0f;
@@ -41,7 +35,6 @@ SCJdynPlane::SCJdynPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, f
     this->rollers = 0.0f;
     this->rudder = 0.0f;
     this->elevator = 0.0f;
-    this->object = nullptr;
 
     this->LmaxDEF = LmaxDEF;
     this->LminDEF = LminDEF;
@@ -58,15 +51,11 @@ SCJdynPlane::SCJdynPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, f
     this->b = b;
     
     this->MIN_LIFT_SPEED = MIN_LIFT_SPEED;
-    this->object = nullptr;
     this->area = area;
     this->tps = 30;
     this->last_time = SDL_GetTicks();
     this->tick_counter = 0;
     this->last_tick = 0;
-    this->x = x;
-    this->y = y;
-    this->z = z;
     this->ro2 = 0.5f * (AIR_DENSITY - 0.000112f * this->y / 1000.0f); // Approximation atmosphère standard;
     this->ie_pi_AR = ie_pi_AR;
     this->ipi_AR = 0.83f * ie_pi_AR;
