@@ -76,6 +76,10 @@ private:
     void uiSimInfo(r4::ui::Context &gui);
     void uiSimConfig(r4::ui::Context &gui);
     void uiLoadPlane(r4::ui::Context &gui);
+    void listGamePlanes();
+    void onPlaneReal(uint8_t *data, size_t size);
+    void onPlaneObjt(uint8_t *data, size_t size);
+    void onPlaneJetp(uint8_t *data, size_t size);
     void uiMissionScripts(r4::ui::Context &gui);
     void uiWorkingRegisters(r4::ui::Context &gui);
     void uiProgTable(r4::ui::Context &gui, const char *id, std::vector<PROG> &prog, SCMissionActors *actor, int prog_id);
@@ -195,6 +199,9 @@ private:
     bool config_go_autopilot_{ false };
     // Load plane
     std::string plane_name_;
+    std::vector<std::string> game_planes_;
+    bool game_planes_listed_{false};
+    bool plane_has_jetp_{false};
     int sim_type_{ 0 };
     float plane_envergure_{ 0.0f };
     float plane_thrust_{ 0.0f };

@@ -189,25 +189,13 @@ void SCCockpit::init() {
             RSEntity *e = player_plane->object->entity;
             if (!e->cockpit_name.empty() && e->cockpit_name != "") {
                 cockpit_def = Assets.GetEntryByName("..\\..\\DATA\\OBJECTS\\" + e->cockpit_name + ".IFF");
+                this->is_f16_cockpit = e->cockpit_name == "F16-CKPT";
+                printf("COCKPIT: %s, cockpit %s\n", e->name.c_str(), e->cockpit_name.c_str());
             }
         }
     }
     if (cockpit_def == nullptr) {
-        if (player_plane->object->entity->name == "..\\..\\DATA\\OBJECTS\\F-16DES.IFF") {
-            cockpit_def = Assets.GetEntryByName("..\\..\\DATA\\OBJECTS\\F16-CKPT.IFF");
-            this->is_f16_cockpit = true;
-        } else if (player_plane->object->entity->name == "..\\..\\DATA\\OBJECTS\\F-22.IFF") {
-            cockpit_def = Assets.GetEntryByName("..\\..\\DATA\\OBJECTS\\F22-CKPT.IFF");
-            this->is_f16_cockpit = false;
-        } else if (player_plane->object->entity->name == "..\\..\\DATA\\OBJECTS\\F-22B.IFF") {
-            cockpit_def = Assets.GetEntryByName("..\\..\\DATA\\OBJECTS\\F22-CKPT.IFF");
-            this->is_f16_cockpit = false;
-        }
-    }
-    if (cockpit_def == nullptr) {
-        cockpit_def = Assets.GetEntryByName("..\\..\\DATA\\OBJECTS\\F16-CKPT.IFF");
-        this->is_f16_cockpit = true;
-        printf("COCKPIT: %s sans cockpit (nom de cockpit '%s'), cockpit du F-16 utilise\n", player_plane->object->entity->name.c_str(), player_plane->object->entity->cockpit_name.c_str());
+        printf("COCKPIT: aucun fichier de cockpit pour l'avion du joueur\n");
     }
     if (cockpit_def != nullptr) {
         cockpit = new RSCockpit();

@@ -11,6 +11,7 @@ public:
     void loadMission() override;
     void update() override;
     void createAiPlane(SCMissionActors *actor) override;
+    SCPlane *createPlane(MISN_PART *part) override;
     void finishScenes() override;
     RSEntity *createEntity() override;
     bool applyFlightOptions();

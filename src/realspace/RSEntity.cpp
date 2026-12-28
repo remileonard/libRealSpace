@@ -479,6 +479,9 @@ void RSEntity::parseREAL_OBJT_MISS_DYNM_MISS(uint8_t *data, size_t size){
     this->dynn_miss = dynn_miss;
 }
 void RSEntity::parseREAL_OBJT_INFO(uint8_t *data, size_t size) {}
+void RSEntity::loadWeaponLoad(uint8_t *data, size_t size) {
+    this->parseREAL_OBJT_JETP(data, size);
+}
 void RSEntity::parseREAL_OBJT_JETP(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
     this->entity_type = EntityType::jet;

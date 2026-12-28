@@ -13,9 +13,11 @@
 #include "../../pacific_strike/PSGameFlowParser.h"
 #include "../../wings_of_glory/WOGGameFlowParser.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <set>
 #include <tuple>
 #include <unordered_map>
 #include "../../strike_commander/SCManeuvers.h"
@@ -122,50 +124,6 @@ const std::unordered_map<std::string, ImperialPlane> &imperialPlanes() {
     }
     return planes;
 }
-
-// the planes of the window Load plane
-const char *const kPlanes[] = {
-    "747",
-    "A-10",
-    "AWACS",
-    "B-1B",
-    "C130DES",
-    "C130GRN",
-    "F-4",
-    "F-15",
-    "F-16DES",
-    "F-16GRAY",
-    "F-18",
-    "F-22",
-    "F-117",
-    "LEARJET",
-    "MIG21",
-    "MIG29",
-    "MIRAGE",
-    "SU27",
-    "TORNCG",
-    "TU-20",
-    "YF23",
-    "F4F3",
-    "TBD",
-    "SBD",
-    "TBF",
-    "HELLCAT",
-    "HELLDIVE",
-    "CORSAIR",
-    "BEARCAT",
-    "ZERO",
-    "KATETORP",
-    "VAL",
-    "CLAUDE",
-    "FRANK",
-    "JUDY",
-    "BETTY",
-    "EMILY",
-    "BAKA",
-    "F4F4",
-};
-const int kPlaneCount = 39;
 
 // the missions of Tactical Operations of the window Mission
 const char *const kToMissions[] = {
@@ -1630,14 +1588,67 @@ void R4DebugFlight::uiSimConfig(r4::ui::Context &gui) {
     text(gui, fmt("target roll %.2f", this->strike_->pilot.targetRoll));
 }
 
+void R4DebugFlight::onPlaneJetp(uint8_t *data, size_t size) {
+    this->plane_has_jetp_ = true;
+}
+
+void R4DebugFlight::onPlaneObjt(uint8_t *data, size_t size) {
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
+    handlers["JETP"] = std::bind(&R4DebugFlight::onPlaneJetp, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+
+void R4DebugFlight::onPlaneReal(uint8_t *data, size_t size) {
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
+    handlers["OBJT"] = std::bind(&R4DebugFlight::onPlaneObjt, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+
+void R4DebugFlight::listGamePlanes() {
+    this->game_planes_.clear();
+    std::set<std::string> seen;
+    size_t objects = 0;
+    for (TreArchive *tre : this->strike_->Assets.tres) {
+        for (TreEntry *entry : tre->entries) {
+            std::string name = entry->name;
+            std::transform(name.begin(), name.end(), name.begin(), ::toupper);
+            size_t folder = name.find("\\OBJECTS\\");
+            if (folder == std::string::npos || name.size() < 4 || name.compare(name.size() - 4, 4, ".IFF") != 0) {
+                continue;
+            }
+            std::string label = name.substr(folder + 9, name.size() - folder - 13);
+            if (seen.count(label) > 0) {
+                continue;
+            }
+            seen.insert(label);
+            objects++;
+            this->plane_has_jetp_ = false;
+            IFFSaxLexer lexer;
+            std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
+            handlers["REAL"] = std::bind(&R4DebugFlight::onPlaneReal, this, std::placeholders::_1, std::placeholders::_2);
+            lexer.InitFromRAM(entry->data, entry->size, handlers);
+            if (this->plane_has_jetp_) {
+                this->game_planes_.push_back(label);
+            }
+        }
+    }
+    std::sort(this->game_planes_.begin(), this->game_planes_.end());
+    this->game_planes_listed_ = true;
+    printf("R4DEBUG: %zu avions (FORM JETP) parmi %zu objets du jeu\n", this->game_planes_.size(), objects);
+}
+
 // DebugStrike::loadPlane : remplace l'avion du joueur par un autre objet, avec l'un des quatre modèles de vol
 void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
-    std::vector<std::string> planes;
+    if (!this->game_planes_listed_) {
+        this->listGamePlanes();
+    }
+    std::vector<std::string> planes = this->game_planes_;
     int plane_index = -1;
-    for (int i = 0; i < kPlaneCount; i++) {
-        planes.push_back(kPlanes[i]);
-        if (this->plane_name_ == kPlanes[i]) {
-            plane_index = i;
+    for (size_t i = 0; i < planes.size(); i++) {
+        if (this->plane_name_ == planes[i]) {
+            plane_index = (int)i;
         }
     }
     if (gui.select("Plane", plane_index, planes)) {
@@ -1647,10 +1658,18 @@ void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
     sim_types.push_back("simple sim");
     sim_types.push_back("jdyn sim");
     sim_types.push_back("sgi sim");
-    sim_types.push_back("Jetp sim");
+    R4DebugGame *engine = R4DebugGame::current();
+    const R4DebugGame::Game game = engine != nullptr ? engine->game() : R4DebugGame::Game::STRIKE_COMMANDER;
+    if (game == R4DebugGame::Game::PACIFIC_STRIKE) {
+        sim_types.push_back("Pacific Strike sim");
+    } else if (game == R4DebugGame::Game::WINGS_OF_GLORY) {
+        sim_types.push_back("Wings of Glory sim");
+    } else {
+        sim_types.push_back("Strike Commander sim");
+    }
     gui.radio("##sim_type", this->sim_type_, sim_types);
     if (gui.button("Load") && this->plane_name_ != "") {
-        RSEntity *plane_to_load = new RSEntity();
+        RSEntity *plane_to_load = this->strike_->current_mission->createEntity();
         TreEntry *entry = this->strike_->Assets.GetEntryByName(this->strike_->Assets.object_root_path + this->plane_name_ + ".IFF");
         if (entry == nullptr) {
             printf("Unable to load plane %s\n", this->plane_name_.c_str());
@@ -1707,17 +1726,21 @@ void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
                 thrust = plane_data.Mthrust;
             }
             break;
-        case 3:
+        case 3: {
             thrust = (float)plane_to_load->thrust_in_newton;
-            envergure = (bb->max.z - bb->min.z) / 2.0f;
             surface = plane_to_load->wing_area;
             weight = (float)plane_to_load->weight_in_kg;
             fuel = (float)plane_to_load->jdyn->fuel_capacity;
-            twist_rate = 30.0f;
-            roll_rate = 100.0f;
-            new_plane = new SCJetpPlane(10.0f, -7.0f, 40.0f, 40.0f, twist_rate, roll_rate, surface, weight, fuel, thrust, envergure, 0.83f, 120, this->strike_->current_mission->area, this->strike_->player_plane->x, this->strike_->player_plane->y, this->strike_->player_plane->z);
-            new_plane->yaw = this->strike_->player_plane->azimuthf;
+            envergure = sqrtf(surface / ((float)M_PI * 0.83f * plane_to_load->jdyn->induced_drag_k));
+            MISN_PART *part = this->strike_->player_plane->object;
+            part->entity = plane_to_load;
+            new_plane = this->strike_->current_mission->createPlane(part);
+            new_plane->x = this->strike_->player_plane->x;
+            new_plane->y = this->strike_->player_plane->y;
+            new_plane->z = this->strike_->player_plane->z;
+            printf("R4DEBUG: modele de vol du jeu (createPlane de la mission)\n");
             break;
+        }
         }
         this->plane_envergure_ = envergure;
         this->plane_thrust_ = thrust;
@@ -1766,6 +1789,7 @@ void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
         this->strike_->current_mission->player->plane = this->strike_->player_plane;
         this->strike_->current_mission->player->health = plane_to_load->health;
         delete old_plane;
+        plane_to_load->cockpit_name = this->strike_->current_mission->cockpitFor(plane_to_load, this->plane_name_);
         this->strike_->initCockpit();
         printf("R4DEBUG: cockpit reconstruit, %zu systemes, vie %d\n", plane_to_load->sysm.size(), (int)this->strike_->current_mission->player->health);
         printf("R4DEBUG: avion %s charge (modele de vol %s)\n", this->plane_name_.c_str(), sim_types[this->sim_type_].c_str());

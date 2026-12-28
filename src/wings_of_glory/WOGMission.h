@@ -14,11 +14,11 @@ public:
     WOGMission();
     WOGMission(std::string missionName, std::unordered_map<std::string, RSEntity *> *objCache);
     void loadMission() override;
-    void createAiPlane(SCMissionActors *actor) override;
+    SCPilot *createPilot() override;
     RSEntity *createEntity() override;
     // scripts de mission de Wings of Glory (WOGProg)
     SCProg *createProg(SCMissionActors *actor, std::vector<PROG> prog, uint8_t prog_id) override;
-    SCPlane *createPlane(MISN_PART *part);
+    SCPlane *createPlane(MISN_PART *part) override;
     void startMusic() override;
     float minAirSpeed(SCPlane *plane) override;
     // Music_RequestTune_6769C : morceau demandé par le jeu (WOGPlane)
@@ -36,5 +36,5 @@ protected:
 
 public:
     static std::string playerPlaneName(const std::string &name);
-    static std::string cockpitName(const std::string &plane);
+    std::string cockpitFromTable(const std::string &plane) override;
 };

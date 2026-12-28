@@ -210,6 +210,11 @@ public:
     void placeRelativeToPlayer(SCMissionActors *actor);
     void respawnActor(SCMissionActors *actor);
     virtual void createAiPlane(SCMissionActors *actor);
+    virtual SCPilot *createPilot();
+    virtual SCPlane *createPlane(MISN_PART *part);
+    void createPlayer(SCMissionActors *actor);
+    std::string cockpitFor(RSEntity *entity, const std::string &plane);
+    virtual std::string cockpitFromTable(const std::string &plane);
     virtual void finishScenes();
     RSEntity * LoadEntity(std::string name);
     void setExitCode(uint8_t code, const char *reason);

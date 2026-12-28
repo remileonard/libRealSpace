@@ -380,6 +380,7 @@ public:
     BoudingBox *GetBoudingBpx(void);
     EntityType entity_type;
     void parseREAL_OBJT_JETP(uint8_t *data, size_t size);
+    virtual void loadWeaponLoad(uint8_t *data, size_t size);
     virtual void parseREAL_OBJT_JETP_WEAP(uint8_t *data, size_t size);
     BoudingBox bb;
     // rayon de l'objet (FORM POLY, chunk AINF, int32 en 24.8 ; 12 m sans chunk) : Obj3D::radius du jeu

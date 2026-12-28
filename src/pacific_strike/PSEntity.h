@@ -121,7 +121,7 @@ public:
     Vector3D deck_point_a;
     Vector3D deck_point_b;
     static PSWeaponId weaponId(RSEntity *weapon);
-    void loadWeaponLoad(uint8_t *data, size_t size);
+    void loadWeaponLoad(uint8_t *data, size_t size) override;
     // Chunk THRS de Pacific Strike (19 octets, AircraftDynamics_ReadThrustChunk_B81AC) : puissance du moteur (ch),
     // plafond (m), un u32 non employé par la poussée, vitesse de décrochage (m/s, sa moitié = vitesse plancher de la poussée).
     float engine_power_hp{ 0.0f };

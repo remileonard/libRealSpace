@@ -272,12 +272,17 @@ RSEntity *PSMission::createEntity() {
     return new PSEntity();
 }
 
+SCPlane *PSMission::createPlane(MISN_PART *part) {
+    RSEntity *entity = part->entity;
+    return new PSPlane(entity->jdyn->max_g, -(float)entity->jdyn->max_g / 2.0f, 40.0f, 60.0f, (float)entity->jdyn->pitch_rate_limit_dps / 2.0f, (float)entity->jdyn->rate_limit_dps / 2.0f, entity->wing_area, (float)entity->weight_in_kg, (float)entity->jdyn->fuel_capacity, (float)entity->thrust_in_newton, sqrtf(entity->wing_area / ((float)M_PI * 0.83f * entity->jdyn->induced_drag_k)), entity->jdyn->induced_drag_k, (int)entity->jdyn->stall_speed_ms, this->area, part->position.x, part->position.y, part->position.z);
+}
+
 // Avion d'un objet de mission : copie de SCMission::createAiPlane, avec un PSPlane.
 void PSMission::createAiPlane(SCMissionActors *actor) {
     MISN_PART *part = actor->object;
-    actor->pilot = new SCPilot();
+    actor->pilot = this->createPilot();
     actor->pilot->actor = actor;
-    actor->plane = new PSPlane(actor->object->entity->jdyn->max_g, -(float)actor->object->entity->jdyn->max_g / 2.0f, 40.0f, 60.0f, (float)actor->object->entity->jdyn->pitch_rate_limit_dps / 2.0f, (float)actor->object->entity->jdyn->rate_limit_dps / 2.0f, actor->object->entity->wing_area, (float)actor->object->entity->weight_in_kg, (float)actor->object->entity->jdyn->fuel_capacity, (float)actor->object->entity->thrust_in_newton, sqrtf(actor->object->entity->wing_area / ((float)M_PI * 0.83f * actor->object->entity->jdyn->induced_drag_k)), actor->object->entity->jdyn->induced_drag_k, (int)actor->object->entity->jdyn->stall_speed_ms, this->area, part->position.x, part->position.y, part->position.z);
+    actor->plane = this->createPlane(part);
     actor->plane->yaw = (360 - part->azymuth) * 10.0f;
     for (auto &sys : actor->object->entity->sysm) {
         for (auto &subsys : sys.second) {
@@ -499,30 +504,7 @@ void PSMission::loadMission() {
                     }
                     this->actors.push_back(actor);
                 } else if (actor->profile != nullptr && cast->actor == "PLAYER") {
-                    actor->plane = new PSPlane(actor->object->entity->jdyn->max_g, -(float)actor->object->entity->jdyn->max_g / 2.0f, 40.0f, 60.0f, (float)actor->object->entity->jdyn->pitch_rate_limit_dps / 2.0f, (float)actor->object->entity->jdyn->rate_limit_dps / 2.0f, actor->object->entity->wing_area, (float)actor->object->entity->weight_in_kg, (float)actor->object->entity->jdyn->fuel_capacity, (float)actor->object->entity->thrust_in_newton, sqrtf(actor->object->entity->wing_area / ((float)M_PI * 0.83f * actor->object->entity->jdyn->induced_drag_k)), actor->object->entity->jdyn->induced_drag_k, (int)actor->object->entity->jdyn->stall_speed_ms, this->area, part->position.x, part->position.y, part->position.z);
-                    for (auto &sys : actor->object->entity->sysm) {
-                        for (auto &subsys : sys.second) {
-                            actor->plane->system_health[sys.first][subsys.first] = subsys.second;
-                        }
-                    }
-                    actor->plane->yaw = (360 - part->azymuth) * 10.0f;
-                    actor->plane->simple_simulation = false;
-                    part->weapon_load.shrink_to_fit();
-                    if (part->weapon_load.size() > 0) {
-                        std::string weapon_path_name = Assets.object_root_path + part->weapon_load + ".IFF";
-                        std::transform(weapon_path_name.begin(), weapon_path_name.end(), weapon_path_name.begin(), ::toupper);
-                        TreEntry *weapon_entry = Assets.GetEntryByName(weapon_path_name.c_str());
-                        part->entity->weaps.clear();
-                        part->entity->weaps.shrink_to_fit();
-                        static_cast<PSEntity *>(part->entity)->loadWeaponLoad(weapon_entry->data, weapon_entry->size);
-                        printf("PSMission: emport impose du joueur %s\n", part->weapon_load.c_str());
-                    }
-                    actor->plane->object = part;
-                    actor->plane->InitLoadout();
-                    actor->plane->pilot = actor;
-                    this->actors.push_back(actor);
-                    this->player = actor;
-                    actor->on_nav_map = true;
+                    this->createPlayer(actor);
                 } else {
                     this->actors.push_back(actor);
                 }

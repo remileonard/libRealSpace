@@ -1388,6 +1388,7 @@ void DebugStrike::loadPlane() {
         this->player_plane = new_plane;
         this->current_mission->player->plane = this->player_plane;
 
+        plane_to_load->cockpit_name = this->current_mission->cockpitFor(plane_to_load, plane_name);
         this->cockpit->player_plane = this->player_plane;
         this->cockpit->init();
     }

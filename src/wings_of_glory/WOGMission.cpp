@@ -61,7 +61,7 @@ std::string WOGMission::playerPlaneName(const std::string &name) {
     return name;
 }
 
-std::string WOGMission::cockpitName(const std::string &plane) {
+std::string WOGMission::cockpitFromTable(const std::string &plane) {
     static const char *WOGPLANES[5] = {
         "PUP",
         "CAMEL",
@@ -206,69 +206,8 @@ float WOGMission::minAirSpeed(SCPlane *plane) {
     return wogPlane->stallSpeed();
 }
 
-void WOGMission::createAiPlane(SCMissionActors *actor) {
-    MISN_PART *part = actor->object;
-    actor->pilot = new WOGPilot();
-    actor->pilot->actor = actor;
-    actor->plane = this->createPlane(part);
-    actor->plane->yaw = (360 - part->azymuth) * 10.0f;
-    for (auto &sys : actor->object->entity->sysm) {
-        for (auto &subsys : sys.second) {
-            actor->plane->system_health[sys.first][subsys.first] = subsys.second;
-        }
-    }
-    part->weapon_load.shrink_to_fit();
-    if (part->weapon_load.size() > 0) {
-        std::string weapon_path_name = Assets.object_root_path + part->weapon_load + ".IFF";
-        std::transform(weapon_path_name.begin(), weapon_path_name.end(), weapon_path_name.begin(), ::toupper);
-        TreEntry *weapon_entry = Assets.GetEntryByName(weapon_path_name.c_str());
-        part->entity->weaps.clear();
-        part->entity->weaps.shrink_to_fit();
-        part->entity->parseREAL_OBJT_JETP(weapon_entry->data, weapon_entry->size);
-    }
-    actor->plane->object = part;
-    actor->plane->InitLoadout();
-    actor->plane->pilot = actor;
-
-    if (abs(this->area->getY(part->position.x, part->position.z) - part->position.y) <= 10) {
-        part->position.y = this->area->getY(part->position.x, part->position.z);
-    }
-    float ground = this->area->getY(part->position.x, part->position.z);
-    actor->plane->on_ground = part->speed == 0;
-    if (part->position.y - ground > 10.0f) {
-        actor->plane->on_ground = false;
-    }
-    if (part->position.y < ground) {
-        actor->plane->on_ground = true;
-    }
-    if (actor->plane->on_ground) {
-        if (actor->plane->GetWheel() == 0) {
-            actor->plane->SetWheel();
-        }
-    }
-    if (!actor->plane->on_ground) {
-        actor->plane->SetThrottle(100);
-        actor->pilot->target_climb = (int)(part->position.y);
-        actor->plane->vz = -20;
-        float spawn_yaw = tenthOfDegreeToRad(actor->plane->yaw);
-        float spawn_speed = (float)part->speed;
-        // départ en vol : au moins la vitesse de décrochage le long du nez
-        float min_air_speed = this->minAirSpeed(actor->plane);
-        if (spawn_speed < min_air_speed) {
-            printf("WOGMission: %s part en vol a %.0f m d'altitude, vitesse %.1f m/s portee a %.1f m/s\n", part->member_name.c_str(), part->position.y - ground, spawn_speed, min_air_speed);
-            spawn_speed = min_air_speed;
-        }
-        actor->plane->velocity = Vector3D(-sinf(spawn_yaw) * spawn_speed, 0.0f, -cosf(spawn_yaw) * spawn_speed);
-        actor->pilot->target_azimut = actor->plane->azimuthf / 10.0f;
-        actor->pilot->target_speed = -20;
-    } else {
-        actor->plane->SetThrottle(0);
-        actor->pilot->target_climb = 0;
-        actor->plane->vz = 0;
-        actor->pilot->target_azimut = actor->plane->azimuthf / 10.0f;
-        actor->pilot->target_speed = 0;
-    }
-    actor->pilot->plane = actor->plane;
+SCPilot *WOGMission::createPilot() {
+    return new WOGPilot();
 }
 
 void WOGMission::loadMission() {
@@ -392,33 +331,7 @@ void WOGMission::loadMission() {
                     }
                     this->actors.push_back(actor);
                 } else if (actor->profile != nullptr && cast->actor == "PLAYER") {
-                    // avion de Wings of Glory (createPlane)
-                    actor->plane = this->createPlane(part);
-                    for (auto &sys : actor->object->entity->sysm) {
-                        for (auto &subsys : sys.second) {
-                            actor->plane->system_health[sys.first][subsys.first] = subsys.second;
-                        }
-                    }
-                    actor->plane->yaw = (360 - part->azymuth) * 10.0f;
-                    actor->plane->simple_simulation = false;
-                    part->weapon_load.shrink_to_fit();
-                    if (part->weapon_load.size() > 0) {
-                        std::string weapon_path_name = Assets.object_root_path + part->weapon_load + ".IFF";
-                        std::transform(weapon_path_name.begin(), weapon_path_name.end(), weapon_path_name.begin(), ::toupper);
-                        TreEntry *weapon_entry = Assets.GetEntryByName(weapon_path_name.c_str());
-                        part->entity->weaps.clear();
-                        part->entity->weaps.shrink_to_fit();
-                        part->entity->parseREAL_OBJT_JETP(weapon_entry->data, weapon_entry->size);
-                        printf("MISSION: emport impose du joueur %s\n", part->weapon_load.c_str());
-                    }
-                    actor->plane->object = part;
-                    actor->plane->InitLoadout();
-                    actor->plane->pilot = actor;
-                    this->actors.push_back(actor);
-                    this->player = actor;
-                    
-                    part->entity->cockpit_name = cockpitName(part->member_name);
-                    actor->on_nav_map = true;
+                    this->createPlayer(actor);
                 } else {
                     this->actors.push_back(actor);
                 }
