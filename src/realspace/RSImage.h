@@ -43,6 +43,7 @@ public:
     void SetPalette(VGAPalette* palette);
     void ClearContent(void);
     void GetNextFrame();
+    void finishAnimation();
     Texture* GetTexture(void);
     void SyncTexture(void);
     uint8_t* GetData(void);

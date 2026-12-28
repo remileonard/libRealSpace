@@ -103,6 +103,11 @@ void RSImage::GetNextFrame() {
         Renderer.uploadTextureContentToGPU(&texture);
     }
 }
+void RSImage::finishAnimation() {
+    if (this->current_frame != 1) {
+        this->GetNextFrame();
+    }
+}
 void RSImage::SetPalette(VGAPalette* palette){
     this->palette = palette;
     dirty = true;

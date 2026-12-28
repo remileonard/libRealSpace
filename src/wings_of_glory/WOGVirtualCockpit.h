@@ -19,6 +19,8 @@ protected:
     std::unordered_map<WOGCockpitInstrument *, FrameBuffer *> instrument_framebuffers;
     bool traced{ false };
     bool comm_shown{ false };
+    RSEntity *gun_model{ nullptr };
+    bool gun_firing{ false };
 
     Vector3D modelOffset(const VirtualCockpitContext &ctx);
     void drawModel(const VirtualCockpitContext &ctx) override;

@@ -13,6 +13,7 @@ WOGVirtualCockpit::~WOGVirtualCockpit() {
         delete entry.second;
     }
     this->instrument_framebuffers.clear();
+    Renderer.setModelAnimated(this->gun_model, true);
 }
 
 // Cockpit_Update_50728 : modèle à la position de l'avion + REAL / INFO, caméra à la position de l'avion + œil de la vue ;
@@ -34,6 +35,13 @@ void WOGVirtualCockpit::drawModel(const VirtualCockpitContext &ctx) {
     if (def == nullptr || def->REAL.OBJS == nullptr) {
         return;
     }
+    bool firing = this->wog_cockpit->is_shooting && ctx.plane->object->alive;
+    if (firing != this->gun_firing) {
+        printf("WOGVirtualCockpit: animation des mitrailleuses %s\n", firing ? "en marche" : "arretee");
+        this->gun_firing = firing;
+    }
+    this->gun_model = def->REAL.OBJS;
+    Renderer.setModelAnimated(this->gun_model, firing);
     Renderer.drawModel(def->REAL.OBJS, Renderer.lodLevel, this->cockpit_pos, this->cockpit_rot, this->modelOffset(ctx));
 }
 

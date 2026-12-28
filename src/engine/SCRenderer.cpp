@@ -1161,9 +1161,14 @@ void SCRenderer::drawModel(RSEntity *object, size_t lodLevel) {
         currentLodLevel = object->NumLods() - 1;
     }
     
+    bool still = this->still_models.count(object) != 0;
     for (auto img: object->images) {
         if (img->nbframes > 1) {
-            img->GetNextFrame();
+            if (still) {
+                img->finishAnimation();
+            } else {
+                img->GetNextFrame();
+            }
         }
     }
     
@@ -1225,6 +1230,14 @@ int SCRenderer::nearestPaletteColour(int r, int g, int b) {
 }
 
 void SCRenderer::setLight(Point3D *l) { this->light = *l; }
+
+void SCRenderer::setModelAnimated(RSEntity *object, bool animated) {
+    if (animated) {
+        this->still_models.erase(object);
+    } else {
+        this->still_models.insert(object);
+    }
+}
 
 void SCRenderer::setObjectLight(int ambient_weight, int light_weight, int c0, int c1, int c2) {
     float total = (float)(ambient_weight + light_weight);

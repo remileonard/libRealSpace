@@ -334,11 +334,13 @@ private:
     void addStats(const r4::render::RenderStats &s);
     std::shared_ptr<r4::assets::Model> convert(RSEntity *object);
     r4::scene::NodePtr upload(RSEntity *object, const std::shared_ptr<r4::assets::Model> &model);
+    r4::scene::NodePtr stillModelOf(RSEntity *object);
     r4bridge::Lighting objectLighting() const;
     void applyTerrainLod();
 
     std::unique_ptr<r4::render::Renderer> renderer_;
     std::unordered_map<RSEntity *, r4::scene::NodePtr> models_;
+    std::unordered_map<RSEntity *, r4::scene::NodePtr> stillModels_;
     struct ObjectTexture {
         std::weak_ptr<r4::render::MaterialInstance> material;
         r4::gpu::TextureHandle textured;

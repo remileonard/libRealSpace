@@ -260,6 +260,7 @@ void R4Renderer::release() {
     plainTextures_.clear();
     skyPlace_.reset();
     models_.clear();
+    stillModels_.clear();
     replacements_.clear();
     terrain_.reset();
     overlay_.reset();
@@ -446,6 +447,7 @@ void R4Renderer::setObjectLight(int ambient_weight, int light_weight, int c0, in
     if (ambient != object_light_ambient || share != object_light_share) {
         flush();
         models_.clear();
+        stillModels_.clear();
     }
 }
 
@@ -489,6 +491,7 @@ void R4Renderer::applyTerrainLod() {
 void R4Renderer::noShadows(RSEntity *object) {
     if (object && unshadowed_.insert(object).second) {
         models_.erase(object);
+        stillModels_.erase(object);
     }
 }
 
@@ -708,6 +711,7 @@ void R4Renderer::metalDetail(RSEntity *object, bool on) {
         metal_.erase(object);
     }
     models_.erase(object);
+    stillModels_.erase(object);
 }
 
 std::shared_ptr<r4::assets::Model> R4Renderer::convert(RSEntity *object) {
@@ -890,6 +894,24 @@ r4::scene::NodePtr R4Renderer::modelOf(RSEntity *object) {
     return upload(object, convert(object));
 }
 
+r4::scene::NodePtr R4Renderer::stillModelOf(RSEntity *object) {
+    auto it = stillModels_.find(object);
+    if (it != stillModels_.end()) {
+        return it->second;
+    }
+    modelOf(object);
+    std::shared_ptr<r4::assets::Model> model = convert(object);
+    if (model) {
+        for (r4::assets::Material &material : model->materials) {
+            material.framesPerSecond = 0.0f;
+        }
+    }
+    r4::scene::NodePtr node = upload(object, model);
+    stillModels_.emplace(object, node);
+    std::printf("[R4Renderer] %s: modele aux textures arretees prepare\n", object->name.c_str());
+    return node;
+}
+
 void R4Renderer::preloadModels(const std::vector<RSEntity *> &objects) {
     std::vector<RSEntity *> missing;
     for (RSEntity *object : objects) {
@@ -929,6 +951,7 @@ void R4Renderer::useArea(RSArea *area, const std::vector<r4::Vec3> *keepOut) {
     if (area != area_) {
         // a new mission can free its entities and make others at the same addresses
         models_.clear();
+        stillModels_.clear();
         unshadowed_.clear();
         terrain_.reset();
         overlay_.reset();
@@ -1104,7 +1127,7 @@ void R4Renderer::placeModel(RSEntity *object, const r4::Mat4 &matrix) {
     if (!renderer_ || !object || object->vertices.empty()) {
         return;
     }
-    if (r4::scene::NodePtr node = modelOf(object)) {
+    if (r4::scene::NodePtr node = still_models.count(object) != 0 ? stillModelOf(object) : modelOf(object)) {
         items_.push_back({node, matrix});
     }
 }
