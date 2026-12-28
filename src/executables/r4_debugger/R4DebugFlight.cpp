@@ -2658,8 +2658,8 @@ void R4DebugFlight::uiMissionLoading(r4::ui::Context &gui) {
         }
         gui.select("Tactical Operation", this->to_mission_index_, to_missions);
         if (gui.button("Load TO Mission")) {
-            this->strike_->Assets.navmap_filename = "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF";
-            this->strike_->Assets.navmap_add_filename = "..\\..\\DATA\\COCKPITS\\NAVMAP2.IFF";
+            this->strike_->Assets.navmap_filename = "..\\..\\DATA\\COCKPITS\\NAVMAP2.IFF";
+            this->strike_->Assets.navmap_add_filename = "";
             printf("R4DEBUG: chargement de la mission %s\n", kToMissions[this->to_mission_index_]);
             this->strike_->setMission((char *)kToMissions[this->to_mission_index_]);
         }
