@@ -729,6 +729,9 @@ void SCStrike::updateEndPanel(SCFlightOptions::ExitMode mode) {
     if (this->end_panel_time < 0.0f) {
         return;
     }
+    if (this->flight_options != nullptr && this->flight_options->is_open) {
+        return;
+    }
     this->end_panel_time += GameTimer::getInstance().getDeltaTime();
     if (this->end_panel_time < 4.0f) {
         return;
@@ -757,7 +760,22 @@ void SCStrike::restartMission() {
     this->ejected_object = nullptr;
     this->autopilot_timeout = 0.0f;
     this->end_panel_time = -1.0f;
+    this->pause_simu = false;
+    this->autopilot = false;
+    this->mouse_control = false;
+    Game->direct_mouse_control = true;
+    this->zoom_cockpit = false;
+    this->pilote_lookat.x = 0;
+    this->pilote_lookat.y = 0;
+    this->external_linger = 0.0f;
+    this->crash_cam_distance = 20.0f;
+    this->crash_cam_travel = 0.1f;
+    this->eject_cam_y_offset = 15.0f;
+    this->eject_cam_z_offset = -20.0f;
+    Mixer.stopMusic();
     this->setMission(mission_name.c_str());
+    this->current_mission->startMusic();
+    printf("MISSION: %s redemarree, pause %d, cap %.1f, musique %d\n", mission_name.c_str(), this->pause_simu ? 1 : 0, this->player_plane->yaw / 10.0f, (int)this->current_mission->mission->mission_data.tune);
 }
 
 void SCStrike::keyRudderLeft() {
