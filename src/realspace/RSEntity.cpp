@@ -421,12 +421,17 @@ void RSEntity::parseREAL_OBJT_MISS_DATA(uint8_t *data, size_t size){
     this->missile_fuse_radius = bs.ReadUShort();
 }
 void RSEntity::parseREAL_OBJT_BOMB_DATA(uint8_t *data, size_t size) {
-    // PlayerComponent_LoadFieldsWithRetry_9FAD0 lit 5 octets sans borne de chunk : le DATA de la GBU-15 n'en a que 3
-    ByteStream bs(data, 5);
+    const int16_t lock_cone_rate_after_chunk = 0x4600;
+    ByteStream bs(data, size);
     this->bomb_guided = bs.ReadByte();
     this->bomb_arming_delay = bs.ReadByte();
     bs.ReadByte();
-    this->bomb_lock_cone_rate = bs.ReadShort();
+    if (size >= 5) {
+        this->bomb_lock_cone_rate = bs.ReadShort();
+    } else {
+        this->bomb_lock_cone_rate = lock_cone_rate_after_chunk;
+        printf("BOMB DATA: %s, chunk de %zu octets, vitesse du cone de verrouillage lue apres le chunk comme le jeu : %d deg/s\n", this->name.c_str(), size, this->bomb_lock_cone_rate);
+    }
 }
 void RSEntity::parseREAL_OBJT_DECY(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
@@ -1456,50 +1461,29 @@ void RSEntity::parseREAL_APPR_ANIM_INFO(uint8_t *data, size_t size) {
 }
 void RSEntity::parseREAL_APPR_ANIM_SEQU(uint8_t *data, size_t size) {}
 void RSEntity::parseREAL_APPR_ANIM_SHAP(uint8_t *data, size_t size) {
-    if (size < 1)
+    if (size < 1) {
         return;
-    RSImageSet *img_set = new RSImageSet();
-    PakArchive pak;
-    uint8_t* data2 = (uint8_t*) malloc(size);
-    memcpy(data2, data, size);
-    pak.InitFromRAM("SHAPE", data2, size);
-    if (pak.IsReady()) {
-        img_set->InitFromSubPakEntry(&pak);
-    } else {
-        // Images des débris (BLDGDEB*, GENDEB*) : le premier mot n'est pas la taille du bloc, que PakArchive exige ; le jeu ne lit que
-        // la table des décalages (mot bas, octet de poids fort ignoré : 193 pour ces fichiers), comme tools/sc_data.py.
-        uint8_t *shapes = data2;
-        size_t shapes_size = size;
-        if (size > 6 && data2[0] == 'L' && data2[1] == 'Z') {
-            LZBuffer lz;
-            size_t csize = 0;
-            shapes = lz.DecodeLZW(data2 + 6, size - 6, csize);
-            shapes_size = csize;
-        }
-        if (shapes != nullptr && shapes_size >= 8) {
-            uint32_t first = (shapes[4] | shapes[5] << 8 | shapes[6] << 16) & 0x00FFFFFF;
-            size_t count = first >= 4 ? (first - 4) / 4 : 0;
-            for (size_t i = 0; i < count && 4 + 4 * i + 3 < shapes_size; i++) {
-                const uint8_t *p = shapes + 4 + 4 * i;
-                uint32_t offset = (uint32_t)(p[0] | p[1] << 8 | p[2] << 16);
-                uint32_t end = (uint32_t)shapes_size;
-                if (i + 1 < count) {
-                    const uint8_t *q = shapes + 4 + 4 * (i + 1);
-                    end = (uint32_t)(q[0] | q[1] << 8 | q[2] << 16);
-                }
-                if (offset >= shapes_size || end > shapes_size || end <= offset) {
-                    continue;
-                }
-                RLEShape *shape = new RLEShape();
-                shape->init(shapes + offset, end - offset);
-                Point2D pos = {0, 0};
-                shape->SetPosition(&pos);
-                img_set->shapes.push_back(shape);
-                img_set->sequence.push_back((int)i);
-            }
-        }
-        printf("RSEntity: %s, images d'animation lues sans la taille du bloc : %zu\n", this->name.c_str(), img_set->shapes.size());
     }
+    ByteStream bs(data, size);
+    std::vector<uint8_t> magic = bs.ReadBytes(2);
+    PakEntry entry;
+    entry.data = (uint8_t *)malloc(size);
+    memcpy(entry.data, data, size);
+    entry.size = size;
+    entry.type = 0;
+    if (magic.size() == 2 && magic[0] == 'L' && magic[1] == 'Z') {
+        uint32_t announced = bs.ReadUInt32LE();
+        LZBuffer lz;
+        size_t csize = 0;
+        entry.data = lz.DecodeLZW(bs.GetPosition(), size - bs.GetCurrentPosition(), csize);
+        entry.size = csize;
+        if (csize != announced) {
+            printf("RSEntity: %s, images d'animation : %zu octets decompresses, %u annonces\n", this->name.c_str(), csize, announced);
+        }
+    }
+    RSImageSet *img_set = new RSImageSet();
+    img_set->InitFromPakEntry(&entry);
+    printf("RSEntity: %s, images d'animation : %zu images, %zu palettes\n", this->name.c_str(), img_set->sequence.size(), img_set->palettes.size());
     
     RSPalette palette;
     
@@ -1513,7 +1497,8 @@ void RSEntity::parseREAL_APPR_ANIM_SHAP(uint8_t *data, size_t size) {
         }
     }
 
-    for (auto img : img_set->shapes) {
+    for (size_t k = 0; k < img_set->sequence.size(); k++) {
+        RLEShape *img = img_set->shapes[k + 1];
         Texture *tex = new Texture();
         tex->width = img->GetWidth();
         tex->height = img->GetHeight();

@@ -204,6 +204,11 @@ void SCCockpit::init() {
             this->is_f16_cockpit = false;
         }
     }
+    if (cockpit_def == nullptr) {
+        cockpit_def = Assets.GetEntryByName("..\\..\\DATA\\OBJECTS\\F16-CKPT.IFF");
+        this->is_f16_cockpit = true;
+        printf("COCKPIT: %s sans cockpit (nom de cockpit '%s'), cockpit du F-16 utilise\n", player_plane->object->entity->name.c_str(), player_plane->object->entity->cockpit_name.c_str());
+    }
     if (cockpit_def != nullptr) {
         cockpit = new RSCockpit();
         cockpit->InitFromRam(cockpit_def->data, cockpit_def->size);
@@ -2206,6 +2211,9 @@ RLEShape *SCCockpit::plaqueFor(int text_width) {
 }
 
 void SCCockpit::drawStatus(Point2D pmfd_text, FrameBuffer *fb) {
+    if (this->cockpit == nullptr) {
+        return;
+    }
     RSPlaque &plaque = this->cockpit->PLAQ;
     RSFont *font = plaque.fontOfSize(PlaqueFontSize::wide);
     std::string text = this->status_text;
@@ -3167,6 +3175,9 @@ void SCCockpit::updateSunGlare(Vector3D look) {
 
 void SCCockpit::updateScreenEffect(Vector3D look, bool cockpit_view, float seconds) {
     this->screen_effect = ScreenEffect();
+    if (this->cockpit == nullptr) {
+        return;
+    }
     if (!this->cockpit->has_fade || !cockpit_view) {
         this->glare_visible = false;
         return;

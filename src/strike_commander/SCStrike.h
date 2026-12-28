@@ -132,7 +132,6 @@ protected:
     void setThrottlePreset(int throttle);
     void sendCommRadioMessage(int message);
     void renderVirtualCockpit();
-    void initCockpit();
     void autopilotCompute();
     void applyArrivalPoint(Vector3D reached);
     bool alreadyNear(Vector3D destination);
@@ -261,6 +260,7 @@ protected:
     virtual void keySpecKey1();
     virtual void keySpecKey2();
 public:
+    void initCockpit();
     float verticalOffset{0.45f};
     bool player_loadout{false};
     

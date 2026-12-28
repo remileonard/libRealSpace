@@ -17,19 +17,27 @@ void RSImageSet::InitFromPakEntry(PakEntry *entry) {
     ByteStream index(entry->data, entry->size);
 
     uint32_t palettesOffset = index.ReadUInt32LE();
-    uint32_t firstImageOffset = index.ReadUInt32LE();
+    uint32_t firstImageOffset = index.ReadUInt32LE() & 0x00FFFFFF;
     std::vector<uint32_t> imageOffsets;
     imageOffsets.push_back(firstImageOffset);
     while (index.GetCurrentPosition() < firstImageOffset) {
-        uint32_t imageOffset = index.ReadUInt32LE();
+        uint32_t imageOffset = index.ReadUInt32LE() & 0x00FFFFFF;
         imageOffsets.push_back(imageOffset);
     }
     RLEShape *shape = RLEShape::GetEmptyShape();
     this->shapes.push_back(shape);
     for (size_t i = 0; i < imageOffsets.size(); i++) {
         uint32_t imageOffset = imageOffsets[i];
+        if (imageOffset >= entry->size) {
+            printf("RSImageSet: image %zu au decalage %u, hors des %zu octets du bloc, ignoree\n", i, imageOffset, entry->size);
+            continue;
+        }
+        if (i < imageOffsets.size() - 1 && imageOffsets[i + 1] > entry->size) {
+            printf("RSImageSet: image %zu de %u a %u, coupee par la fin des %zu octets du bloc, ignoree\n", i, imageOffset, imageOffsets[i + 1], entry->size);
+            continue;
+        }
         size_t size = entry->size - imageOffset;
-        if (i < imageOffsets.size() - 1) {
+        if (i < imageOffsets.size() - 1 && imageOffsets[i + 1] > imageOffset) {
             size = imageOffsets[i+1] - imageOffset;
         }
         uint8_t *currImage = entry->data + imageOffset;

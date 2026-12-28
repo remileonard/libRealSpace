@@ -54,21 +54,6 @@ std::shared_ptr<r4::scene::LOD> rangeOf(r4::scene::Group &node) {
     return lod;
 }
 
-// the height of the origin of a plane above the bottom of its body and of its wheels down (the last child of the wheels, as
-// SCPlane::wheel_index at 5): the physics puts its origin on groundlevel
-float clearanceOf(const RSEntity *entity) {
-    float lowest = 0.0f;
-    for (const Point3D &v : entity->vertices) {
-        lowest = std::min(lowest, v.y);
-    }
-    const size_t wheels = std::min<size_t>(5, entity->chld.size() > 0 ? entity->chld.size() - 1 : 0);
-    if (wheels > 0 && entity->chld[wheels]->objct != nullptr) {
-        for (const Point3D &v : entity->chld[wheels]->objct->vertices) {
-            lowest = std::min(lowest, v.y);
-        }
-    }
-    return -lowest;
-}
 
 std::shared_ptr<r4::scene::Group> group(const char *name) {
     auto g = r4::scene::make<r4::scene::Group>();
@@ -85,6 +70,22 @@ R4Renderer *activeRenderer() {
 }
 
 } // namespace
+
+// the height of the origin of a plane above the bottom of its body and of its wheels down (the last child of the wheels, as
+// SCPlane::wheel_index at 5): the physics puts its origin on groundlevel
+float clearanceOf(const RSEntity *entity) {
+    float lowest = 0.0f;
+    for (const Point3D &v : entity->vertices) {
+        lowest = std::min(lowest, v.y);
+    }
+    const size_t wheels = std::min<size_t>(5, entity->chld.size() > 0 ? entity->chld.size() - 1 : 0);
+    if (wheels > 0 && entity->chld[wheels]->objct != nullptr) {
+        for (const Point3D &v : entity->chld[wheels]->objct->vertices) {
+            lowest = std::min(lowest, v.y);
+        }
+    }
+    return -lowest;
+}
 
 R4Mission::R4Mission(std::string missionName, std::unordered_map<std::string, RSEntity *> *objCache) : SCMission(missionName, objCache) {
     world_ = group("mission (libRealSpace axes)");

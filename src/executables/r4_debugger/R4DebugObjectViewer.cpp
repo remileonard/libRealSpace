@@ -42,6 +42,7 @@ const float kAniso[] = {
     16.0f,
 };
 constexpr size_t kHistory = 240;
+constexpr float kAnimationFrameSeconds = 7.0f * TUNED_FRAME_SECONDS;
 
 std::string fmt(const char *f, ...) {
     char buf[256];
@@ -304,6 +305,10 @@ R4DebugObjectViewer::~R4DebugObjectViewer() {
         this->device_->destroyTexture(t.texture);
     }
     this->thumbs_.clear();
+    for (Thumb &t : this->animation_frames_) {
+        this->device_->destroyTexture(t.texture);
+    }
+    this->animation_frames_.clear();
     this->world_.reset();
     this->top_.reset();
     this->root_.reset();
@@ -499,6 +504,7 @@ void R4DebugObjectViewer::loadObject(int index) {
         group->addChild(this->renderer_->upload(*this->model_, &this->model_nodes_));
     }
     this->makeTurrets(*group);
+    this->makeAnimationFrames(*group);
     this->root_ = group;
     this->load_ms_ = (SDL_GetPerformanceCounter() - t0) * 1000.0 / SDL_GetPerformanceFrequency();
     this->bounds_ = this->root_->bounds();
@@ -547,6 +553,118 @@ void R4DebugObjectViewer::loadObject(int index) {
         this->thumbs_.push_back(thumb);
     }
     printf("R4DebugObjectViewer: %s, %zu vertices, %zu triangles, %.1f ms\n", o.label.c_str(), this->model_vertices_, this->model_triangles_, this->load_ms_);
+}
+
+void R4DebugObjectViewer::makeAnimationFrames(r4::scene::Group &parent) {
+    for (Thumb &t : this->animation_frames_) {
+        this->device_->destroyTexture(t.texture);
+    }
+    this->animation_frames_.clear();
+    for (size_t k = 0; k < this->entity_->animations.size(); k++) {
+        Texture *tex = this->entity_->animations[k];
+        if (tex == nullptr || tex->data == nullptr || tex->width == 0 || tex->height == 0) {
+            continue;
+        }
+        r4::assets::Image im;
+        im.width = (int)tex->width;
+        im.height = (int)tex->height;
+        im.channels = 4;
+        im.clampS = true;
+        im.clampT = true;
+        im.pixels.assign(tex->data, tex->data + (size_t)im.width * im.height * 4);
+        Thumb frame;
+        frame.name = fmt("frame %zu", k + 1);
+        frame.width = im.width;
+        frame.height = im.height;
+        frame.frames = 1;
+        frame.texture = this->renderer_->uploadImage(im, false);
+        this->animation_frames_.push_back(frame);
+    }
+    this->animation_size_ = this->entity_->entity_type == EntityType::debris && this->entity_->anim_size > 0.0f ? this->entity_->anim_size : 50.0f;
+    printf("R4DebugObjectViewer: %s, animation de %zu images (%zu dans l'objet), panneau de %.0f m, %.3f s par image\n", this->entity_->name.c_str(), this->animation_frames_.size(), this->entity_->animations.size(), this->animation_size_, kAnimationFrameSeconds);
+    if (this->animation_frames_.empty()) {
+        return;
+    }
+    const float h = this->animation_size_ * 0.5f;
+    r4::assets::Mesh quad;
+    quad.name = "animation";
+    r4::assets::Vertex corner;
+    corner.normal = -r4::axes::kForward;
+    corner.position = r4::Vec3(-h, 0.0f, -h);
+    corner.uv = r4::Vec2(0.0f, 1.0f);
+    quad.vertices.push_back(corner);
+    corner.position = r4::Vec3(h, 0.0f, -h);
+    corner.uv = r4::Vec2(1.0f, 1.0f);
+    quad.vertices.push_back(corner);
+    corner.position = r4::Vec3(h, 0.0f, h);
+    corner.uv = r4::Vec2(1.0f, 0.0f);
+    quad.vertices.push_back(corner);
+    corner.position = r4::Vec3(-h, 0.0f, h);
+    corner.uv = r4::Vec2(0.0f, 0.0f);
+    quad.vertices.push_back(corner);
+    quad.indices = {
+        0,
+        1,
+        2,
+        0,
+        2,
+        3
+    };
+    quad.computeBounds();
+    std::shared_ptr<r4::render::GpuMesh> mesh = this->renderer_->uploadMesh(quad);
+    r4::assets::Material material;
+    material.name = "animation";
+    material.shading = r4::assets::Shading::UNLIT;
+    material.diffuse = {
+        1,
+        1,
+        1,
+        1
+    };
+    material.alpha = r4::assets::AlphaMode::MASK;
+    material.doubleSided = true;
+    material.castShadows = false;
+    material.receiveShadows = false;
+    auto frames = r4::scene::make<r4::scene::Switch>();
+    frames->setName("animation frames");
+    std::vector<float> times;
+    for (const Thumb &frame : this->animation_frames_) {
+        auto geode = r4::scene::make<r4::scene::Geode>();
+        geode->setName(frame.name);
+        geode->addDrawable({ mesh, this->renderer_->createMaterial(material, frame.texture) });
+        frames->addChild(geode);
+        times.push_back(kAnimationFrameSeconds);
+    }
+    frames->setSequence(times, false, 0);
+    auto billboard = r4::scene::make<r4::scene::Billboard>();
+    billboard->setName("animation");
+    billboard->setMode(r4::scene::Billboard::Mode::Point);
+    billboard->addChild(frames);
+    parent.addChild(billboard);
+}
+
+size_t R4DebugObjectViewer::animationFrame() const {
+    if (this->animation_frames_.empty()) {
+        return 0;
+    }
+    return (size_t)(SDL_GetTicks() / 1000.0f / kAnimationFrameSeconds) % this->animation_frames_.size();
+}
+
+void R4DebugObjectViewer::animationPanel(r4::ui::Context &gui) {
+    if (this->mode_ != 0 || this->animation_frames_.empty()) {
+        return;
+    }
+    if (!gui.section(fmt("Animation (%zu frames)", this->animation_frames_.size()).c_str(), this->open_animation_)) {
+        return;
+    }
+    size_t shown = this->animationFrame();
+    const Thumb &current = this->animation_frames_[shown];
+    gui.label(fmt("%s / %zu  %dx%d", current.name.c_str(), this->animation_frames_.size(), current.width, current.height).c_str(), r4::ui::Font::SMALL);
+    gui.image(current.texture, (float)current.width / current.height, 160);
+    for (const Thumb &frame : this->animation_frames_) {
+        gui.label(fmt("%s  %dx%d", frame.name.c_str(), frame.width, frame.height).c_str(), r4::ui::Font::SMALL);
+        gui.image(frame.texture, (float)frame.width / frame.height, 80);
+    }
 }
 
 void R4DebugObjectViewer::selectObject(int index) {
@@ -2021,5 +2139,6 @@ void R4DebugObjectViewer::viewPanel(r4::ui::Context &gui, r4::ui::Rect area) {
             gui.image(t.texture, (float)t.width / t.height, 80);
         }
     }
+    this->animationPanel(gui);
     gui.endPanel();
 }

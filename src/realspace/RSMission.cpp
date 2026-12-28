@@ -262,10 +262,14 @@ void RSMission::parseMISN_CAST(uint8_t *data, size_t size) {
 void RSMission::paseMissionScript(uint8_t *data, size_t size) {
     std::vector<PROG> *prog;
     prog = new std::vector<PROG>();
-    for (int i = 0; i < size; i=i+2) {
+    ByteStream stream(data, size);
+    if (size % 2 != 0) {
+        printf("PROG: chunk de %zu octets, dernier octet ignore\n", size);
+    }
+    for (size_t i = 0; i + 1 < size; i = i + 2) {
         PROG tmp;
-        tmp.opcode = data[i];
-        tmp.arg = data[i+1];
+        tmp.opcode = stream.ReadByte();
+        tmp.arg = stream.ReadByte();
         if (tmp.opcode == 0x00 && tmp.arg == 0x00) {
             //if (prog->size() > 0) {
                 this->mission_data.prog.push_back(prog);

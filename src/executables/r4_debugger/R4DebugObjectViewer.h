@@ -72,6 +72,9 @@ private:
     void turretPanel(r4::ui::Context &gui);
     void drawTurretArcs(r4::ui::Context &gui);
     void listObjects();
+    void makeAnimationFrames(r4::scene::Group &parent);
+    size_t animationFrame() const;
+    void animationPanel(r4::ui::Context &gui);
     void loadObject(int index);
     void selectObject(int index);
     void loadWorld(int index);
@@ -161,6 +164,8 @@ private:
     r4::Sphere bounds_;
     r4bridge::Lighting lighting_;
     std::vector<Thumb> thumbs_;
+    std::vector<Thumb> animation_frames_;
+    float animation_size_{ 0.0f };
     size_t model_vertices_{ 0 };
     size_t model_triangles_{ 0 };
     double load_ms_{ 0.0 };
@@ -215,6 +220,7 @@ private:
     bool open_perf_{ true };
     bool open_object_{ true };
     bool open_textures_{ false };
+    bool open_animation_{ true };
     bool open_world_{ true };
     bool open_parts_{ false };
     bool open_map_objects_{ false };

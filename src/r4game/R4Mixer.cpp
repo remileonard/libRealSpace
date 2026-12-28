@@ -306,6 +306,10 @@ void R4Mixer::update() {
     r4::audio::Listener &listener = context_->listener();
     const r4::Vec3 before = listener.position();
     if (Camera *camera = SCRenderer::getInstance().getCamera()) {
+        const Point3D position = camera->getPosition();
+        if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z)) {
+            std::printf("R4Mixer: position de la camera non numerique (%f %f %f) donnee a l'ecouteur\n", position.x, position.y, position.z);
+        }
         listener.setPose(vec(camera->getPosition()), vec(camera->getForward()), vec(camera->getUp()));
     }
     // a change of view moves the camera far in one frame: no Doppler effect from it

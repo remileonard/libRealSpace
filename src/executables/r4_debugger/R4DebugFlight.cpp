@@ -9,6 +9,7 @@
 #include "../../strike_commander/SCAIBrain.h"
 #include "../../engine/gametimer.h"
 #include "../../r4game/R4Renderer.h"
+#include "../../r4game/R4Mission.h"
 #include "../../pacific_strike/PSGameFlowParser.h"
 #include "../../wings_of_glory/WOGGameFlowParser.h"
 
@@ -1727,12 +1728,48 @@ void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
         new_plane->object->entity = plane_to_load;
         new_plane->yaw = this->strike_->player_plane->yaw;
         new_plane->pilot = this->strike_->player_plane->pilot;
+        SCPlane *previous = this->strike_->player_plane;
+        new_plane->on_ground = previous->on_ground;
+        new_plane->velocity = previous->velocity;
+        new_plane->vx = previous->vx;
+        new_plane->vy = previous->vy;
+        new_plane->vz = previous->vz;
+        new_plane->pitch = previous->pitch;
+        new_plane->roll = previous->roll;
+        new_plane->azimuthf = previous->azimuthf;
+        new_plane->elevationf = previous->elevationf;
+        new_plane->twist = previous->twist;
+        new_plane->wheels = previous->wheels;
+        new_plane->flaps = previous->flaps;
+        new_plane->spoilers = previous->spoilers;
+        new_plane->SetThrottle(previous->GetThrottle());
+        new_plane->ground_clearance = clearanceOf(plane_to_load);
+        if (previous->on_ground) {
+            float rest = this->strike_->current_mission->area->getY(new_plane->x, new_plane->z) + new_plane->ground_clearance;
+            new_plane->y = rest;
+            new_plane->object->position.y = rest;
+        }
+        printf("R4DEBUG: hauteur des roues %.2f m (avion precedent %.2f m), altitude %.2f\n", new_plane->ground_clearance, previous->ground_clearance, new_plane->y);
+        printf("R4DEBUG: etat repris de l'avion precedent : %s, vitesse %.1f (%.1f %.1f %.1f), gaz %d, train %d, volets %d, aerofreins %d, cap %.1f, tangage %.1f, roulis %.1f\n", previous->on_ground ? "au sol" : "en vol", previous->velocity.Length(), previous->vx, previous->vy, previous->vz, previous->GetThrottle(), previous->wheels, previous->flaps, previous->spoilers, previous->yaw, previous->pitch, previous->roll);
         new_plane->InitLoadout();
+        for (auto &sys : plane_to_load->sysm) {
+            for (auto &subsys : sys.second) {
+                new_plane->system_health[sys.first][subsys.first] = subsys.second;
+            }
+        }
+        SCPlane *old_plane = this->strike_->player_plane;
+        for (auto weapon : old_plane->weaps_object) {
+            this->strike_->current_mission->onWeaponRemoved(weapon);
+        }
+        printf("R4DEBUG: ancien avion retire (%zu armes en vol retirees de la mission)\n", old_plane->weaps_object.size());
         this->strike_->player_plane = new_plane;
         this->strike_->current_mission->player->plane = this->strike_->player_plane;
-        this->strike_->cockpit->player_plane = this->strike_->player_plane;
-        this->strike_->cockpit->init();
+        this->strike_->current_mission->player->health = plane_to_load->health;
+        delete old_plane;
+        this->strike_->initCockpit();
+        printf("R4DEBUG: cockpit reconstruit, %zu systemes, vie %d\n", plane_to_load->sysm.size(), (int)this->strike_->current_mission->player->health);
         printf("R4DEBUG: avion %s charge (modele de vol %s)\n", this->plane_name_.c_str(), sim_types[this->sim_type_].c_str());
+        printf("R4DEBUG: %s, masse %.1f, carburant %.1f, poussee %.1f, surface %.2f, envergure %.2f, position %.1f %.1f %.1f, cap %.1f, vitesse %.2f, cockpit %s\n", this->plane_name_.c_str(), weight, fuel, thrust, surface, envergure, new_plane->x, new_plane->y, new_plane->z, new_plane->yaw, new_plane->vz, this->strike_->cockpit->cockpit != nullptr ? "oui" : "non");
     }
     text(gui, fmt("Plane name: %s", this->plane_name_.c_str()));
     text(gui, fmt("Envergure: %.2f", this->plane_envergure_));

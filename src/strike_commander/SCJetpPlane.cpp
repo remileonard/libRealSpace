@@ -306,13 +306,21 @@ void SCJetpPlane::computeLift() {
     float k_lift = this->lift_gain * this->g_wing * this->dynamic_pressure;
     this->lift_force = hard_stall ? 0.0f : k_lift * this->alpha_eff_deg;
     Vector3D dirLift(0.0f, -this->vz, this->vy); // perpendiculaire a la vitesse, plan vertical corps
-    dirLift.Normalize();
+    if (dirLift.Length() > 0.0f) {
+        dirLift.Normalize();
+    } else {
+        printf("JETP: direction de portance nulle (vitesse corps %.2f %.2f %.2f), portance nulle\n", this->vx, this->vy, this->vz);
+    }
     this->lift_vector = dirLift * this->lift_force;
 
     float k_side = this->sideForceFactor() * this->lift_gain * this->dynamic_pressure;
     float sideForce = side_stall ? 0.0f : k_side * this->beta_deg;
     Vector3D dirSide(-this->vz, 0.0f, this->vx); // perpendiculaire a la vitesse, plan horizontal corps
-    dirSide.Normalize();
+    if (dirSide.Length() > 0.0f) {
+        dirSide.Normalize();
+    } else {
+        printf("JETP: direction laterale nulle (vitesse corps %.2f %.2f %.2f), force laterale nulle\n", this->vx, this->vy, this->vz);
+    }
     this->side_vector = dirSide * sideForce;
 
     if (this->wrecked && !this->keepsLiftWhenWrecked()) {
