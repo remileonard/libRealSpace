@@ -75,6 +75,19 @@ void WOGVirtualCockpit::updateInstruments(const VirtualCockpitContext &ctx) {
         }
         this->addPanel(fb, quad);
     }
+    bool has_comm = this->cockpit->comm_framebuffer != nullptr && this->renderComm();
+    if (has_comm) {
+        std::vector<Vector3D> comm;
+        comm.push_back(Vector3D(3.0f, -0.467f, -0.964f));
+        comm.push_back(Vector3D(3.0f, -0.467f, 0.964f));
+        comm.push_back(Vector3D(3.0f, -0.545f, 0.964f));
+        comm.push_back(Vector3D(3.0f, -0.545f, -0.964f));
+        this->addPanel(this->cockpit->comm_framebuffer, comm);
+    }
+    if (has_comm != this->comm_shown) {
+        printf("WOGVirtualCockpit: message radio %s\n", has_comm ? "affiche" : "retire");
+        this->comm_shown = has_comm;
+    }
     if (!this->traced) {
         printf("WOGVirtualCockpit: decalage du modele par rapport a l'oeil (nez %.3f, haut %.3f, envergure %.3f) m\n", offset.x, offset.y, offset.z);
         printf("WOGVirtualCockpit: modele REAL a (%.3f, %.3f, %.3f) m de l'avion, oeil de la vue 0 a (%.3f, %.3f, %.3f) m\n", def->model_offset.x, def->model_offset.y, def->model_offset.z, def->views.empty() ? 0.0f : def->views[0].eye.x, def->views.empty() ? 0.0f : def->views[0].eye.y, def->views.empty() ? 0.0f : def->views[0].eye.z);

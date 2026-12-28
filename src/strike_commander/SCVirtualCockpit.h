@@ -42,6 +42,8 @@ public:
     void beginFrame();
     void render(const VirtualCockpitContext &ctx);
     void releaseTextures();
+    bool prepareOutsideMessages();
+    void renderOutsideMessages(Camera *camera);
 
 protected:
     SCRenderer &Renderer = SCRenderer::getInstance();
@@ -86,6 +88,8 @@ private:
     std::unordered_map<FrameBuffer *, Texture *> textures;
     std::vector<Panel> panels;
     bool instruments_dirty{true};
+    Texture *outside_messages{nullptr};
+    bool outside_messages_shown{false};
 
     Texture *uploadFramebuffer(FrameBuffer *fb);
     void drawPanel(const Panel &panel, const VirtualCockpitContext &ctx);

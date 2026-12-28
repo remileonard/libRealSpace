@@ -2323,6 +2323,7 @@ void SCStrike::runFrame(void) {
         worldFromLocal.v[3][2] = camPos.z;
         worldFromLocal.v[3][3] = 1.0f;
 
+        bool outside_messages = this->isOutsideCockpit() && this->virtual_cockpit != nullptr && this->virtual_cockpit->prepareOutsideMessages();
         bool screen_effect_updated = false;
         for (uint32_t eye = 0; eye < eyeCount; ++eye) {
             VRStereoEyeRenderInfo eyeInfo;
@@ -2342,6 +2343,9 @@ void SCStrike::runFrame(void) {
             camera->setCustomMatrices(eyeInfo.projection, eyeInfo.view);
             this->cockpit->is_3d_cockpit = true;
             renderScene(eyeInfo.width, eyeInfo.height, 0.0f, true);
+            if (outside_messages) {
+                this->virtual_cockpit->renderOutsideMessages(camera);
+            }
             this->drawEyeVeil(eyeInfo.view);
 
 			if (this->cockpit && this->cockpit->target) {

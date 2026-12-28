@@ -18,6 +18,7 @@ protected:
     WOGCockpit *wog_cockpit{ nullptr };
     std::unordered_map<WOGCockpitInstrument *, FrameBuffer *> instrument_framebuffers;
     bool traced{ false };
+    bool comm_shown{ false };
 
     Vector3D modelOffset(const VirtualCockpitContext &ctx);
     void drawModel(const VirtualCockpitContext &ctx) override;

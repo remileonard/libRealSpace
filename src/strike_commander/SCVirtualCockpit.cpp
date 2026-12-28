@@ -26,7 +26,46 @@ void SCVirtualCockpit::releaseTextures() {
         delete entry.second;
     }
     this->textures.clear();
+    this->outside_messages = nullptr;
     this->instruments_dirty = true;
+}
+
+bool SCVirtualCockpit::prepareOutsideMessages() {
+    this->outside_messages = nullptr;
+    if (this->cockpit->comm_framebuffer != nullptr && this->renderComm()) {
+        this->outside_messages = this->uploadFramebuffer(this->cockpit->comm_framebuffer);
+    }
+    bool shown = this->outside_messages != nullptr;
+    if (shown != this->outside_messages_shown) {
+        printf("VR: message %s en vue exterieure\n", shown ? "affiche" : "retire");
+        this->outside_messages_shown = shown;
+    }
+    return shown;
+}
+
+void SCVirtualCockpit::renderOutsideMessages(Camera *camera) {
+    if (this->outside_messages == nullptr) {
+        return;
+    }
+    const float distance = 4.0f;
+    const float drop = 1.05f;
+    const float half_width = 1.28f;
+    const float half_height = half_width * 13.0f / 320.0f;
+    Vector3D right = camera->getRight();
+    Vector3D up = camera->getUp();
+    Vector3D center = camera->getForward() * distance - up * drop;
+    std::vector<Vector3D> quad;
+    quad.push_back(center - right * half_width + up * half_height);
+    quad.push_back(center + right * half_width + up * half_height);
+    quad.push_back(center + right * half_width - up * half_height);
+    quad.push_back(center - right * half_width - up * half_height);
+    Vector3D position = {
+        camera->getPosition().x,
+        camera->getPosition().y,
+        camera->getPosition().z
+    };
+    Renderer.clearDepth();
+    Renderer.drawTexturedQuad(position, {0.0f, 0.0f, 0.0f}, quad, this->outside_messages);
 }
 
 void SCVirtualCockpit::render(const VirtualCockpitContext &ctx) {
