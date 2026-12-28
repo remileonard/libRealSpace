@@ -691,6 +691,9 @@ void SCMissionActors::onMissionUpdate(const MissionUpdateEvent &event) {
         this->weapons_shooted.clear();
     }
     if (this->is_destroyed == true && this->is_active == false) {
+        if (this->plane != nullptr && this != event.mission->player && (this->plane->crached || this->plane->on_ground)) {
+            this->plane->updateWreck();
+        }
         return;
     }
     if (this->object == nullptr) {
@@ -765,13 +768,17 @@ void SCMissionActors::onMissionUpdate(const MissionUpdateEvent &event) {
     ai_actor->object->azymuth = 360 - (uint16_t)(ai_actor->plane->azimuthf / 10.0f);
     ai_actor->object->roll = (uint16_t)(ai_actor->plane->twist / 10.0f);
     ai_actor->object->pitch = (uint16_t)(ai_actor->plane->elevationf / 10.0f);
-    if (ai_actor->is_destroyed == true && ai_actor->object->position.y < mission->area->getY(ai_actor->object->position.x, ai_actor->object->position.z)) {
+    bool below_ground = ai_actor->object->position.y < mission->area->getY(ai_actor->object->position.x, ai_actor->object->position.z);
+    if (ai_actor->is_destroyed == true && (below_ground || ai_actor->plane->crached || ai_actor->plane->on_ground)) {
         ai_actor->object->alive = false;
         ai_actor->is_active = false;
-        if (ai_actor->plane != nullptr) {
+        printf("ACTOR %s#%d detruit et au sol : desactive (sous le sol %d, ecrase %d, pose %d), %zu tirs en vol\n", ai_actor->actor_name.c_str(), ai_actor->actor_id, below_ground ? 1 : 0, ai_actor->plane->crached ? 1 : 0, ai_actor->plane->on_ground ? 1 : 0, ai_actor->plane->weaps_object.size());
+        if (below_ground) {
             ai_actor->plane->makeCrashCrater();
         }
-        mission->explosions.push_back(new SCExplosion(ai_actor->object->entity->explos->objct, ai_actor->object->position));
+        if (ai_actor->object->entity->explos != nullptr && ai_actor->object->entity->explos->objct != nullptr) {
+            mission->explosions.push_back(new SCExplosion(ai_actor->object->entity->explos->objct, ai_actor->object->position));
+        }
         mission->playEffect(SoundEffectIds::EXPLOSION_4, ai_actor->object->position);
         if (ai_actor->object->entity->destroyed_object != nullptr && ai_actor->plane == nullptr) {
             ai_actor->object->entity = ai_actor->object->entity->destroyed_object;

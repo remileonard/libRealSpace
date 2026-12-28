@@ -1925,14 +1925,14 @@ void SCCockpit::Update() {
         this->hud_text_tags["TARG"]= "R "+oss.str();
         SCMissionActors *targetActor = nullptr;
         for (auto actor : this->current_mission->enemies) {
-            if (actor->object == this->current_target && actor->is_active) {
+            if (actor->object == this->current_target && (actor->is_active || actor->is_destroyed)) {
                 targetActor = actor;
                 break;
             }
         }
         if (targetActor == nullptr) {
             for (auto actor : this->current_mission->friendlies) {
-                if (actor->object == this->current_target && actor->is_active) {
+                if (actor->object == this->current_target && (actor->is_active || actor->is_destroyed)) {
                     targetActor = actor;
                     break;
                 }

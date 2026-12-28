@@ -437,7 +437,7 @@ void SCStrike::autopilotCompute() {
     int team_number = 1;
     Vector3D prev={this->player_plane->x, this->player_plane->y, this->player_plane->z};
     for (auto team: this->current_mission->friendlies) {
-        if (team->is_active) {
+        if (team->is_active && team->object->alive) {
             if (team->plane != nullptr && team->plane != this->player_plane) {
                 if (team->pilot != nullptr) {
                     team->pilot->disengageAutopilot();
@@ -2083,7 +2083,7 @@ void SCStrike::runFrame(void) {
             this->player_plane->alignVelocityToNose();
             this->camera_mode = View::FRONT;
             for (auto team: this->current_mission->friendlies) {
-                if (team->is_active) {
+                if (team->is_active && team->object->alive) {
                     if (team->plane != nullptr && team->plane != this->player_plane) {                       
                         Vector3D place(team->plane->x - new_position.x, 0.0f, team->plane->z - new_position.z);
                         place = place.RotateAzimuth(-this->autopilot_target_azimuth);

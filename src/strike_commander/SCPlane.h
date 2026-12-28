@@ -272,6 +272,7 @@ public:
     int GetThrottle();
     int damagePercent();
     void makeCrashCrater();
+    void updateWreck();
     void spawnDebris();
     bool isPilotKilled();
     void playMissileLaunch(int weapon_id);
