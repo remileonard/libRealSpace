@@ -648,11 +648,13 @@ RSImageSet* SCAnimationArchive::LoadLayerImage(const std::string& archiveName, P
         return nullptr;
     }
     RSImageSet* tmp_img = new RSImageSet();
-    PakArchive* pk = new PakArchive();
-    pk->InitFromRAM("temp", entry->data, entry->size);
-    tmp_img->InitFromPakArchive(pk, 0);
+    PakArchive pk;
+    pk.InitFromRAM("temp", entry->data, entry->size);
+    tmp_img->InitFromPakArchive(&pk, 0);
+    pk.release();
     common.image_offset = 0;
     if (tmp_img->GetNumImages() == 0) {
+        tmp_img->releaseShapes();
         delete tmp_img;
         tmp_img = new RSImageSet();
         tmp_img->InitFromPakEntry(entry);

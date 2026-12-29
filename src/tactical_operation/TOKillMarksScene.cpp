@@ -25,11 +25,14 @@ void TOKillMarksScene::init() {
     } else {
         tmpbg->img->InitFromSubPakEntry(&subPAK);
     }
+    subPAK.release();
     this->layers.push_back(tmpbg);
     tmpbg = new shotBackground();
     tmpbg->img = this->getShape(141);
     if (tmpbg->img != nullptr) {
         this->layers.push_back(tmpbg);
+    } else {
+        delete tmpbg;
     }
     this->rawPalette = this->optPals2->GetEntry(1)->data;
     PakEntry *paletteEntry2 = this->optPals.GetEntry(19);

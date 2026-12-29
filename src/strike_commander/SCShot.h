@@ -39,6 +39,7 @@ protected:
     uint8_t* forPalette;
     
     RSImageSet* getShape(uint8_t shpid);
+    static void releaseImages(RSImageSet *images);
     virtual void checkKeyboard(void);
     int fps;
 };
@@ -52,14 +53,15 @@ public:
     using Creatable<EndMissionScene>::create;
     using Creatable<EndMissionScene>::registerType;
     EndMissionScene() : SCShot() {};
+    ~EndMissionScene() override;
     void init() override;
     void runFrame(void) override;
     void checkKeyboard(void) override;
 };
 class MapShot : public SCShot, public Creatable<MapShot> {
     std::vector<uint8_t*> mapics;
-    FrameBuffer *frameBuffer;
-    FrameBuffer *frameBufferA;
+    FrameBuffer *frameBuffer{nullptr};
+    FrameBuffer *frameBufferA{nullptr};
     Point2D original_pos{0, 0};
     float move_accumulator{0.0f};
     float cam_x{0.0f};
@@ -85,6 +87,7 @@ public:
     using Creatable<MapShot>::create;
     using Creatable<MapShot>::registerType;
     MapShot() : SCShot() {};
+    ~MapShot() override;
     void init();
     void SetSpeed(float speed);
     void SetPoints(std::vector<MAP_POINT *> *points);

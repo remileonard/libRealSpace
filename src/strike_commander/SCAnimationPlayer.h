@@ -8,6 +8,7 @@
 
 #pragma once
 #include "../realspace/RSMidgame.h"
+#include <set>
 
 typedef struct MIDGAME_LAYER_REF {
     MIDGAME_LAYER_COMMON *common{nullptr};
@@ -36,6 +37,12 @@ protected:
     RSMidgame *midgame_text_db{nullptr};
     std::vector<PakArchive*> mid;
     std::vector<PakArchive*> midvoc;
+    RSFont *own_font{nullptr};
+    bool owns_shots{true};
+    std::vector<uint8_t *> converted_sounds;
+    void releaseShots();
+    void releaseConvertedSounds();
+    static void collectLayer(PakArchive *pak, PakArchive *pak_palette, RSImageSet *image, const std::string &face, std::set<PakArchive *> &archives, std::set<RSImageSet *> &images);
     
     int shot_counter{0};
     int fps_counter{0};
@@ -85,6 +92,7 @@ public:
     virtual void renderMenu() {};
     virtual void renderUI(void) {};
     void loadShot(std::string filename);
+    void setShots(const std::vector<MIDGAME_SHOT *> &shots);
     void resetShot(MIDGAME_SHOT *shot);
     void prepareSound(MIDGAME_SHOT_SOUND *sound);
     void clearTextZone(MIDGAME_SHOT *shot, int frame);

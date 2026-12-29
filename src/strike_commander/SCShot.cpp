@@ -16,7 +16,36 @@ SCShot::SCShot() {
     }
 }
 
-SCShot::~SCShot() {}
+SCShot::~SCShot() {
+    for (auto layer : this->layers) {
+        SCShot::releaseImages(layer->img);
+        delete layer;
+    }
+    this->layers.clear();
+    this->optShps.release();
+    this->optPals.release();
+}
+
+void SCShot::releaseImages(RSImageSet *images) {
+    if (images == nullptr) {
+        return;
+    }
+    images->releaseShapes();
+    delete images;
+}
+
+EndMissionScene::~EndMissionScene() {
+    SCShot::releaseImages(this->scoringSprites);
+    delete this->p2;
+}
+
+MapShot::~MapShot() {
+    delete this->frameBuffer;
+    delete this->frameBufferA;
+    for (auto pixels : this->mapics) {
+        delete[] pixels;
+    }
+}
 
 /**
  * Checks for keyboard events and updates the game state accordingly.
@@ -110,6 +139,7 @@ RSImageSet *SCShot::getShape(uint8_t shpid) {
     } else {
         img->InitFromSubPakEntry(&subPAK);
     }
+    subPAK.release();
     return (img);
 }
 
@@ -184,11 +214,15 @@ void EndMissionScene::init() {
     tmpbg->img = this->getShape(143);
     if (tmpbg->img != nullptr) {   
         this->layers.push_back(tmpbg);
+    } else {
+        delete tmpbg;
     }
     tmpbg = new shotBackground();
     tmpbg->img = this->getShape(141);
     if (tmpbg->img != nullptr) {
         this->layers.push_back(tmpbg);
+    } else {
+        delete tmpbg;
     }
     
     PakEntry *paletteEntry = this->optPals.GetEntry(20);
@@ -476,11 +510,12 @@ void MapShot::runFrame(void) {
     VGA.getFrameBuffer()->blitLargeBuffer(frameBufferA->framebuffer, x_max, y_max, this->x, this->y, 0, 0, 320, 200);
     Mouse.draw();
     for (auto p: *this->points) {
+        Point2D label_position{p->x-this->x, p->y-this->y};
         //VGA.getFrameBuffer()->plot_pixel((int)p->x, (int)p->y, 0);
         //VGA.getFrameBuffer()->line((int)original_pos.x, (int)original_pos.y, (int)p->x, (int)p->y, 0);
         VGA.getFrameBuffer()->printText_SM(
             this->font,
-            new Point2D{p->x-this->x, p->y-this->y},
+            &label_position,
             (char*)p->label.c_str(),
             90,
             0,

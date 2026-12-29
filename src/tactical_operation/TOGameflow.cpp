@@ -55,7 +55,7 @@ void TOGameFlow::playMidGame(uint8_t midGameId) {
     if (midgame_file_map.find(midGameId) != midgame_file_map.end()) {
         std::string filepath = midgame_file_map[midGameId];
         if (archive.LoadFromFile(filepath.c_str(), shots)) {
-            midgame->midgames_shots[1] = shots;
+            midgame->setShots(shots);
             for (auto shot : shots) {
                 midgame->resetShot(shot);
             }
@@ -63,7 +63,10 @@ void TOGameFlow::playMidGame(uint8_t midGameId) {
             printf("Animation loaded from %s\n", filepath.c_str());
         } else {
             printf("Failed to load animation from %s\n", filepath.c_str());
+            delete midgame;
         }
+    } else {
+        delete midgame;
     }
 }
 
@@ -89,11 +92,7 @@ void TOGameFlow::opWeaponLoadoutAlt(EFCT *instruction) {
     }
     this->weapon_loadout_id = instruction->value;
     printf("GAMEFLOW: WEAPON_LOADOUT_ALT %d, ecran d'armement du F-22 pour %s\n", this->weapon_loadout_id, this->missionToFly != nullptr ? this->missionToFly : "(aucune mission)");
-    if (this->scen != nullptr) {
-        delete this->scen;
-        this->scen = nullptr;
-        this->zones = nullptr;
-    }
+    this->retireScene();
     this->next_miss = 0;
     if (this->gameFlowParser.game.game[this->current_miss]->scen.size() == 0) {
         this->openTest(true, "WEAPON_LOADOUT_ALT");
@@ -200,15 +199,11 @@ void TOGameFlow::autoSave(void) {
 
 // Copie de SCGameFlow::createScen : écran de Tactical Operations (TOScene).
 void TOGameFlow::createScen() {
-    if (this->zones != nullptr) {
-        this->zones->clear();
-    }
+    this->clearSceneZones();
 
     if (this->gameFlowParser.game.game[this->current_miss]->scen.size() > 0) {
         uint8_t optionScenID = this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen]->info.ID;
-        if (this->scen != nullptr) {
-            // delete this->scen;
-        }
+        this->retireScene();
         this->scen = new TOScene(&this->optShps, &this->optPals, &this->optShps2, &this->optPals2);
         this->zones = this->scen->init(
             this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen],
@@ -219,10 +214,7 @@ void TOGameFlow::createScen() {
 
 // Copie de SCGameFlow::lookAtKillBoard : indicatifs de Tactical Operations (TOKillBoardScene).
 void TOGameFlow::lookAtKillBoard() {
-    this->zones->clear();
-    if (this->scen != nullptr) {
-        delete this->scen;
-    }
+    this->retireScene();
     this->scen = new TOKillBoardScene(&this->optShps, &this->optPals);
     this->zones = this->scen->init(this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen], this->optionParser.opts[30], std::bind(&TOGameFlow::returnFromScene, this, std::placeholders::_1, std::placeholders::_2));
 }

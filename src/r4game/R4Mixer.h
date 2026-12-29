@@ -101,6 +101,7 @@ private:
         int volume = 128;
     };
     std::shared_ptr<r4::audio::Sound> soundOf(const R4SoundPcm &pcm);
+    std::shared_ptr<r4::audio::Sound> decodedVoc(uint8_t *data, size_t size);
     std::shared_ptr<r4::audio::Sound> vocSound(uint8_t *data, size_t size);
     int effectIndex(MemMusic *fx) const;
     // a source of an effect at the position (in the axes of the game), the game's rule of distance

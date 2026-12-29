@@ -129,9 +129,9 @@ bool R4DebugFlow::beginWindow(r4::ui::Context &gui, const char *id, const char *
 
 void R4DebugFlow::debugPanels(r4::ui::Context &gui, r4::ui::Rect windows, r4::ui::Rect side) {
     // the images of a scene are made again for the next one
-    if (this->images_scene_ != this->flow_->scen && this->device_ != nullptr) {
+    if (this->images_scene_ != this->flow_->scene_count && this->device_ != nullptr) {
         this->releaseImages();
-        this->images_scene_ = this->flow_->scen;
+        this->images_scene_ = this->flow_->scene_count;
     }
     this->window_area_ = windows;
     this->window_x_ = windows.x;

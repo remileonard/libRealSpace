@@ -25,6 +25,7 @@ RSImageSet *TOScene::screenShape(uint8_t shpid, bool second) {
     } else {
         img->InitFromSubPakEntry(&subPAK);
     }
+    subPAK.release();
     img->removeFirstEmptyShape();
     printf("TO SCENE: image %d de OPTSHPS2.PAK, %zu images\n", shpid, img->GetNumImages());
     return img;
@@ -45,8 +46,7 @@ std::vector<SCZone *> *TOScene::init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::func
     this->gameflow_scene = gf;
     this->sceneOpts = sc_opts;
 
-    this->zones.clear();
-    this->zones.shrink_to_fit();
+    this->clearZones();
 
     GameState.aircraftHooks.clear();
     for (auto bg : sceneOpts->background->images) {
@@ -75,6 +75,7 @@ std::vector<SCZone *> *TOScene::init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::func
             subPAK->size = entry->size;
             chk = new RSImageSet();
             chk->InitFromPakEntry(subPAK);
+            delete subPAK;
         }
     }
     for (auto sprite : this->gameflow_scene->sprt) {

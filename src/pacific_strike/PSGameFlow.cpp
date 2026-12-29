@@ -102,11 +102,10 @@ void PSGameFlow::initInstructions() {
 
 // Copie de SCGameFlow::createScen : écran de Pacific Strike (PSScene).
 void PSGameFlow::createScen() {
-    if (this->zones != nullptr) {
-        this->zones->clear();
-    }
+    this->clearSceneZones();
     if (this->gameFlowParser.game.game[this->current_miss]->scen.size() > 0) {
         uint8_t optionScenID = this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen]->info.ID;
+        this->retireScene();
         this->scen = new PSScene(&this->optShps, &this->optPals);
         this->zones = this->scen->init(this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen], this->optionParser.opts[optionScenID], std::bind(&PSGameFlow::clicked, this, std::placeholders::_1, std::placeholders::_2));
     }

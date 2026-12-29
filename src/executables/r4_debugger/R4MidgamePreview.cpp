@@ -26,6 +26,7 @@ bool drawsBefore(const MIDGAME_DRAW_ENTRY &a, const MIDGAME_DRAW_ENTRY &b) {
 R4MidgamePreview::R4MidgamePreview() {
     this->auto_stop = false;
     this->pause = true;
+    this->owns_shots = false;
 }
 
 R4MidgamePreview::~R4MidgamePreview() {
@@ -48,7 +49,7 @@ void R4MidgamePreview::setup(R4DebugGame::Game game) {
         this->previous_palette.CopyFromOtherPalette(VGA.getPalette(), false);
         this->palette.CopyFromOtherPalette(VGA.getPalette(), false);
     }
-    this->midgames_shots[1].clear();
+    this->releaseShots();
     printf("MIDGAME EDITOR: %s, %zu polices, %zu cles de textes\n", R4DebugGame::gameName(game), this->fonts.size(), this->midgame_text_db->midgame_texts.size());
 }
 

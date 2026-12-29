@@ -64,7 +64,6 @@ MemSound *WOGSound::makeVoc(const uint8_t *entry, size_t size, size_t index) {
         pcm[i] = stream.ReadByte() ^ 0x80;
     }
     voc[vocSize - 1] = 0;
-    this->vocs.push_back(voc);
     MemSound *sound = new MemSound();
     sound->data = voc;
     sound->size = vocSize;
@@ -92,6 +91,7 @@ void WOGSound::init() {
             continue;
         }
         MemSound *sound = this->makeVoc(entry->data, entry->size, i);
+        this->vocs.push_back(sound->data);
         this->sounds.push_back(sound);
         printf("WOGSound: son %zu, %zu octets\n", i, entry->size - DIGITAL_HEADER_SIZE);
     }

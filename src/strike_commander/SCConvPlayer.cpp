@@ -13,7 +13,23 @@ SCConvPlayer::SCConvPlayer() : conversationID(0), initialized(false) {
     this->Game = &GameEngine::instance();
 }
 
-SCConvPlayer::~SCConvPlayer() {}
+SCConvPlayer::~SCConvPlayer() {
+    this->clearZones();
+    this->releaseFrames();
+    this->convPak.release();
+    this->convPals.release();
+    for (auto script : this->unpacked_convs) {
+        delete[] script;
+    }
+}
+
+void SCConvPlayer::releaseFrames(void) {
+    for (auto frame : this->conversation_frames) {
+        delete frame;
+    }
+    this->conversation_frames.clear();
+    this->current_frame = nullptr;
+}
 
 // Taking animation
 // 03 mouth anim
@@ -346,8 +362,11 @@ void ConvFrame::setSentence(const ConvRecord &record) {
             c = static_cast<char>(c - 'A' + 'a');
         }
     }
-    std::string *text = new std::string(record.text);
-    this->text = (char *)text->c_str();
+    this->sentence = record.text;
+    this->text = (char *)this->sentence.c_str();
+}
+ConvFrame::~ConvFrame() {
+    delete this->sound_file_name;
 }
 void ConvFrame::copyCloseUp(const ConvFrame *previous) {
     this->face            = previous->face;
@@ -928,9 +947,11 @@ void SCConvPlayer::SetID(int32_t id) {
         size_t compressedSize = entry->size - 4;
         size_t decompressedSize = 0;
         uint8_t *decompressed = decompressor.DecompressPKWare (compressed, compressedSize, decompressedSize);
+        this->unpacked_convs.push_back(decompressed);
         entry->data = decompressed;
         entry->size = decompressedSize;
     }
+    this->current_frame = nullptr;
     SetArchive(entry);
 }
 
@@ -1597,9 +1618,12 @@ void SCConvPlayer::runFrame(void) {
     }
 
     if (this->current_frame->IsExpired()) {
+        delete this->current_frame;
+        this->current_frame = nullptr;
         this->conversation_frames.erase(this->conversation_frames.begin());
         this->conversation_frames.shrink_to_fit();
         if (this->conversation_frames.size() == 0) {
+            this->clearZones();
             stop();
             Game->log("Conv ID %d has no frames: Stopping.\n", this->conversationID);
             return;

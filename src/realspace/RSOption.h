@@ -61,18 +61,18 @@ struct SPRT_INFO {
     uint8_t UNKOWN_3;
 };
 struct SPRT {
-    SPRT_SHAP sprite;
-    std::string *label;
-    OPTION_RECT *zone;
+    SPRT_SHAP sprite{};
+    std::string *label{nullptr};
+    OPTION_RECT *zone{nullptr};
     TUNE *tune{nullptr};
-    uint8_t CLCK;
-    QUAD* quad;
-    SPRT_INFO* info;
-    std::vector<uint8_t>* SEQU;
+    uint8_t CLCK{0};
+    QUAD* quad{nullptr};
+    SPRT_INFO* info{nullptr};
+    std::vector<uint8_t>* SEQU{nullptr};
 };
 
 struct BACK {
-    PALT *palette;
+    PALT *palette{nullptr};
     std::vector<BACK_SHAP*> images;
 };
 struct FORE {
@@ -80,8 +80,8 @@ struct FORE {
     std::unordered_map<uint8_t, SPRT*> sprites;
 };
 struct SCEN {
-    OPTS_INFO infos;
-    COLR colr;
+    OPTS_INFO infos{};
+    COLR colr{};
     TUNE *tune{nullptr};
     BACK *background{nullptr};
     FORE *foreground{nullptr};
@@ -99,7 +99,7 @@ struct SHPS {
 };
 
 struct SHOT {
-    OPTS_INFO infos;
+    OPTS_INFO infos{};
     std::vector<SHPS*> images;
     std::vector<PALT*> palettes;
 };
@@ -127,6 +127,9 @@ private:
 
     
     
+    static void deleteSprite(SPRT *sprite);
+    static void deleteScene(SCEN *scene);
+    static void deleteShot(SHOT *shot);
     void parseOPTS(uint8_t* data, size_t size);
     void parseOPTS_SCEN(uint8_t* data, size_t size);
     void parseOPTS_SCEN_INFO(uint8_t* data, size_t size);

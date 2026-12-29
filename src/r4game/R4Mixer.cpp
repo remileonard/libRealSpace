@@ -232,13 +232,9 @@ std::shared_ptr<r4::audio::Sound> R4Mixer::soundOf(const R4SoundPcm &pcm) {
     return r4::audio::Sound::fromPCM(pcm.samples.data(), pcm.samples.size(), 1, pcm.rate, pcm.loops ? pcm.loopStart : 0, pcm.loops ? pcm.loopEnd : 0);
 }
 
-std::shared_ptr<r4::audio::Sound> R4Mixer::vocSound(uint8_t *data, size_t size) {
+std::shared_ptr<r4::audio::Sound> R4Mixer::decodedVoc(uint8_t *data, size_t size) {
     if (data == nullptr || !context_) {
         return nullptr;
-    }
-    auto it = vocs_.find(data);
-    if (it != vocs_.end()) {
-        return it->second;
     }
     R4SoundPcm pcm;
     std::shared_ptr<r4::audio::Sound> sound = nullptr;
@@ -248,6 +244,18 @@ std::shared_ptr<r4::audio::Sound> R4Mixer::vocSound(uint8_t *data, size_t size) 
     if (!sound) {
         std::printf("R4Mixer: a VOC of %zu bytes cannot be read\n", size);
     }
+    return sound;
+}
+
+std::shared_ptr<r4::audio::Sound> R4Mixer::vocSound(uint8_t *data, size_t size) {
+    if (data == nullptr || !context_) {
+        return nullptr;
+    }
+    auto it = vocs_.find(data);
+    if (it != vocs_.end()) {
+        return it->second;
+    }
+    std::shared_ptr<r4::audio::Sound> sound = decodedVoc(data, size);
     vocs_[data] = sound;
     return sound;
 }
@@ -353,9 +361,15 @@ void R4Mixer::update() {
     }
     for (auto &kv : channels_) {
         Channel &c = kv.second;
-        if (c.source && !c.source->isPlaying() && c.loopsLeft > 0) {
+        if (!c.source || c.source->isPlaying()) {
+            continue;
+        }
+        if (c.loopsLeft > 0) {
             c.loopsLeft--;
             c.source->play();
+        } else {
+            c.source.reset();
+            std::printf("R4Mixer: voix du canal %d terminee, liberee\n", kv.first);
         }
     }
 }
@@ -604,7 +618,7 @@ void R4Mixer::playSoundVoc(uint8_t *data, size_t vocSize) {
         RSMixer::playSoundVoc(data, vocSize);
         return;
     }
-    std::shared_ptr<r4::audio::Sound> sound = vocSound(data, vocSize);
+    std::shared_ptr<r4::audio::Sound> sound = decodedVoc(data, vocSize);
     const int c = freeChannel();
     if (!sound || c < 0) {
         return;
@@ -618,7 +632,7 @@ void R4Mixer::playSoundVoc(uint8_t *data, size_t vocSize, int channel, int loop)
         RSMixer::playSoundVoc(data, vocSize, channel, loop);
         return;
     }
-    std::shared_ptr<r4::audio::Sound> sound = vocSound(data, vocSize);
+    std::shared_ptr<r4::audio::Sound> sound = decodedVoc(data, vocSize);
     if (!sound) {
         return;
     }

@@ -15,8 +15,10 @@ class SCConvPlayer;
 class ConvFrame {
 
 public:
+    ~ConvFrame();
     RSFont *font{nullptr};
     char *text{nullptr};
+    std::string sentence;
     uint8_t textColor;
     uint8_t conversationID{0};
     enum ConvMode { CONV_WIDE, CONV_CLOSEUP, CONV_WINGMAN_CHOICE, CONV_CONTRACT_CHOICE, CONV_SHOW_TEXT };
@@ -82,6 +84,8 @@ protected:
     uint8_t wing_number{0};
     PakArchive convPak;
     PakArchive convPals;
+    std::vector<uint8_t *> unpacked_convs;
+    void releaseFrames(void);
     ConvFrame *current_frame{nullptr};
 
     virtual void CheckFrameExpired(void);

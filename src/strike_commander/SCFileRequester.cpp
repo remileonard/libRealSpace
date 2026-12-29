@@ -12,9 +12,10 @@ SCFileRequester::SCFileRequester(std::function<void(std::string)> callback, uint
     this->shape_id_offset = shape_id_offset;
     RSImageSet *uiImageSet = new RSImageSet();
     TreEntry *tre = Assets.GetEntryByName("..\\..\\DATA\\GAMEFLOW\\SAVELOAD.SHP");
-    PakArchive *pak = new PakArchive();
-    pak->InitFromRAM("SAVELOAD.SHP", tre->data, tre->size);
-    uiImageSet->InitFromPakArchive(pak,0);
+    PakArchive pak;
+    pak.InitFromRAM("SAVELOAD.SHP", tre->data, tre->size);
+    uiImageSet->InitFromPakArchive(&pak,0);
+    pak.release();
     this->uiImageSet = uiImageSet;
     this->color_offset = 49;
     SCButton *button;
@@ -90,9 +91,10 @@ SCFileRequester::SCFileRequester(std::function<void(std::string)> callback, uint
     this->shape_id_offset = shape_id_offset;
     RSImageSet *uiImageSet = new RSImageSet();
     TreEntry *tre = Assets.GetEntryByName("..\\..\\DATA\\GAMEFLOW\\SAVELOAD.SHP");
-    PakArchive *pak = new PakArchive();
-    pak->InitFromRAM("SAVELOAD.SHP", tre->data, tre->size);
-    uiImageSet->InitFromPakArchive(pak,0);
+    PakArchive pak;
+    pak.InitFromRAM("SAVELOAD.SHP", tre->data, tre->size);
+    uiImageSet->InitFromPakArchive(&pak,0);
+    pak.release();
     this->uiImageSet = uiImageSet;
     this->color_offset = 49;
     SCButton *button;
@@ -188,7 +190,15 @@ SCFileRequester::~SCFileRequester() {
         EventManager::getInstance().stopTextInput();
         this->m_isEditingText = false;
     }
+    for (auto button : this->buttons) {
+        delete button;
+    }
+    for (auto button : this->confirm_buttons) {
+        delete button;
+    }
+    this->uiImageSet->releaseShapes();
     delete this->uiImageSet;
+    this->optPals.release();
 }
 // Positions dans le cadre (pixels depuis son coin) : zone de texte x 32 à 152, y 27 à 35 ; liste x 32 à 152, y 42 à 90
 // (6 lignes de 8) ; rail de l'ascenseur x 14 à 23, y 54 à 80.

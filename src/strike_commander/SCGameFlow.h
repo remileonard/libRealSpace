@@ -106,6 +106,12 @@ protected:
 
     RLEShape *test_shape{nullptr};
     SCScene *scen{nullptr};
+    std::vector<SCScene *> retired_scenes;
+    std::vector<SCZone *> no_zones;
+    int scene_count{0};
+    void retireScene();
+    void releaseRetiredScenes();
+    void clearSceneZones();
     SCFileRequester *frequest{nullptr};
     bool isGameOver{false};
     bool mission_report_pending{false};

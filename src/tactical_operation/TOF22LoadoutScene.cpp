@@ -56,6 +56,7 @@ RSImageSet *TOF22LoadoutScene::getShape(uint8_t shpid) {
     } else {
         img->InitFromSubPakEntry(&subPAK);
     }
+    subPAK.release();
     return (img);
 }
 // Copie de WeaponLoadoutScene::init pour les images d'OPTSHPS2.PAK : image 0 vide dans libRealSpace, + 1.
@@ -65,7 +66,7 @@ std::vector<SCZone *> *TOF22LoadoutScene::init(GAMEFLOW_SCEN *gf, SCEN *sc_opts,
     }
     this->gameflow_scene = gf;
     this->sceneOpts = sc_opts;
-    this->zones.clear();
+    this->clearZones();
     GameState.weapon_load_out.clear();
     GameState.weapon_load_out[1] = 0;
     GameState.weapon_load_out[2] = 0;
@@ -150,8 +151,7 @@ void TOF22LoadoutScene::addSpriteZone(uint8_t sprite, std::function<void(std::ve
 
 // Copie de WeaponLoadoutScene::updateWeaponDisplay pour les trois armes du F-22 (points d'emport 0 et 1).
 void TOF22LoadoutScene::updateWeaponDisplay() {
-    this->zones.clear();
-    this->zones.shrink_to_fit();
+    this->clearZones();
     this->addSpriteZone(this->gameflow_scene->info.ID, std::bind(&TOF22LoadoutScene::exitClicked, this, std::placeholders::_1, std::placeholders::_2));
     this->addSpriteZone(FLY_SPRITE, std::bind(&TOF22LoadoutScene::exitClicked, this, std::placeholders::_1, std::placeholders::_2));
     for (auto weap : GameState.weapon_inventory) {

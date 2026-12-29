@@ -15,6 +15,11 @@ class SCScene {
 protected:
     std::vector<EFCT *> *efect;
     std::vector<SCZone *> zones;
+    std::vector<SCZone *> retired_zones;
+    void retireZones(std::vector<SCZone *> &list);
+    void releaseRetiredZones();
+    static void deleteZone(SCZone *zone);
+    static void releaseImages(RSImageSet *images);
     GAMEFLOW_SCEN *gameflow_scene;
     RSImageSet *chk{nullptr};
     std::vector<background *> layers;
@@ -38,7 +43,8 @@ protected:
 public:
     SCEN *sceneOpts;
     SCScene(PakArchive *optShps, PakArchive *optPals);
-    ~SCScene();
+    virtual ~SCScene();
+    void clearZones();
     void toggleMusic() { music = !music; };
     void stopMusic() { music = false; };
     virtual std::vector<SCZone *> *
@@ -100,6 +106,7 @@ public:
     bool keep_music{false};
     void Render();
     WeaponLoadoutScene(PakArchive *optShps, PakArchive *optPals) : SCScene(optShps, optPals) {};
+    ~WeaponLoadoutScene() override;
     // onexit(true) : départ en vol ; onexit(false) : retour au déroulement.
     std::vector<SCZone *> *init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::function<void(bool fly)> onexit);
     void applyDefaultLoadout(const std::vector<LOAD *> &loads, uint8_t load_id);
@@ -110,11 +117,12 @@ class LedgerScene : public SCScene {
     int page{0};
     bool turn_page_animation_playing{false};
     int turn_page_animation_frame{0};
-    RSImageSet *turn_page_animation;
+    RSImageSet *turn_page_animation{nullptr};
     std::function<void(std::vector<EFCT *> *script, uint8_t id)> onclick;
 
 public:
     LedgerScene(PakArchive *optShps, PakArchive *optPals) : SCScene(optShps, optPals) {};
+    ~LedgerScene() override;
     std::vector<SCZone *> *
     init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::function<void(std::vector<EFCT *> *script, uint8_t id)> onclick);
     void CreateZones();
@@ -144,7 +152,7 @@ class CatalogueScene : public SCScene {
     std::unordered_map<uint8_t, CatalogueShoppingCartItem> shopping_cart;
     int current_page{0};
     RSFont *calcfont;
-    RSImageSet *order_font;
+    RSImageSet *order_font{nullptr};
     void turnPageForward(std::vector<EFCT *> *script, uint8_t sprite_id);
     void turnPageBackward(std::vector<EFCT *> *script, uint8_t sprite_id);
     void orderItem(std::vector<EFCT *> *script, uint8_t sprite_id);
@@ -158,6 +166,7 @@ class CatalogueScene : public SCScene {
     RSImageSet *turn_page_animation{nullptr};
 public:
     CatalogueScene(PakArchive *optShps, PakArchive *optPals) : SCScene(optShps, optPals) {};
+    ~CatalogueScene() override;
     std::vector<SCZone *> * init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::function<void(std::vector<EFCT *> *script, uint8_t id)> onclick);
     void Render();
 };

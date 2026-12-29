@@ -51,7 +51,7 @@ private:
     SCGameFlow *flow_{ nullptr };
     r4::gpu::Device *device_{ nullptr };
     std::map<std::string, Image> images_;
-    SCScene *images_scene_{ nullptr };
+    int images_scene_{ -1 };
     bool show_load_miss_{ false };
     bool show_shots_{ false };
     bool show_conversations_{ false };
