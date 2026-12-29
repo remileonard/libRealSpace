@@ -75,15 +75,21 @@ protected:
 
     // Uploads fb to its texture and draws it this frame on quad, given in the cockpit frame.
     void addPanel(FrameBuffer *fb, const std::vector<Vector3D> &quad);
+    void addLitPanel(FrameBuffer *fb, const std::vector<Vector3D> &quad, Vector3D ajustement);
     // Target camera view, drawn as a billboard in front of the camera.
     void addTargetCamera(const VirtualCockpitContext &ctx);
 
 private:
-    enum class PanelSpace { COCKPIT, CAMERA_BILLBOARD };
+    enum class PanelSpace {
+        COCKPIT,
+        COCKPIT_LIT,
+        CAMERA_BILLBOARD
+    };
     struct Panel {
         Texture *texture;
         PanelSpace space;
         std::vector<Vector3D> quad;
+        Vector3D ajustement{0.0f, 0.0f, 0.0f};
     };
     std::unordered_map<FrameBuffer *, Texture *> textures;
     std::vector<Panel> panels;

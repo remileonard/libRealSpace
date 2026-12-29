@@ -227,7 +227,7 @@ Vector3D R4Settings::sunTowards(const Vector3D &game) const {
 
 bool R4Renderer::BatchKey::operator<(const BatchKey &o) const {
     auto tie = [](const BatchKey &k) {
-        return std::make_tuple(k.order, k.texture, (int)k.blend, k.depthTest, k.depthWrite, k.alphaTest, (int)k.primitive);
+        return std::make_tuple(k.order, k.texture, (int)k.blend, k.depthTest, k.depthWrite, k.alphaTest, (int)k.primitive, k.lit);
     };
     return tie(*this) < tie(o);
 }
@@ -247,6 +247,7 @@ R4Renderer *R4Renderer::current() {
 
 void R4Renderer::release() {
     items_.clear();
+    litQuads_.clear();
     scenes_.clear();
     batches_.clear();
     streams_.clear();
@@ -341,7 +342,7 @@ void R4Renderer::init(int width, int height) {
 }
 
 bool R4Renderer::pending() const {
-    return !items_.empty() || !scenes_.empty() || !batches_.empty() || skyShown_;
+    return !items_.empty() || !litQuads_.empty() || !scenes_.empty() || !batches_.empty() || skyShown_;
 }
 
 R4Renderer::View R4Renderer::cameraView(int x, int y, int width, int height, float verticalOffset) {
@@ -448,6 +449,7 @@ void R4Renderer::setObjectLight(int ambient_weight, int light_weight, int c0, in
         flush();
         models_.clear();
         stillModels_.clear();
+        materials_.clear();
     }
 }
 
@@ -1446,6 +1448,53 @@ void R4Renderer::drawTexturedQuad(Vector3D pos, Vector3D orientation, std::vecto
     popMatrix();
 }
 
+void R4Renderer::drawLitTexturedQuad(Vector3D pos, Vector3D orientation, Vector3D ajustement, std::vector<Vector3D> quad, Texture *tex) {
+    if (!renderer_ || !tex || quad.size() < 4) {
+        return;
+    }
+    LitQuad lit;
+    lit.key.texture = textureOf(tex).id;
+    lit.key.blend = Blend::ALPHA;
+    lit.key.alphaTest = true;
+    lit.key.lit = true;
+    lit.world = model() * r4::translate(vec(pos)) * degreeRotation(orientation) * r4::translate(vec(ajustement));
+    const r4::Vec3 normal = r4::normalize(r4::cross(vec(quad[3]) - vec(quad[0]), vec(quad[1]) - vec(quad[0])));
+    const float uv[4][2] = {
+        {
+            0.0f,
+            0.0f
+        },
+        {
+            1.0f,
+            0.0f
+        },
+        {
+            1.0f,
+            1.0f
+        },
+        {
+            0.0f,
+            1.0f
+        }
+    };
+    const int order[6] = {
+        0,
+        1,
+        2,
+        0,
+        2,
+        3
+    };
+    for (int i : order) {
+        r4::assets::Vertex v;
+        v.position = vec(quad[i]);
+        v.normal = normal;
+        v.uv = {uv[i][0], uv[i][1]};
+        lit.vertices.push_back(v);
+    }
+    litQuads_.push_back(lit);
+}
+
 // the puffs of the clouds: before the terrain and without depth, as SCRenderer::renderClouds
 void R4Renderer::renderEllipsoid(float cx, float cy, float cz, float rx, float ry, float rz, int rings, int slices, float r, float g, float b, float baseAlpha) {
     BatchKey key;
@@ -1824,6 +1873,15 @@ std::shared_ptr<r4::render::MaterialInstance> R4Renderer::materialOf(const Batch
     if (key.alphaTest) {
         m.alphaTest = 0.1f;
     }
+    if (key.lit) {
+        const r4bridge::Lighting lighting = objectLighting();
+        m.name = "lit quad";
+        m.shading = r4::assets::Shading::PALETTE_RAMP;
+        m.rampTextured = true;
+        m.rampAmbient = lighting.ambient;
+        m.rampLight = lighting.light;
+        m.vertexColors = false;
+    }
     r4::gpu::TextureHandle texture;
     texture.id = key.texture;
     auto material = renderer_->createMaterial(m, texture);
@@ -1873,6 +1931,7 @@ void R4Renderer::flush() {
     const Uint64 start = SDL_GetPerformanceCounter();
     if (!renderer_ || !screen) {
         items_.clear();
+        litQuads_.clear();
         scenes_.clear();
         batches_.clear();
         skyShown_ = false;
@@ -1909,6 +1968,14 @@ void R4Renderer::flush() {
         places_[i]->addChild(items_[i].node);
         places_[i]->setMatrix(items_[i].world);
         root_->addChild(places_[i]);
+    }
+    for (const LitQuad &lit : litQuads_) {
+        auto geode = r4::scene::make<r4::scene::Geode>();
+        geode->addDrawable({streamMesh(lit.key, lit.vertices), materialOf(lit.key)});
+        auto place = r4::scene::make<r4::scene::Group>();
+        place->setMatrix(lit.world);
+        place->addChild(geode);
+        root_->addChild(place);
     }
     for (auto &[key, vertices] : batches_) {
         if (vertices.empty()) {
@@ -1967,6 +2034,7 @@ void R4Renderer::flush() {
     }
     device.endHostInterop();
     items_.clear();
+    litQuads_.clear();
     scenes_.clear();
     batches_.clear();
     skyShown_ = false;

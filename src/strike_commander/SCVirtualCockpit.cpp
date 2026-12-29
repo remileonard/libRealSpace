@@ -206,6 +206,13 @@ void SCVirtualCockpit::addPanel(FrameBuffer *fb, const std::vector<Vector3D> &qu
     this->panels.push_back({this->uploadFramebuffer(fb), PanelSpace::COCKPIT, quad});
 }
 
+void SCVirtualCockpit::addLitPanel(FrameBuffer *fb, const std::vector<Vector3D> &quad, Vector3D ajustement) {
+    if (fb == nullptr || quad.size() != 4) {
+        return;
+    }
+    this->panels.push_back({this->uploadFramebuffer(fb), PanelSpace::COCKPIT_LIT, quad, ajustement});
+}
+
 void SCVirtualCockpit::addTargetCamera(const VirtualCockpitContext &ctx) {
     FrameBuffer *fb = this->cockpit->target_framebuffer;
     if (fb == nullptr || ctx.camera->isUsingCustomMatrices()) {
@@ -224,6 +231,10 @@ void SCVirtualCockpit::drawPanel(const Panel &panel, const VirtualCockpitContext
             corner = corner + this->panel_shift;
         }
         Renderer.drawTexturedQuad(this->cockpit_pos, this->cockpit_rot, quad, panel.texture);
+        return;
+    }
+    if (panel.space == PanelSpace::COCKPIT_LIT) {
+        Renderer.drawLitTexturedQuad(this->cockpit_pos, this->cockpit_rot, panel.ajustement, panel.quad, panel.texture);
         return;
     }
     // Billboard in front of the camera of the current view.

@@ -492,6 +492,58 @@ void SCRenderer::drawParticle(Vector3D pos, float alpha) {
     glPopMatrix();
     glDisable( GL_BLEND );
 }
+void SCRenderer::drawLitTexturedQuad(Vector3D pos, Vector3D orientation, Vector3D ajustement, std::vector<Vector3D> quad, Texture *tex) {
+    if (tex == nullptr || quad.size() < 4) {
+        return;
+    }
+    glPushMatrix();
+    glTranslatef(pos.x, pos.y, pos.z);
+    glRotatef(orientation.x, 0, 1, 0);
+    glRotatef(orientation.y, 0, 0, 1);
+    glRotatef(orientation.z, 1, 0, 0);
+    glTranslatef(ajustement.x, ajustement.y, ajustement.z);
+    float MV[16];
+    glGetFloatv(GL_MODELVIEW_MATRIX, MV);
+    this->shading_light_local = worldDirectionToObject(MV, camera.getViewMatrix()->ToGL(), this->object_light_direction);
+    Vector3D down = quad[3] - quad[0];
+    Vector3D right = quad[1] - quad[0];
+    Vector3D normal = down.CrossProduct(&right);
+    normal.Normalize();
+    float intensity = this->objectIntensity(normal);
+    if (!tex->initialized) {
+        this->createTextureInGPU(tex);
+        tex->initialized = true;
+    }
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, tex->id);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glEnable(GL_BLEND);
+    glEnable(GL_ALPHA_TEST);
+    glAlphaFunc(GL_GREATER, 0.1f);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
+    glColor4f(intensity, intensity, intensity, 1.0f);
+    glBegin(GL_QUADS);
+    glTexCoord2f(0.0f, 0.0f);
+    glVertex3f(quad[0].x, quad[0].y, quad[0].z);
+    glTexCoord2f(1.0f, 0.0f);
+    glVertex3f(quad[1].x, quad[1].y, quad[1].z);
+    glTexCoord2f(1.0f, 1.0f);
+    glVertex3f(quad[2].x, quad[2].y, quad[2].z);
+    glTexCoord2f(0.0f, 1.0f);
+    glVertex3f(quad[3].x, quad[3].y, quad[3].z);
+    glEnd();
+    glPopMatrix();
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_BLEND);
+    glDisable(GL_ALPHA_TEST);
+    glEnable(GL_CULL_FACE);
+}
+
 void SCRenderer::drawModel(RSEntity *object, size_t lodLevel, Vector3D position, Vector3D orientation, Vector3D ajustement, float scale) { 
     glPushMatrix();
     glTranslatef(static_cast<GLfloat>(position.x), static_cast<GLfloat>(position.y), static_cast<GLfloat>(position.z));

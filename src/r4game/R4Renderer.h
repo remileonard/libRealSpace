@@ -244,6 +244,7 @@ public:
     void drawTriangles(const EffectVertex *vertices, size_t count, unsigned int texture, BlendMode blend, bool depthWrite = false) override;
     void drawTracer(Vector3D pos, Vector3D velocityDir, float length, float pixelWidth, Vector3D color, float alpha) override;
     void drawTexturedQuad(Vector3D pos, Vector3D orientation, std::vector<Vector3D> quad, Texture *tex) override;
+    void drawLitTexturedQuad(Vector3D pos, Vector3D orientation, Vector3D ajustement, std::vector<Vector3D> quad, Texture *tex) override;
     void renderEllipsoid(float cx, float cy, float cz, float rx, float ry, float rz, int rings, int slices, float r, float g, float b, float baseAlpha) override;
     void renderClouds(RSArea *area) override;
     void renderLineCube(Vector3D position, int32_t size) override;
@@ -286,6 +287,7 @@ private:
         bool alphaTest = false;
         r4::assets::Primitive primitive = r4::assets::Primitive::TRIANGLES;
         int order = 0;
+        bool lit = false;
         bool operator<(const BatchKey &o) const;
     };
     // the camera, the viewport and the target of a pass
@@ -297,6 +299,11 @@ private:
     };
     struct Item {
         r4::scene::NodePtr node;
+        r4::Mat4 world;
+    };
+    struct LitQuad {
+        BatchKey key;
+        std::vector<r4::assets::Vertex> vertices;
         r4::Mat4 world;
     };
     struct TextureEntry {
@@ -387,6 +394,7 @@ private:
     std::vector<r4::Mat4> stack_{r4::Mat4(1.0f)};
     View view_;
     std::vector<Item> items_;
+    std::vector<LitQuad> litQuads_;
     std::vector<r4::scene::NodePtr> scenes_;
     std::map<BatchKey, std::vector<r4::assets::Vertex>> batches_;
     std::map<BatchKey, std::shared_ptr<r4::render::MaterialInstance>> materials_;

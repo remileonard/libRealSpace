@@ -81,6 +81,7 @@ public:
     std::vector<WOGCockpitInstrument *> instruments;
     // REAL / INFO : position du modèle 3D par rapport à l'avion, en mètres (même conversion que l'œil)
     Vector3D model_offset = Vector3D(0.0f, 0.0f, 0.0f);
+    std::string model_name;
     // FADE : rangé tel quel ; rôle non établi
     std::vector<uint8_t> fade_data;
 

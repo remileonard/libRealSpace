@@ -174,6 +174,7 @@ public:
     virtual void uploadTextureContentToGPU(Texture *texture);
     virtual void deleteTextureInGPU(Texture *texture);
     virtual void drawTexturedQuad(Vector3D pos, Vector3D orientation,  std::vector<Vector3D> quad, Texture *tex);
+    virtual void drawLitTexturedQuad(Vector3D pos, Vector3D orientation, Vector3D ajustement, std::vector<Vector3D> quad, Texture *tex);
     virtual void renderEllipsoid(float cx, float cy, float cz, float rx, float ry, float rz, int rings, int slices, float r, float g, float b, float baseAlpha);
     virtual VGAPalette *getPalette(void);
     virtual void renderClouds(RSArea *area);

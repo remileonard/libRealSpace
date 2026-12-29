@@ -61,14 +61,14 @@ void PSVirtualCockpit::updateInstruments(const VirtualCockpitContext &ctx) {
         float width = scale * (float)instrument->space[3] / 256.0f;
         float height = scale * (float)instrument->space[4] / 256.0f;
         std::vector<Vector3D> quad;
-        quad.push_back(Vector3D(offset.x + nose, offset.y + up, offset.z + span));
-        quad.push_back(Vector3D(offset.x + nose, offset.y + up, offset.z + span + width));
-        quad.push_back(Vector3D(offset.x + nose, offset.y + up - height, offset.z + span + width));
-        quad.push_back(Vector3D(offset.x + nose, offset.y + up - height, offset.z + span));
+        quad.push_back(Vector3D(nose, up, span));
+        quad.push_back(Vector3D(nose, up, span + width));
+        quad.push_back(Vector3D(nose, up - height, span + width));
+        quad.push_back(Vector3D(nose, up - height, span));
         if (!this->traced) {
             printf("PSVirtualCockpit: instrument %d, texture %d x %d, coin (nez %.3f, haut %.3f, envergure %.3f), %.3f x %.3f\n", (int)instrument->type, fb->width, fb->height, quad[0].x, quad[0].y, quad[0].z, width, height);
         }
-        this->addPanel(fb, quad);
+        this->addLitPanel(fb, quad, offset);
     }
     if (this->cockpit->comm_framebuffer != nullptr && this->renderComm()) {
         std::vector<Vector3D> comm;
