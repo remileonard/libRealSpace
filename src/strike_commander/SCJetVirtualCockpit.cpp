@@ -22,6 +22,10 @@ const JetCockpitLayout &SCJetVirtualCockpit::f16Layout() {
         {{6.1f, -0.95f, -1.90f}, {6.1f, -0.95f, 2.020f}, {6.1f, -1.10f, 2.020f}, {6.1f, -1.10f, -1.90f}},
         // mouse
         {{6.05f, -1.10f, -1.0f}, {6.05f, -1.10f, 1.0f}, {6.05f, -2.10f, 1.0f}, {6.05f, -2.10f, -1.0f}},
+        // mfd_center: none in the F-16 cockpit
+        {},
+        // master_warning
+        {{6.21f, -0.993f, -2.156f}, {6.21f, -0.993f, -1.300f}, {6.21f, -1.391f, -1.300f}, {6.21f, -1.391f, -2.156f}},
     };
     return layout;
 }
@@ -45,6 +49,8 @@ const JetCockpitLayout &SCJetVirtualCockpit::f22Layout() {
         {{6.05f, -1.10f, -1.0f}, {6.05f, -1.10f, 1.0f}, {6.05f, -2.10f, 1.0f}, {6.05f, -2.10f, -1.0f}},
         // mfd_center
         {{7.135f, -2.490f, -1.094f}, {7.135f, -2.505f, 1.221f}, {7.122f, -4.395f, 1.221f}, {7.123f, -4.361f, -1.094f}},
+        // master_warning
+        {{7.15f, -1.086f, -2.247f}, {7.15f, -1.086f, -1.402f}, {7.15f, -1.471f, -1.402f}, {7.15f, -1.471f, -2.247f}},
     };
     return layout;
 }
@@ -123,20 +129,17 @@ void SCJetVirtualCockpit::updateInstruments(const VirtualCockpitContext &ctx) {
     }
 }
 
-// Voyant d'alerte (MWRN) : images de la vue agrandie (plaque 0, alerte IR 1, radar 2), comme le RAWS du cockpit virtuel. Sa place
-// est celle qu'il a dans la vue agrandie du cockpit 2D par rapport au RAWS, reportée sur le panneau du RAWS.
+// Voyant d'alerte (MWRN) : images de la vue agrandie (plaque 0, alerte IR 1, radar 2), comme le RAWS du cockpit virtuel.
 void SCJetVirtualCockpit::addMasterWarning(const VirtualCockpitContext &ctx) {
     Moni &moni = this->cockpit->cockpit->MONI;
-    RAWSShape &raws = moni.INST.RAWS;
-    if (this->layout.raws.size() != 4 || moni.INST.MWRN.ARTS.GetNumImages() < 3 || raws.ZOOM.data == nullptr) {
+    const std::vector<Vector3D> &quad = this->layout.master_warning;
+    if (quad.size() != 4 || moni.INST.MWRN.ARTS.GetNumImages() < 3) {
         return;
     }
     RLEShape *plate = moni.INST.MWRN.ARTS.GetShape(0);
     int width = plate->GetWidth();
     int height = plate->GetHeight();
-    int raws_width = raws.ZOOM.GetWidth();
-    int raws_height = raws.ZOOM.GetHeight();
-    if (width <= 0 || height <= 0 || raws_width <= 0 || raws_height <= 0) {
+    if (width <= 0 || height <= 0) {
         return;
     }
     if (this->mwrn_framebuffer == nullptr) {
@@ -144,25 +147,9 @@ void SCJetVirtualCockpit::addMasterWarning(const VirtualCockpitContext &ctx) {
     }
     this->mwrn_framebuffer->fillWithColor(0);
     this->cockpit->RenderMasterWarningShapes({0, 0}, this->mwrn_framebuffer, plate, 1, 2);
-    // coin haut gauche de la plaque dans la vue agrandie (ancre en bas à droite, comme RenderMasterWarning) ; RAWS en (84, 112)
-    // sans position propre, comme RenderRAWSBig
-    int raws_x = raws.zoom_x != 0 && raws.zoom_y != 0 ? raws.zoom_x : 84;
-    int raws_y = raws.zoom_x != 0 && raws.zoom_y != 0 ? raws.zoom_y : 112;
-    float left = (float)(moni.INST.MWRN.zoom_x - width + 1 - raws_x) / (float)raws_width;
-    float top = (float)(moni.INST.MWRN.zoom_y - height + 1 - raws_y) / (float)raws_height;
     if (!this->mwrn_traced) {
         this->mwrn_traced = true;
-        printf("VCOCKPIT: voyant d'alerte %dx%d en (%d, %d), RAWS %dx%d en (%d, %d) : panneau (%.2f, %.2f) a (%.2f, %.2f) du RAWS\n", width, height, moni.INST.MWRN.zoom_x - width + 1, moni.INST.MWRN.zoom_y - height + 1, raws_width, raws_height, raws_x, raws_y, left, top, left + (float)width / (float)raws_width, top + (float)height / (float)raws_height);
+        printf("VCOCKPIT: voyant d'alerte %dx%d de (%.3f, %.3f, %.3f) a (%.3f, %.3f, %.3f)\n", width, height, quad[0].x, quad[0].y, quad[0].z, quad[2].x, quad[2].y, quad[2].z);
     }
-    float right = left + (float)width / (float)raws_width;
-    float bottom = top + (float)height / (float)raws_height;
-    const std::vector<Vector3D> &q = this->layout.raws;
-    Vector3D across = q[1] - q[0];
-    Vector3D down = q[3] - q[0];
-    std::vector<Vector3D> quad;
-    quad.push_back(q[0] + across * left + down * top);
-    quad.push_back(q[0] + across * right + down * top);
-    quad.push_back(q[0] + across * right + down * bottom);
-    quad.push_back(q[0] + across * left + down * bottom);
     this->addGauge(ctx, this->mwrn_framebuffer, quad);
 }

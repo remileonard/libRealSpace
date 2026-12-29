@@ -2042,7 +2042,7 @@ void R4Renderer::flush() {
     }
     options.textures = !targetView;
     options.rampGouraud = object_gouraud;
-    options.flatShading = settings_.flatShading;
+    options.flatShading = settings_.flatShading || !object_gouraud;
     options.lodScale = targetView ? settings_.lodScale * (float)std::max(kTargetHeight, this->height) / kTargetHeight : settings_.lodScale;
     renderer_->setWireframe(settings_.wireframe);
     options.shadows = settings_.shadows && !view_.toTexture;

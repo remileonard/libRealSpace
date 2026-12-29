@@ -25,6 +25,7 @@ struct JetCockpitLayout {
     std::vector<Vector3D> comm;
     std::vector<Vector3D> mouse;
     std::vector<Vector3D> mfd_center;
+    std::vector<Vector3D> master_warning;
 };
 
 class SCJetVirtualCockpit : public SCVirtualCockpit {
