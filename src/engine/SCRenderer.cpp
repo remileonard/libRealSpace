@@ -2185,9 +2185,6 @@ void SCRenderer::renderMapOverlay(RSArea *area) {
     GLfloat overlayMV[16];
     glGetFloatv(GL_MODELVIEW_MATRIX, overlayMV);
 
-    // UV du .TRI : entiers, plage 0..125 (255 = pas de texture). 128 = carreau plein.
-    const float TRI_UV_SCALE = 128.0f;
-
     for (int i = 0; i < area->objectOverlay.size(); i++) {
         AreaOverlay &ov = area->objectOverlay[i];
         if (ov.vertices != nullptr && ov.nbTriangles > 0) {
@@ -2243,20 +2240,27 @@ void SCRenderer::renderMapOverlay(RSArea *area) {
             bool textured = tri.color != RUNWAY_TEXTURE_NONE;
             if (textured) {
                 RSImage *tex = area->GetImageByID(tri.color+255);
+                float tex_width = 128.0f;
+                float tex_height = 128.0f;
                 if (tex != nullptr) {
+                    tex_width = (float)tex->width;
+                    tex_height = (float)tex->height;
+                    glEnable(GL_ALPHA_TEST);
+                    glAlphaFunc(GL_GREATER, 0.5f);
                     glEnable(GL_TEXTURE_2D);
                     glBindTexture(GL_TEXTURE_2D, tex->GetTexture()->id);
                     const Texel *texel = palette.GetRGBColor(tri.color);
                     glColor4f(texel->r / 255.0f, texel->g / 255.0f, texel->b / 255.0f, 1.0f);
                 }
                 glBegin(GL_TRIANGLES);
-                glTexCoord2f(tri.uv[0].u / TRI_UV_SCALE, tri.uv[0].v / TRI_UV_SCALE);
+                glTexCoord2f((tri.uv[0].u + 0.5f) / tex_width, (tri.uv[0].v + 0.5f) / tex_height);
                 glVertex3f((GLfloat)v1.x, (GLfloat)v1.y, (GLfloat)v1.z);
-                glTexCoord2f(tri.uv[1].u / TRI_UV_SCALE, tri.uv[1].v / TRI_UV_SCALE);
+                glTexCoord2f((tri.uv[1].u + 0.5f) / tex_width, (tri.uv[1].v + 0.5f) / tex_height);
                 glVertex3f((GLfloat)v2.x, (GLfloat)v2.y, (GLfloat)v2.z);
-                glTexCoord2f(tri.uv[2].u / TRI_UV_SCALE, tri.uv[2].v / TRI_UV_SCALE);
+                glTexCoord2f((tri.uv[2].u + 0.5f) / tex_width, (tri.uv[2].v + 0.5f) / tex_height);
                 glVertex3f((GLfloat)v3.x, (GLfloat)v3.y, (GLfloat)v3.z);
                 glEnd();
+                glDisable(GL_ALPHA_TEST);
             } else {
                 glDisable(GL_TEXTURE_2D);
                 const Texel *texel = palette.GetRGBColor(tri.color);
