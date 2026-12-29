@@ -199,6 +199,7 @@ public:
     void refreshOptions();
     void updateScreenEffect(Vector3D look, bool cockpit_view, float seconds);
     virtual void Render(CockpitFace face);
+    void updateRadarMode();
     void RenderHUD();
     void RenderHUD(Point2D position, FrameBuffer *fb);
     void RenderMFDSWeapon(Point2D pmfd_right, FrameBuffer *fb);

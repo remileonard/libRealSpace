@@ -50,7 +50,7 @@ const JetCockpitLayout &SCJetVirtualCockpit::f22Layout() {
         // mfd_center
         {{7.135f, -2.490f, -1.094f}, {7.135f, -2.505f, 1.221f}, {7.122f, -4.395f, 1.221f}, {7.123f, -4.361f, -1.094f}},
         // master_warning
-        {{7.15f, -1.086f, -2.247f}, {7.15f, -1.086f, -1.402f}, {7.15f, -1.471f, -1.402f}, {7.15f, -1.471f, -2.247f}},
+        {{7.15f, -1.086f, -2.223f}, {7.15f, -1.086f, -1.389f}, {7.15f, -1.471f, -1.389f}, {7.15f, -1.471f, -2.223f}},
     };
     return layout;
 }
@@ -89,6 +89,7 @@ void SCJetVirtualCockpit::addGauge(const VirtualCockpitContext &ctx, FrameBuffer
 }
 
 void SCJetVirtualCockpit::updateInstruments(const VirtualCockpitContext &ctx) {
+    this->cockpit->updateRadarMode();
     this->renderHUD(ctx);
     if (this->cockpit->hud != nullptr) {
         this->addPanel(this->cockpit->hud_framebuffer, this->layout.hud);

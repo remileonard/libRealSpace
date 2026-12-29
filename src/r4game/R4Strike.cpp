@@ -144,7 +144,7 @@ void R4Strike::renderWorld() {
         expl->render();
     }
     Vector3D centerPoint = camera->getPosition() + camera->getForward() * 10.0f;
-    r->drawPoint(centerPoint, {0.0f, 1.0f, 0.0f}, {0, 0, 0}, {0.0f, 0.0f, 0.0f});
+    //r->drawPoint(centerPoint, {0.0f, 1.0f, 0.0f}, {0, 0, 0}, {0.0f, 0.0f, 0.0f});
     r->drawPoint(this->cockpit->targetImpactPointWorld, {0.0f, 1.0f, 1.0f}, {0, 0, 0}, {0.0f, 0.0f, 0.0f});
     for (SCSimulatedObject *shot : m->shots()) {
         if (!R4Mission::inGraph(shot)) {

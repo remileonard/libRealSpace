@@ -2584,7 +2584,7 @@ void SCStrike::renderWorld() {
     Vector3D centerPoint = {0,0,-10};
     
     centerPoint = camera->getPosition()+camera->getForward()*10.0f;
-    Renderer.drawPoint(centerPoint, {0.0f, 1.0f, 0.0f}, {0,0,0}, {0.0f, 0.0f, 0.0f});
+    //Renderer.drawPoint(centerPoint, {0.0f, 1.0f, 0.0f}, {0,0,0}, {0.0f, 0.0f, 0.0f});
     Renderer.drawPoint(this->cockpit->targetImpactPointWorld, {0.0f, 1.0f, 1.0f}, {0,0,0}, {0.0f, 0.0f, 0.0f});
     this->player_plane->RenderSimulatedObject();
     for (auto objs: this->simulated_objects) {

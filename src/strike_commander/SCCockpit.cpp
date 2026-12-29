@@ -1586,6 +1586,42 @@ void SCCockpit::RenderMFDSDamage(Point2D pmfd_left, FrameBuffer *fb) {
     fb->printText(this->big_font, &fuel_pos, (char *)fuel_amount.c_str(), 0, 0, (uint32_t)fuel_amount.length(), 1, 2);
 }
 
+void SCCockpit::updateRadarMode() {
+    RadarMode previous = this->radar_mode;
+    if (this->player_plane->weaps_load.size() > 0 && this->player_plane->weaps_load[this->player_plane->selected_weapon] != nullptr) {
+        if (this->radar_mode != RadarMode::ASST) {
+            switch (this->player_plane->weaps_load[this->player_plane->selected_weapon]->objct->wdat->weapon_id) {
+            case ID_20MM:
+                this->radar_mode = RadarMode::AARD;
+                if (this->weapon_mode == Hud_weapon_mode::WM_HUD_STRAF) {
+                    this->radar_mode = RadarMode::AGRD;
+                }
+                break;
+            case ID_AIM9J:
+            case ID_AIM9M:
+            case ID_AIM120:
+                this->radar_mode = RadarMode::AARD;
+                break;
+            case ID_MK20:
+            case ID_MK82:
+            case ID_DURANDAL:
+                this->radar_mode = RadarMode::AGRD;
+                break;
+            case ID_AGM65D:
+            case ID_GBU15:
+                this->radar_mode = RadarMode::AGRD;
+                break;
+            case ID_LAU3:
+                this->radar_mode = RadarMode::AGRD;
+                break;
+            }
+        }
+    }
+    if (this->radar_mode != previous) {
+        printf("RADAR: mode %d -> %d\n", (int)previous, (int)this->radar_mode);
+    }
+}
+
 /**
  * Render the cockpit in its current state.
  *
@@ -1697,37 +1733,7 @@ void SCCockpit::Render(CockpitFace face) {
                 }
                     
             }
-            if (this->player_plane->weaps_load.size() > 0 &&
-                this->player_plane->weaps_load[this->player_plane->selected_weapon] != nullptr) {
-                if (this->radar_mode != RadarMode::ASST) {
-                    switch (
-                        this->player_plane->weaps_load[this->player_plane->selected_weapon]->objct->wdat->weapon_id) {
-                    case ID_20MM:
-                        this->radar_mode = RadarMode::AARD;
-                        if (this->weapon_mode == Hud_weapon_mode::WM_HUD_STRAF) {
-                            this->radar_mode = RadarMode::AGRD;
-                        }
-                        break;
-                    case ID_AIM9J:
-                    case ID_AIM9M:
-                    case ID_AIM120:
-                        this->radar_mode = RadarMode::AARD;
-                        break;
-                    case ID_MK20:
-                    case ID_MK82:
-                    case ID_DURANDAL:
-                        this->radar_mode = RadarMode::AGRD;
-                        break;
-                    case ID_AGM65D:
-                    case ID_GBU15:
-                        this->radar_mode = RadarMode::AGRD;
-                        break;
-                    case ID_LAU3:
-                        this->radar_mode = RadarMode::AGRD;
-                        break;
-                    }
-                }
-            }
+            this->updateRadarMode();
             if (this->face ==CockpitFace::CP_FRONT) {
                 this->RenderRAWS({84, 112}, fb);
                 this->RenderAlti({161, 166}, fb);
