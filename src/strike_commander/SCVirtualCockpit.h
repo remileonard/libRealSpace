@@ -75,11 +75,13 @@ protected:
 
     // Uploads fb to its texture and draws it this frame on quad, given in the cockpit frame.
     void addPanel(FrameBuffer *fb, const std::vector<Vector3D> &quad);
+    void lightCockpitModel(RSEntity *model);
     void addLitPanel(FrameBuffer *fb, const std::vector<Vector3D> &quad, Vector3D ajustement);
     // Target camera view, drawn as a billboard in front of the camera.
     void addTargetCamera(const VirtualCockpitContext &ctx);
 
 private:
+    RSEntity *lit_model{nullptr};
     enum class PanelSpace {
         COCKPIT,
         COCKPIT_LIT,

@@ -83,6 +83,7 @@ const std::vector<Group> &groups() {
              {"Game", "craters", "Craters", Kind::BOOL, When::MISSION, 0, 1, 1, {}, {}},
              {"Game", "tracer_glow", "Tracer Glow", Kind::BOOL, When::MISSION, 0, 1, 1, {}, {}},
              {"Game", "object_gouraud", "Gouraud on the Objects", Kind::BOOL, When::NOW, 0, 1, 1, {}, {}},
+             {"Game", "cockpit_ambient", "Cockpit Ambient Light", Kind::FLOAT, When::NOW, 0, 1, 0.65f, {}, {}},
              {"Game", "object_detail", "Object Detail", Kind::CHOICE, When::RESTART, 0, 0, 0, {"0", "1", "2"}, {"0 (most detail)", "1", "2 (least detail)"}},
              {"Game", "world_detail", "World Detail", Kind::CHOICE, When::RESTART, 0, 0, 0, {"0", "1", "2"}, {"0 (most detail)", "1", "2 (least detail)"}},
              {"Game", "max_view_distance", "View Distance", Kind::INT, When::RESTART, 10000, 300000, 160000, {}, {}},
@@ -456,6 +457,7 @@ void applyNow() {
         r->show_fog = config.getBool("Game", "show_fog", true);
         r->show_clouds = config.getBool("Game", "clouds_enabled", false);
         r->object_gouraud = config.getBool("Game", "object_gouraud", true);
+        r->loadCockpitAmbient();
         r4bridge::textureQuality().upscale = r->settings().upscale;
         r4bridge::textureQuality().mipmaps = r->settings().mipmaps;
         SDL_GL_SetSwapInterval(r->settings().vsync ? 1 : 0);

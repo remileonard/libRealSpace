@@ -211,6 +211,8 @@ public:
     void clear(void) override;
     void clearDepth() override;
     void setClearColor(uint8_t red, uint8_t green, uint8_t blue) override;
+    void setCockpitModel(RSEntity *object, bool cockpit) override;
+    void setCockpitAmbient(float ambient) override;
     void setObjectLight(int ambient_weight, int light_weight, int c0, int c1, int c2) override;
 
     void bindCameraProjectionAndViewViewport(int32_t viewportW, int32_t viewportH, float verticalOffset) override;
@@ -343,6 +345,7 @@ private:
     r4::scene::NodePtr upload(RSEntity *object, const std::shared_ptr<r4::assets::Model> &model);
     r4::scene::NodePtr stillModelOf(RSEntity *object);
     r4bridge::Lighting objectLighting() const;
+    r4bridge::Lighting cockpitLighting() const;
     void applyTerrainLod();
 
     std::unique_ptr<r4::render::Renderer> renderer_;

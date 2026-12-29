@@ -448,6 +448,7 @@ void PSStrike::afterCockpitSceneRendered() {
     SCPlane *plane = this->player_plane;
     Vector3D position = this->manned_turret->gunPosition() + this->manned_turret->parentToWorld(offset);
     Vector3D orientation(tenthOfDegreeToRad(plane->yaw + 900), tenthOfDegreeToRad(plane->pitch), -tenthOfDegreeToRad(plane->roll));
+    Renderer.setCockpitModel(seat->REAL.OBJS, true);
     Renderer.drawModel(seat->REAL.OBJS, position, orientation);
 }
 

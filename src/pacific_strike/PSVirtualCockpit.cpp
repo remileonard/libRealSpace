@@ -20,6 +20,7 @@ void PSVirtualCockpit::drawModel(const VirtualCockpitContext &ctx) {
     if (def == nullptr || def->REAL.OBJS == nullptr) {
         return;
     }
+    this->lightCockpitModel(def->REAL.OBJS);
     Renderer.drawModel(def->REAL.OBJS, Renderer.lodLevel, this->cockpit_pos, this->cockpit_rot, this->modelOffset(ctx));
 }
 

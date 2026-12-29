@@ -304,6 +304,7 @@ void R4Renderer::init(int width, int height) {
     this->lodLevel = config.getInt("Game", "object_detail", 0);
     this->show_textured = config.getBool("Game", "show_texture", true);
     this->object_gouraud = config.getBool("Game", "object_gouraud", true);
+    this->loadCockpitAmbient();
     this->show_fog = config.getBool("Game", "show_fog", true);
     this->terrain_detail = config.getInt("Video", "terrain_detail", 0);
     this->show_clouds = config.getBool("Game", "clouds_enabled", false);
@@ -441,6 +442,27 @@ void R4Renderer::setClearColor(uint8_t red, uint8_t green, uint8_t blue) {
     clearColor_[2] = blue / 255.0f;
 }
 
+void R4Renderer::setCockpitModel(RSEntity *object, bool cockpit) {
+    const bool before = cockpit_models.count(object) != 0;
+    SCRenderer::setCockpitModel(object, cockpit);
+    if (before != cockpit) {
+        models_.erase(object);
+        stillModels_.erase(object);
+    }
+}
+
+void R4Renderer::setCockpitAmbient(float ambient) {
+    const float before = cockpit_ambient;
+    SCRenderer::setCockpitAmbient(ambient);
+    if (before != cockpit_ambient) {
+        for (RSEntity *object : cockpit_models) {
+            models_.erase(object);
+            stillModels_.erase(object);
+        }
+        materials_.clear();
+    }
+}
+
 void R4Renderer::setObjectLight(int ambient_weight, int light_weight, int c0, int c1, int c2) {
     const float ambient = object_light_ambient;
     const float share = object_light_share;
@@ -457,6 +479,12 @@ r4bridge::Lighting R4Renderer::objectLighting() const {
     r4bridge::Lighting lighting;
     lighting.ambient = settings_.lightOverride ? settings_.ambient : object_light_ambient;
     lighting.light = settings_.lightOverride ? settings_.direct : object_light_share;
+    return lighting;
+}
+
+r4bridge::Lighting R4Renderer::cockpitLighting() const {
+    r4bridge::Lighting lighting = objectLighting();
+    cockpitLight(lighting.ambient, lighting.light);
     return lighting;
 }
 
@@ -720,7 +748,7 @@ std::shared_ptr<r4::assets::Model> R4Renderer::convert(RSEntity *object) {
     if (!renderer_ || !object || object->vertices.empty()) {
         return nullptr;
     }
-    std::shared_ptr<r4::assets::Model> model = r4bridge::toModel(object, palette, terrain_ranges, objectLighting(), r4bridge::Axes::REAL_SPACE);
+    std::shared_ptr<r4::assets::Model> model = r4bridge::toModel(object, palette, terrain_ranges, cockpit_models.count(object) != 0 ? cockpitLighting() : objectLighting(), r4bridge::Axes::REAL_SPACE);
     if (model && settings_.hdTextures) {
         hdImages(object, *model);
     }
@@ -955,6 +983,7 @@ void R4Renderer::useArea(RSArea *area, const std::vector<r4::Vec3> *keepOut) {
         models_.clear();
         stillModels_.clear();
         unshadowed_.clear();
+        cockpit_models.clear();
         terrain_.reset();
         overlay_.reset();
         craters_.reset();
@@ -1874,7 +1903,7 @@ std::shared_ptr<r4::render::MaterialInstance> R4Renderer::materialOf(const Batch
         m.alphaTest = 0.1f;
     }
     if (key.lit) {
-        const r4bridge::Lighting lighting = objectLighting();
+        const r4bridge::Lighting lighting = cockpitLighting();
         m.name = "lit quad";
         m.shading = r4::assets::Shading::PALETTE_RAMP;
         m.rampTextured = true;

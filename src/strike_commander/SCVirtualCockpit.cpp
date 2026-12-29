@@ -10,6 +10,9 @@ SCVirtualCockpit::SCVirtualCockpit(SCCockpit *cockpit) : cockpit(cockpit) {
 
 SCVirtualCockpit::~SCVirtualCockpit() {
     this->releaseTextures();
+    if (this->lit_model != nullptr) {
+        Renderer.setCockpitModel(this->lit_model, false);
+    }
     delete this->mouse_framebuffer;
     this->mouse_framebuffer = nullptr;
     delete this->mwrn_framebuffer;
@@ -98,9 +101,18 @@ void SCVirtualCockpit::render(const VirtualCockpitContext &ctx) {
     Renderer.popMatrix();
 }
 
+void SCVirtualCockpit::lightCockpitModel(RSEntity *model) {
+    if (this->lit_model != nullptr && this->lit_model != model) {
+        Renderer.setCockpitModel(this->lit_model, false);
+    }
+    this->lit_model = model;
+    Renderer.setCockpitModel(model, true);
+}
+
 void SCVirtualCockpit::drawModel(const VirtualCockpitContext &ctx) {
     Vector3D ajustement = {0.0f, -(float)ctx.eye_y, 0.0f};
     this->panel_shift = {0.0f, 0.0f, 0.0f};
+    this->lightCockpitModel(this->cockpit->cockpit->REAL.OBJS);
     if (ctx.camera->isUsingCustomMatrices()) {
         const float cockpitScale = 1.0f; // ajuste: 0.7 .. 0.95
         ajustement = {-0.55f, -(float)ctx.eye_y, 0.0f};

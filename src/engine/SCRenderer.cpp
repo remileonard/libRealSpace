@@ -337,6 +337,7 @@ void SCRenderer::init(int width, int height) {
     this->lodLevel = config.getInt("Game", "object_detail", 0);
     this->show_textured = config.getBool("Game", "show_texture", true);
     this->object_gouraud = config.getBool("Game", "object_gouraud", true);
+    this->loadCockpitAmbient();
     this->show_fog = config.getBool("Game", "show_fog", true);
     this->terrain_detail = config.getInt("Video", "terrain_detail", 0);
     
@@ -505,6 +506,9 @@ void SCRenderer::drawLitTexturedQuad(Vector3D pos, Vector3D orientation, Vector3
     float MV[16];
     glGetFloatv(GL_MODELVIEW_MATRIX, MV);
     this->shading_light_local = worldDirectionToObject(MV, camera.getViewMatrix()->ToGL(), this->object_light_direction);
+    this->shading_ambient = this->object_light_ambient;
+    this->shading_share = this->object_light_share;
+    this->cockpitLight(this->shading_ambient, this->shading_share);
     Vector3D down = quad[3] - quad[0];
     Vector3D right = quad[1] - quad[0];
     Vector3D normal = down.CrossProduct(&right);
@@ -1243,6 +1247,11 @@ void SCRenderer::drawModel(RSEntity *object, size_t lodLevel) {
     Vector3D lightEye = TransformPointCM(V, lightWorld);
     this->shading_light_local = worldDirectionToObject(MV, V, this->object_light_direction);
     this->shading_eye_local = eyePositionInObject(MV);
+    this->shading_ambient = this->object_light_ambient;
+    this->shading_share = this->object_light_share;
+    if (this->cockpit_models.count(object) != 0) {
+        this->cockpitLight(this->shading_ambient, this->shading_share);
+    }
 
     glPolygonMode(GL_FRONT, GL_FILL);
     glEnable(GL_CULL_FACE);
@@ -1289,6 +1298,28 @@ void SCRenderer::setModelAnimated(RSEntity *object, bool animated) {
     } else {
         this->still_models.insert(object);
     }
+}
+
+void SCRenderer::setCockpitModel(RSEntity *object, bool cockpit) {
+    if (cockpit) {
+        this->cockpit_models.insert(object);
+    } else {
+        this->cockpit_models.erase(object);
+    }
+}
+
+void SCRenderer::setCockpitAmbient(float ambient) {
+    this->cockpit_ambient = std::clamp(ambient, 0.0f, 1.0f);
+    printf("RENDER cockpit ambient=%.3f\n", this->cockpit_ambient);
+}
+
+void SCRenderer::loadCockpitAmbient() {
+    this->setCockpitAmbient((float)std::atof(Config::instance().getString("Game", "cockpit_ambient", "0.65").c_str()));
+}
+
+void SCRenderer::cockpitLight(float &ambient, float &share) const {
+    ambient = std::max(ambient, this->cockpit_ambient);
+    share = std::min(share, 1.0f - ambient);
 }
 
 void SCRenderer::setObjectLight(int ambient_weight, int light_weight, int c0, int c1, int c2) {
@@ -1344,7 +1375,7 @@ float SCRenderer::objectIntensity(Vector3D normal) {
     if (d < 0.0f) {
         d = 0.0f;
     }
-    float intensity = this->object_light_ambient + d * this->object_light_share;
+    float intensity = this->shading_ambient + d * this->shading_share;
     if (intensity > 1.0f) {
         intensity = 1.0f;
     }

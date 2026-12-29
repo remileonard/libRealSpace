@@ -295,6 +295,7 @@ void WOGVirtualCockpit::drawModel(const VirtualCockpitContext &ctx) {
     }
     this->gun_model = def->REAL.OBJS;
     Renderer.setModelAnimated(this->gun_model, firing);
+    this->lightCockpitModel(def->REAL.OBJS);
     Renderer.drawModel(def->REAL.OBJS, Renderer.lodLevel, this->cockpit_pos, this->cockpit_rot, this->modelOffset(ctx));
 }
 

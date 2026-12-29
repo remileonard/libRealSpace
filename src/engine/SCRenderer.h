@@ -115,10 +115,15 @@ public:
     Vector3D object_light_direction{0.0f, 1.0f, 0.0f};
     float object_light_ambient{0.0f};
     float object_light_share{0.0f};
+    float cockpit_ambient{0.65f};
+    float shading_ambient{0.0f};
+    float shading_share{0.0f};
     Vector3D shading_light_local{0.0f, 1.0f, 0.0f};
     Vector3D shading_eye_local{0.0f, 0.0f, 0.0f};
     std::unordered_map<RSEntity *, std::vector<Vector3D>> object_normals;
     std::unordered_set<RSEntity *> still_models;
+    std::unordered_set<RSEntity *> cockpit_models;
+    void cockpitLight(float &ambient, float &share) const;
     std::vector<Vector3D> &objectNormals(RSEntity *object);
     int32_t overlay_offset{0};
     int32_t overlay_offset_distance{0};
@@ -151,6 +156,9 @@ public:
     virtual void resetCameraPerspective();
     virtual void drawParticle(Vector3D pos, float alpha);
     virtual void setModelAnimated(RSEntity *object, bool animated);
+    virtual void setCockpitModel(RSEntity *object, bool cockpit);
+    virtual void setCockpitAmbient(float ambient);
+    void loadCockpitAmbient();
     virtual void drawModel(RSEntity *object, size_t lodLevel, Vector3D position, Vector3D orientation, Vector3D ajustement, float scale);
     virtual void drawModel(RSEntity *object, size_t lodLevel, Vector3D position, Vector3D orientation, Vector3D ajustement);
     virtual void drawModel(RSEntity *object, size_t lodLevel, Vector3D position, Vector3D orientation);
