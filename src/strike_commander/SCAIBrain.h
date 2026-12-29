@@ -310,7 +310,7 @@ protected:
     void leaveFight();
     SCMissionActors *playerActor();
     SCMissionActors *leaderActor();
-    bool engageAttackerReaction();
+    virtual bool engageAttackerReaction();
     void abandonNavigation();
     void wander();
     void resetGroundAttack(bool finished);

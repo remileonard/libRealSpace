@@ -961,7 +961,7 @@ int WOGPlane::loadStation(size_t hardpoint, RSEntity::WEAPS *weapon) {
     station->nb_weap = loaded;
     station->hpts_type = type;
     station->name = weapon->name;
-    station->position = Vector3D((float)this->object->entity->hpts[hardpoint]->x, (float)this->object->entity->hpts[hardpoint]->y, (float)this->object->entity->hpts[hardpoint]->z);
+    station->position = Vector3D(this->object->entity->hpts[hardpoint]->x, this->object->entity->hpts[hardpoint]->y, this->object->entity->hpts[hardpoint]->z);
     station->hud_pos.x = 0;
     station->hud_pos.y = 0;
     this->weaps_load[hardpoint] = station;
@@ -1135,7 +1135,7 @@ void WOGPlane::launchWOG(int hardpoint, SCMissionActors *target, SCMission *miss
         station->nb_weap--;
     }
     projectile->obj = weaponObject;
-    Vector3D local(station->position.z / 256.0f, station->position.y / 256.0f, station->position.x / 256.0f);
+    Vector3D local(station->position.z, station->position.y, station->position.x);
     Matrix orientation;
     orientation.Identity();
     orientation.rotateM(tenthOfDegreeToRad(this->yaw + 900.0f), 0, 1, 0);

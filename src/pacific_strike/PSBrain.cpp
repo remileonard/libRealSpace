@@ -158,6 +158,7 @@ void PSBrain::fleeHome() {
     in_formation = false;
     objective_locked = true;
     owner->target = nullptr;
+    designated_target = nullptr;
     formation.leader_state = 2;
     mood.fleeing = true;
     mood.destination = mood.home;
@@ -192,6 +193,16 @@ bool PSBrain::canTargetAircraft() {
         return true;
     }
     return false;
+}
+
+bool PSBrain::engageAttackerReaction() {
+    if (!this->canTargetAircraft()) {
+        if (reaction_level == REACT_ENGAGED) {
+            reaction_level = REACT_NONE;
+        }
+        return false;
+    }
+    return SCAIBrain::engageAttackerReaction();
 }
 
 bool PSBrain::isFighter() {
@@ -323,6 +334,7 @@ void PSBrain::joinFormation() {
     formation.leader_state = 0;
     objective_locked = false;
     owner->target = nullptr;
+    designated_target = nullptr;
     printf("AI %s#%d rejoint la formation\n", owner->actor_name.c_str(), owner->actor_id);
 }
 
@@ -332,6 +344,7 @@ void PSBrain::leaveFormation() {
     formation.leader_state = 0;
     objective_locked = false;
     owner->target = nullptr;
+    designated_target = nullptr;
     printf("AI %s#%d quitte la formation\n", owner->actor_name.c_str(), owner->actor_id);
 }
 
@@ -405,17 +418,152 @@ bool PSBrain::groundAhead() {
     return ground >= ahead.y;
 }
 
-// AI_BehaviorStateMachine_B968 (GOAL 4) : le comportement en cours tourne ; sinon cible (aérienne, au sol, ou cherchée
-// par Targeting_SelectBestTarget_BEB6), puis le tournoi. Pas de tir hors des manœuvres : en combat aérien, seul le
-// nœud 22 tire.
+int PSBrain::scoreGroundTarget(SCMissionActors *candidate) {
+    RSEntity *entity = candidate->object->entity;
+    float distance = (candidate->object->position - owner->plane->position).Length();
+    int score = 5;
+    if (!this->isFighter()) {
+        score += 20;
+    }
+    if (entity->entity_type == EntityType::swpn && entity->swpn_data != nullptr && entity->swpn_data->weapons_round > 0 && distance < (float)entity->swpn_data->effective_range) {
+        score += 20;
+    }
+    if (distance < 5000.0f) {
+        score += 5;
+    }
+    if (candidate == ground_target) {
+        score += 10;
+    }
+    if (candidate == owner->target) {
+        score += 40;
+    }
+    return score;
+}
+
+int PSBrain::scoreAircraftTarget(SCMissionActors *candidate) {
+    Vector3D delta = candidate->plane->position - owner->plane->position;
+    float distance = delta.Length();
+    int score = 0;
+    if ((PSCombatClass)candidate->object->entity->combat_class == PS_COMBAT_CLASS_FIGHTER) {
+        score += 25;
+        if (distance < 2000.0f) {
+            score += 10;
+            if (this->headingBetween(candidate->plane->forward, -delta) < 30.0f) {
+                score += 50;
+            }
+        }
+    }
+    PSBrain *other = dynamic_cast<PSBrain *>(candidate->brain);
+    if (other != nullptr && other->isFleeing()) {
+        score -= 25;
+    }
+    if (!this->isFighter()) {
+        if (this->headingDelta(delta) > 90.0f) {
+            score -= 50;
+        }
+        if ((PSCombatClass)owner->object->entity->combat_class != PS_COMBAT_CLASS_DIVE_BOMBER) {
+            score -= 40;
+        }
+    } else if (candidate == this->playerActor()) {
+        score += (std::max)(0, std::rand() % 10 - 5);
+    }
+    if (distance < 4000.0f) {
+        score += 2;
+    }
+    if (distance < 45000.0f) {
+        score += 2;
+    }
+    if (candidate == last_attacker) {
+        score += 10;
+    }
+    if (candidate == air_target) {
+        score += 15;
+    }
+    if (candidate == owner->target) {
+        score += 25;
+    }
+    return score;
+}
+
+SCMissionActors *PSBrain::chooseTarget() {
+    bool armed = static_cast<PSPlane *>(owner->plane)->hardpointForMask(119) >= 0;
+    int best_score = -1000;
+    SCMissionActors *best = nullptr;
+    for (auto actor : owner->mission->actors) {
+        if (actor == owner || actor->is_destroyed || (!actor->is_active && actor != owner->mission->player)) {
+            continue;
+        }
+        if (actor->team_id == owner->team_id || actor->team_id == 0 || actor->object == nullptr || actor->object->entity == nullptr) {
+            continue;
+        }
+        int score = 0;
+        if (actor->object->entity->target_type == 2) {
+            if (!armed) {
+                continue;
+            }
+            score = this->scoreGroundTarget(actor);
+        } else if (actor->plane != nullptr && !actor->plane->ejected) {
+            if (this->pilotLevel() != 2 && this->headingDelta(actor->plane->position - owner->plane->position) > 140.0f) {
+                continue;
+            }
+            score = this->scoreAircraftTarget(actor);
+        } else {
+            continue;
+        }
+        if (score > best_score) {
+            best_score = score;
+            best = actor;
+        }
+    }
+    if (best == nullptr && owner->team_id == 255) {
+        best = this->playerActor();
+    }
+    if (best != nullptr && best != air_target && best != ground_target) {
+        printf("AI %s#%d choisit la cible %s#%d (note %d)\n", owner->actor_name.c_str(), owner->actor_id, best->actor_name.c_str(), best->actor_id, best_score);
+    }
+    return best;
+}
+
+bool PSBrain::groundOrderHolds() {
+    if (owner->current_command != OP_SET_OBJ_DESTROY_TARGET || reaction_level == REACT_ENGAGED || (just_hit && this->canTargetAircraft())) {
+        return false;
+    }
+    SCMissionActors *target = owner->target;
+    if (target == nullptr || target->is_destroyed || target->object == nullptr || target->object->entity == nullptr || target->object->entity->target_type != 2) {
+        return false;
+    }
+    PSPlane *plane = static_cast<PSPlane *>(owner->plane);
+    return plane->hardpointForMask(119) >= 0 || (PSCombatClass)owner->object->entity->combat_class == PS_COMBAT_CLASS_KAMIKAZE;
+}
+
+void PSBrain::setCombatTarget(SCMissionActors *target) {
+    air_target = nullptr;
+    ground_target = nullptr;
+    if (target == nullptr) {
+        return;
+    }
+    if (target->object->entity->target_type == 2) {
+        ground_target = target;
+    } else {
+        air_target = target;
+    }
+}
+
 bool PSBrain::behaviorStateMachine() {
     if (this->behaviorRunning()) {
         this->decide("%s en cours", this->behaviorLabel().c_str());
         this->tickBehavior();
         return true;
     }
-    if (air_target == nullptr && ground_target == nullptr) {
-        this->acquireBestThreat(true);
+    if (designated_target != nullptr && designated_target->is_destroyed) {
+        designated_target = nullptr;
+    }
+    if (designated_target != nullptr) {
+        this->setCombatTarget(designated_target);
+    } else if (this->groundOrderHolds()) {
+        this->setCombatTarget(owner->target);
+    } else {
+        this->setCombatTarget(this->chooseTarget());
     }
     if (air_target == nullptr && ground_target == nullptr) {
         this->decide("aucune cible");

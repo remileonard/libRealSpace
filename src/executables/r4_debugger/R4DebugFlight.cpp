@@ -2898,7 +2898,7 @@ void R4DebugFlight::uiMissionPartsAndAreas(r4::ui::Context &gui) {
                     }
                     if (gui.treeNode("hpts")) {
                         for (auto hpt : part->entity->hpts) {
-                            text(gui, fmt("%d - %d %d %d", hpt->id, hpt->x, hpt->y, hpt->z));
+                            text(gui, fmt("%d - %.3f %.3f %.3f", hpt->id, hpt->x, hpt->y, hpt->z));
                         }
                         gui.treePop();
                     }

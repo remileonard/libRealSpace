@@ -2614,7 +2614,7 @@ void DebugStrike::renderMenu() {
                         }
                         if (ImGui::TreeNode("hpts")) {
                             for (auto hpt : part->entity->hpts) {
-                                ImGui::Text("%d - %d %d %d", hpt->id, hpt->x, hpt->y, hpt->z);
+                                ImGui::Text("%d - %.3f %.3f %.3f", hpt->id, hpt->x, hpt->y, hpt->z);
                             }
                             ImGui::TreePop();
                         }

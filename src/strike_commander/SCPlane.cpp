@@ -689,10 +689,9 @@ void SCPlane::Render() {
                 if (i >= path.size()) {
                     break;
                 }
-                Vector3D weap_pos = {position.z/250+path[i].z, position.y/250 + path[i].y, -position.x/250+path[i].x};
+                Vector3D weap_pos = {position.z + path[i].z, position.y + path[i].y, -position.x + path[i].x};
                 std::tuple<Vector3D, RSEntity*> weapon = std::make_tuple(weap_pos, weaps->objct);
                 weapons.push_back(weapon);
-                position.y -= 0.5f;
             }
         }
         Renderer.drawModelWithChilds(this->object->entity, Renderer.lodLevel, pos, orientation, wheel_index, thrust, weapons);
@@ -1393,9 +1392,9 @@ void SCPlane::InitLoadout() {
             weap->hpts_type = this->object->entity->hpts[hpt_id]->id;
             weap->name = loadout->name;
             weap->position = {
-                (float) this->object->entity->hpts[hpt_id]->x,
-                (float) this->object->entity->hpts[hpt_id]->y,
-                (float) this->object->entity->hpts[hpt_id]->z
+                this->object->entity->hpts[hpt_id]->x,
+                this->object->entity->hpts[hpt_id]->y,
+                this->object->entity->hpts[hpt_id]->z
             };
             weap->hud_pos = {0, 0};
             this->weaps_load[hpt_id] = weap;
@@ -1421,9 +1420,9 @@ void SCPlane::InitLoadout() {
                 weap->hpts_type = this->object->entity->hpts[second_hpt_id]->id;
                 weap->name = loadout->name;
                 weap->position = {
-                    (float) this->object->entity->hpts[second_hpt_id]->x,
-                    (float) this->object->entity->hpts[second_hpt_id]->y,
-                    (float) this->object->entity->hpts[second_hpt_id]->z
+                    this->object->entity->hpts[second_hpt_id]->x,
+                    this->object->entity->hpts[second_hpt_id]->y,
+                    this->object->entity->hpts[second_hpt_id]->z
                 };
                 weap->hud_pos = {0, 0};
                 this->weaps_load[second_hpt_id] = weap;
@@ -1468,10 +1467,9 @@ void SCPlane::renderPlaneLined() {
             };
 
             for (int i = 0; i < weaps->nb_weap; i++) {
-                Vector3D weap_pos = {position.z/250+path[i].z, position.y/250 + path[i].y, -position.x/250+path[i].x};
+                Vector3D weap_pos = {position.z + path[i].z, position.y + path[i].y, -position.x + path[i].x};
                 std::tuple<Vector3D, RSEntity*> weapon = std::make_tuple(weap_pos, weaps->objct);
                 weapons.push_back(weapon);
-                position.y -= 0.5f;
             }
         }
         //Renderer.drawModelWithChilds(this->object->entity, LOD_LEVEL_MAX, pos, orientation, wheel_index, thrust, weapons);
@@ -1770,7 +1768,10 @@ int SCPlane::loadoutRounds(SCWeaponLoadoutHardPoint *hardpoint) {
 // (meme repere que PSPlane::launchFromHardpoint et WOGPlane)
 Vector3D SCPlane::hardpointOffset(int weapon_hard_point_id) {
     SCWeaponLoadoutHardPoint *loadout = this->weaps_load[weapon_hard_point_id];
-    Vector3D local(loadout->position.z / 256.0f, loadout->position.y / 256.0f, loadout->position.x / 256.0f);
+    if (loadout == nullptr) {
+        return Vector3D(0.0f, 0.0f, 0.0f);
+    }
+    Vector3D local(loadout->position.z, loadout->position.y, loadout->position.x);
     Matrix orientation;
     orientation.Identity();
     orientation.rotateM(tenthOfDegreeToRad(this->yaw + 900.0f), 0, 1, 0);

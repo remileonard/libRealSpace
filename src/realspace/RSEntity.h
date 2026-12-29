@@ -132,9 +132,9 @@ struct VGAPalette;
 
 struct HPTS {
     uint8_t id;
-    int32_t x;
-    int32_t y;
-    int32_t z;
+    float x;
+    float y;
+    float z;
 };
 
 // Chunk JDYN (FORM DYNM d'un JETP) : 28 champs sequentiels, 73 octets disque, encodage

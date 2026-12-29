@@ -364,9 +364,8 @@ void R4Mission::updatePlane(PlanePlace &place, SCPlane *plane, SCMissionActors *
         for (int i = 0; i < hp->nb_weap && i < 6; i++) {
             auto slot = group("store");
             setModel(*slot, hp->objct);
-            slot->setMatrix(r4::translate({position.z / 250 + path[i].z, position.y / 250 + path[i].y, -position.x / 250 + path[i].x}));
+            slot->setMatrix(r4::translate({position.z + path[i].z, position.y + path[i].y, -position.x + path[i].x}));
             place.weapons->addChild(slot);
-            position.y -= 0.5f;
         }
     }
     place.loaded = loaded_;

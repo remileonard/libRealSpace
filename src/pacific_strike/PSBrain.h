@@ -71,11 +71,13 @@ public:
     bool orderInProgress();
     void joinFormation();
     void leaveFormation();
+    SCMissionActors *designated_target{ nullptr };
 
 protected:
     bool formation_targeting{ false };
     bool moraleReaction() override;
     bool canTargetAircraft() override;
+    bool engageAttackerReaction() override;
     bool followLeaderInFormation();
     bool followLeader();
     void formationFlight(SCMissionActors *leader);
@@ -102,5 +104,10 @@ protected:
     SCMissionActors *groundAttackTarget();
     void fireHardpoint(int hardpoint, SCMissionActors *target);
     bool behaviorStateMachine();
+    SCMissionActors *chooseTarget();
+    int scoreGroundTarget(SCMissionActors *candidate);
+    int scoreAircraftTarget(SCMissionActors *candidate);
+    bool groundOrderHolds();
+    void setCombatTarget(SCMissionActors *target);
     bool combatStep(bool ground_allowed) override;
 };

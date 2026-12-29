@@ -59,12 +59,14 @@ bool PSMissionActors::respondToRadioMessage(int message_id, SCMission *mission, 
             this->forcedMessage(status);
         } else if (target != nullptr && target->plane == nullptr && target->team_id != this->team_id) {
             brain->ground_target = target;
+            brain->designated_target = target;
             brain->objective_locked = true;
             brain->in_formation = false;
             this->forcedMessage(18);
             printf("AI %s#%d attaque la cible au sol %s#%d\n", this->actor_name.c_str(), this->actor_id, target->actor_name.c_str(), target->actor_id);
         } else if (target != nullptr && target->plane != nullptr && target->team_id != this->team_id) {
             brain->air_target = target;
+            brain->designated_target = target;
             brain->objective_locked = true;
             brain->in_formation = false;
             this->forcedMessage(1);

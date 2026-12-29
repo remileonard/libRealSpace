@@ -916,9 +916,9 @@ void RSEntity::parseREAL_OBJT_JETP_WEAP_HPTS(uint8_t *data, size_t size) {
     for (size_t i = 0; i < nb_hpts; i++) {
         HPTS *hpts = new HPTS();
         hpts->id = bs.ReadByte();
-        hpts->x = bs.ReadInt32LE();
-        hpts->z = bs.ReadInt32LE();
-        hpts->y = bs.ReadInt32LE();
+        hpts->x = bs.ReadFixedFloatLE();
+        hpts->z = bs.ReadFixedFloatLE();
+        hpts->y = bs.ReadFixedFloatLE();
         this->hpts.push_back(hpts);
     }
 }

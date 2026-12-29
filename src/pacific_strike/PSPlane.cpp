@@ -425,7 +425,7 @@ int PSPlane::loadOnHardpoint(size_t hardpoint, RSEntity::WEAPS *weapon, int coun
     station->nb_weap = loaded;
     station->hpts_type = this->object->entity->hpts[hardpoint]->id;
     station->name = weapon->name;
-    station->position = Vector3D((float)this->object->entity->hpts[hardpoint]->x, (float)this->object->entity->hpts[hardpoint]->y, (float)this->object->entity->hpts[hardpoint]->z);
+    station->position = Vector3D(this->object->entity->hpts[hardpoint]->x, this->object->entity->hpts[hardpoint]->y, this->object->entity->hpts[hardpoint]->z);
     station->hud_pos.x = 0;
     station->hud_pos.y = 0;
     this->weaps_load[hardpoint] = station;
