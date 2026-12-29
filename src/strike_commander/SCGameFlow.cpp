@@ -528,6 +528,7 @@ void SCGameFlow::opScen(EFCT *instruction) {
             this->current_scen = j;
             this->currentSpriteId = 0;
             this->createScen();
+            break;
         }
     }
 }
