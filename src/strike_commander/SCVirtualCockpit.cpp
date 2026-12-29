@@ -234,7 +234,7 @@ void SCVirtualCockpit::drawPanel(const Panel &panel, const VirtualCockpitContext
         return;
     }
     if (panel.space == PanelSpace::COCKPIT_LIT) {
-        Renderer.drawLitTexturedQuad(this->cockpit_pos, this->cockpit_rot, panel.ajustement, panel.quad, panel.texture);
+        Renderer.drawLitTexturedQuad(this->cockpit_pos, this->cockpit_rot, panel.ajustement + this->panel_shift, panel.quad, panel.texture);
         return;
     }
     // Billboard in front of the camera of the current view.

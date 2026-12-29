@@ -73,6 +73,15 @@ void SCJetVirtualCockpit::renderMFDCameraOrDamage() {
     }
 }
 
+void SCJetVirtualCockpit::addGauge(const VirtualCockpitContext &ctx, FrameBuffer *fb, const std::vector<Vector3D> &quad) {
+    Vector3D ajustement = {0.0f, -(float)ctx.eye_y, 0.0f};
+    std::vector<Vector3D> model_quad;
+    for (const Vector3D &corner : quad) {
+        model_quad.push_back(corner - ajustement);
+    }
+    this->addLitPanel(fb, model_quad, ajustement);
+}
+
 void SCJetVirtualCockpit::updateInstruments(const VirtualCockpitContext &ctx) {
     this->renderHUD(ctx);
     if (this->cockpit->hud != nullptr) {
@@ -85,29 +94,29 @@ void SCJetVirtualCockpit::updateInstruments(const VirtualCockpitContext &ctx) {
         } else {
             this->renderMFDCameraOrDamage();
             this->renderMFDCenter();
-            this->addPanel(this->mfd_center_framebuffer, this->layout.mfd_center);
+            this->addGauge(ctx, this->mfd_center_framebuffer, this->layout.mfd_center);
         }
-        this->addPanel(this->cockpit->mfd_right_framebuffer, this->layout.mfd_right);
+        this->addGauge(ctx, this->cockpit->mfd_right_framebuffer, this->layout.mfd_right);
         this->renderMFDLeft();
-        this->addPanel(this->cockpit->mfd_left_framebuffer, this->layout.mfd_left);
+        this->addGauge(ctx, this->cockpit->mfd_left_framebuffer, this->layout.mfd_left);
     }
     if (this->cockpit->cockpit->MONI.INST.RAWS.NORM.data != nullptr && this->cockpit->raws_framebuffer != nullptr) {
         this->renderRAWS();
-        this->addPanel(this->cockpit->raws_framebuffer, this->layout.raws);
+        this->addGauge(ctx, this->cockpit->raws_framebuffer, this->layout.raws);
     }
     this->addTargetCamera(ctx);
     if (!this->layout.alti.empty() && this->cockpit->alti_framebuffer != nullptr) {
         this->renderAlti();
-        this->addPanel(this->cockpit->alti_framebuffer, this->layout.alti);
+        this->addGauge(ctx, this->cockpit->alti_framebuffer, this->layout.alti);
     }
     if (!this->layout.speed.empty() && this->cockpit->speed_framebuffer != nullptr) {
         this->renderSpeed();
-        this->addPanel(this->cockpit->speed_framebuffer, this->layout.speed);
+        this->addGauge(ctx, this->cockpit->speed_framebuffer, this->layout.speed);
     }
     if (this->cockpit->comm_framebuffer != nullptr && this->renderComm()) {
         this->addPanel(this->cockpit->comm_framebuffer, this->layout.comm);
     }
-    this->addMasterWarning();
+    this->addMasterWarning(ctx);
     if (ctx.mouse_control) {
         this->renderMouse();
         this->addPanel(this->mouse_framebuffer, this->layout.mouse);
@@ -116,7 +125,7 @@ void SCJetVirtualCockpit::updateInstruments(const VirtualCockpitContext &ctx) {
 
 // Voyant d'alerte (MWRN) : images de la vue agrandie (plaque 0, alerte IR 1, radar 2), comme le RAWS du cockpit virtuel. Sa place
 // est celle qu'il a dans la vue agrandie du cockpit 2D par rapport au RAWS, reportée sur le panneau du RAWS.
-void SCJetVirtualCockpit::addMasterWarning() {
+void SCJetVirtualCockpit::addMasterWarning(const VirtualCockpitContext &ctx) {
     Moni &moni = this->cockpit->cockpit->MONI;
     RAWSShape &raws = moni.INST.RAWS;
     if (this->layout.raws.size() != 4 || moni.INST.MWRN.ARTS.GetNumImages() < 3 || raws.ZOOM.data == nullptr) {
@@ -155,5 +164,5 @@ void SCJetVirtualCockpit::addMasterWarning() {
     quad.push_back(q[0] + across * right + down * top);
     quad.push_back(q[0] + across * right + down * bottom);
     quad.push_back(q[0] + across * left + down * bottom);
-    this->addPanel(this->mwrn_framebuffer, quad);
+    this->addGauge(ctx, this->mwrn_framebuffer, quad);
 }

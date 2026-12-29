@@ -38,7 +38,8 @@ public:
 protected:
     const JetCockpitLayout &layout;
     void updateInstruments(const VirtualCockpitContext &ctx) override;
-    void addMasterWarning();
+    void addMasterWarning(const VirtualCockpitContext &ctx);
+    void addGauge(const VirtualCockpitContext &ctx, FrameBuffer *fb, const std::vector<Vector3D> &quad);
     void renderMFDCenter();
     void renderMFDCameraOrDamage();
     bool mwrn_traced{false};
