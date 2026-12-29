@@ -155,10 +155,19 @@ class RSHud {
     void parseREAL_CHUD_LARG_TTAG_THRO(uint8_t* data, size_t size);
     void parseREAL_CHUD_LARG_TTAG_CALA(uint8_t* data, size_t size);
 
-    CHUD *tmp_hud;
+    CHUD *tmp_hud{nullptr};
+    std::vector<uint8_t *> buffers;
+    std::vector<PakArchive *> archives;
+    uint8_t *newBuffer(size_t size);
+    PakArchive *newArchive();
+    std::vector<RLEShape *> shapes;
+    std::vector<RSImageSet *> image_sets;
+    RLEShape *newShape();
+    RSImageSet *newImageSet();
+    void releaseHud(CHUD *hud);
 public:
-    CHUD *small_hud;
-    CHUD *large_hud;
+    CHUD *small_hud{nullptr};
+    CHUD *large_hud{nullptr};
     RSHud();
     ~RSHud();
     void InitFromRam(uint8_t* data, size_t size);

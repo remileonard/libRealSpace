@@ -107,6 +107,48 @@ SCCockpit::~SCCockpit() {
         delete this->mfd_left_framebuffer;
         this->mfd_left_framebuffer = nullptr;
     }
+    delete this->raws_framebuffer;
+    this->raws_framebuffer = nullptr;
+    delete this->target_framebuffer;
+    this->target_framebuffer = nullptr;
+    delete this->alti_framebuffer;
+    this->alti_framebuffer = nullptr;
+    delete this->speed_framebuffer;
+    this->speed_framebuffer = nullptr;
+    delete this->comm_framebuffer;
+    this->comm_framebuffer = nullptr;
+    delete this->debug_framebuffer;
+    this->debug_framebuffer = nullptr;
+    this->releaseEjectAnimations();
+    delete this->hud;
+    this->hud = nullptr;
+    delete this->cockpit;
+    this->cockpit = nullptr;
+}
+void SCCockpit::releaseEjectAnimations() {
+    RSImageSet *sets[] = {
+        this->crashed_animation_frames_p1,
+        this->crashed_animation_frames_p2,
+        this->eject_animation_frames,
+    };
+    for (auto set : sets) {
+        if (set != nullptr) {
+            set->releaseShapes();
+            delete set;
+        }
+    }
+    this->crashed_animation_frames_p1 = nullptr;
+    this->crashed_animation_frames_p2 = nullptr;
+    this->eject_animation_frames = nullptr;
+    for (auto archive : this->eject_archives) {
+        archive->release();
+        delete archive;
+    }
+    this->eject_archives.clear();
+    for (auto buffer : this->eject_buffers) {
+        free(buffer);
+    }
+    this->eject_buffers.clear();
 }
 void SCCockpit::onEvent(const EventMessage &event) {
     if (auto hit = dynamic_cast<const MissionEventActorHit *>(&event)) {
@@ -156,25 +198,31 @@ void SCCockpit::init() {
     PakArchive *pak_crash{nullptr};
     TreEntry *crashed_animation_entry = (TreEntry *)Assets.GetEntryByName("..\\..\\DATA\\OBJECTS\\EJECT.PAK");
     if (crashed_animation_entry != nullptr) {
+        this->releaseEjectAnimations();
         pak_crash = new PakArchive();
+        this->eject_archives.push_back(pak_crash);
         pak_crash->InitFromRAM("EJECT", crashed_animation_entry->data, crashed_animation_entry->size);
         this->crashed_animation_frames_p1 = new RSImageSet();
         this->crashed_animation_frames_p2 = new RSImageSet();
         for (size_t i = 0; i < 5; i++) {
-            ByteStream *reader = new ByteStream(pak_crash->GetEntry(i)->data, pak_crash->GetEntry(i)->size);
-            uint32_t size = reader->ReadUInt32LE();
+            ByteStream reader(pak_crash->GetEntry(i)->data, pak_crash->GetEntry(i)->size);
+            uint32_t size = reader.ReadUInt32LE();
             uint8_t *data2 = (uint8_t*) malloc(size);
+            this->eject_buffers.push_back(data2);
             memcpy(data2, pak_crash->GetEntry(i)->data, size);
             PakArchive *pak = new PakArchive();
+            this->eject_archives.push_back(pak);
             pak->InitFromRAM("EJECT", data2, size);
             this->crashed_animation_frames_p1->InitFromPakArchive(pak,0);
         }
         for (size_t i = 5; i < 8; i++) {
-            ByteStream *reader = new ByteStream(pak_crash->GetEntry(i)->data, pak_crash->GetEntry(i)->size);
-            uint32_t size = reader->ReadUInt32LE();
+            ByteStream reader(pak_crash->GetEntry(i)->data, pak_crash->GetEntry(i)->size);
+            uint32_t size = reader.ReadUInt32LE();
             uint8_t *data2 = (uint8_t*) malloc(size);
+            this->eject_buffers.push_back(data2);
             memcpy(data2, pak_crash->GetEntry(i)->data, size);
             PakArchive *pak = new PakArchive();
+            this->eject_archives.push_back(pak);
             pak->InitFromRAM("EJECT", data2, size);
             this->crashed_animation_frames_p2->InitFromPakArchive(pak,0);
         }

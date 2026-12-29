@@ -156,7 +156,7 @@ void SCJdynPlane::Simulate() {
     // remove dead objects
     for (auto sim_obj: this->weaps_object) {
         if (!sim_obj->alive) {
-            this->pilot->mission->onWeaponRemoved(sim_obj);
+            this->pilot->mission->keepRemovedWeapon(sim_obj);
         }
     }
     this->weaps_object.erase(std::remove_if(this->weaps_object.begin(), this->weaps_object.end(), [](SCSimulatedObject *obj) {

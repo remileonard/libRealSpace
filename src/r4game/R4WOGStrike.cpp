@@ -16,6 +16,10 @@ SCMission *R4WOGStrike::createMission(char const *missionName) {
     if (r != nullptr) {
         r->setMapDecor(&this->decor);
     }
+    if (r != nullptr && r->active()) {
+        r->useArea(nullptr);
+        printf("R4WOGStrike: carte du renderer remise a zero avant %s\n", missionName);
+    }
     return new R4WOGMission(missionName, &object_cache);
 }
 

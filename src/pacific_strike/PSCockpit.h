@@ -56,6 +56,7 @@ protected:
 
 public:
     PSCockpit() = default;
+    ~PSCockpit() override;
     void init() override;
     void Render(CockpitFace face) override;
     PSCockpitDef *definition();

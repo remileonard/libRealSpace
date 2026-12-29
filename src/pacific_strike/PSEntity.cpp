@@ -170,13 +170,21 @@ void PSEntity::parseREAL_OBJT_SWPN_DATA(uint8_t *data, size_t size) {
     TreEntry *entry = assetsManager.GetEntryByName(swpn_data->weapon_name);
     if (entry != nullptr) {
         PSEntity *objct = new PSEntity();
+        this->children.push_back(objct);
         objct->InitFromRAM(entry->data, entry->size, swpn_data->weapon_name);
         swpn_data->weapon_entity = objct;
     } else {
         swpn_data->weapon_entity = nullptr;
     }
     swpn_data->launch_offset = bs.ReadInt32LE();
+    delete this->swpn_data;
     this->swpn_data = swpn_data;
+}
+
+PSEntity::~PSEntity() {
+    for (auto mount : this->turret_mounts) {
+        delete mount;
+    }
 }
 
 // Même lecture que RSEntity::parseREAL_OBJT_JETP_CHLD, l'enfant
@@ -196,6 +204,7 @@ void PSEntity::parseREAL_OBJT_JETP_CHLD(uint8_t *data, size_t size) {
         chld->roll = bs.ReadFixedFloatLE();
         chld->yaw = bs.ReadFixedFloatLE();
         PSEntity *objct = new PSEntity();
+        this->children.push_back(objct);
         TreEntry *entry = assetsManager.GetEntryByName(chld->name);
         if (entry != nullptr) {
             objct->InitFromRAM(entry->data, entry->size, chld->name);
@@ -532,6 +541,7 @@ void PSEntity::parseREAL_OBJT_MISS_WDAT(uint8_t *data, size_t size) {
     }
     wdat->effective_range = bs.ReadInt32LE();
     wdat->fire_interval = (float)bs.ReadInt32LE() / 256.0f;
+    delete this->wdat;
     this->wdat = wdat;
     printf("PSEntity: %s WDAT degats %d, rayon %d, categorie %d, arme %d (libRealSpace %d), u32 %u, intervalle %.3f\n", this->name.c_str(), wdat->damage, wdat->radius, wdat->launch_class, (int)this->ps_weapon_id, wdat->weapon_id, wdat->effective_range, wdat->fire_interval);
 }
@@ -565,10 +575,11 @@ void PSEntity::parseREAL_OBJT_JETP_WEAP_WPNS(uint8_t *data, size_t size) {
         TreEntry *entry = assetsManager.GetEntryByName(tmpname);
         if (entry != nullptr) {
             PSEntity *objct = new PSEntity();
+            this->children.push_back(objct);
             objct->InitFromRAM(entry->data, entry->size, tmpname);
             weapon->objct = objct;
         }
-        this->weaps.push_back(weapon);
+        this->addWeapon(weapon);
     }
 }
 

@@ -978,7 +978,7 @@ void SCJetpPlane::Simulate() {
             this->weaps_object[writeIndex] = this->weaps_object[readIndex];
             ++writeIndex;
         } else {
-            this->pilot->mission->onWeaponRemoved(this->weaps_object[readIndex]);
+            this->pilot->mission->keepRemovedWeapon(this->weaps_object[readIndex]);
         }
     }
     this->weaps_object.resize(writeIndex);

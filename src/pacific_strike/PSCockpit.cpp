@@ -3,6 +3,11 @@
 #include "PSPlane.h"
 #include "../engine/gametimer.h"
 
+PSCockpit::~PSCockpit() {
+    delete this->gunner_cockpit;
+    this->gunner_cockpit = nullptr;
+}
+
 void PSCockpit::init() {
     RSPalette palette;
     TreEntry *entries = (TreEntry *)Assets.GetEntryByName("..\\..\\DATA\\PALETTE\\PALETTE.IFF");

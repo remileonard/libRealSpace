@@ -194,12 +194,20 @@ SCStrike::~SCStrike() {
     this->flight_options = nullptr;
     delete this->virtual_cockpit;
     this->virtual_cockpit = nullptr;
+    delete this->cockpit;
+    this->cockpit = nullptr;
+    for (auto object : this->simulated_objects) {
+        delete object;
+    }
+    this->simulated_objects.clear();
+    this->ejected_object = nullptr;
     if (this->current_mission != nullptr) {
         printf("STRIKE: destruction de la mission %s\n", this->miss_file_name.c_str());
         this->current_mission->cleanup();
         delete this->current_mission;
         this->current_mission = nullptr;
     }
+    Renderer.forgetObjects();
 }
 void SCStrike::registerSimulatorInputs() {
     
@@ -753,11 +761,6 @@ void SCStrike::restartMission() {
     std::string mission_name = this->miss_file_name;
     printf("MISSION: redemarrage de %s\n", mission_name.c_str());
     this->stopAllSounds("redemarrage de la mission");
-    for (auto object : this->simulated_objects) {
-        delete object;
-    }
-    this->simulated_objects.clear();
-    this->ejected_object = nullptr;
     this->autopilot_timeout = 0.0f;
     this->end_panel_time = -1.0f;
     this->pause_simu = false;
@@ -1729,6 +1732,7 @@ RSEntity * SCStrike::loadWeapon(std::string name) {
         objct->InitFromRAM(entry->data, entry->size, tmpname);
         return objct;
     }
+    delete objct;
     return nullptr;
 }
 
@@ -1743,6 +1747,9 @@ SCVirtualCockpit *SCStrike::createVirtualCockpit(SCCockpit *cockpit) {
         cockpit, cockpit->is_f16_cockpit ? SCJetVirtualCockpit::f16Layout() : SCJetVirtualCockpit::f22Layout());
 }
 void SCStrike::initCockpit() {
+    delete this->virtual_cockpit;
+    this->virtual_cockpit = nullptr;
+    delete this->cockpit;
     this->cockpit = this->createCockpit();
     this->cockpit->player_plane = this->player_plane;
     this->cockpit->init();
@@ -1751,7 +1758,6 @@ void SCStrike::initCockpit() {
     this->refreshFlightSettings();
     this->cockpit->current_mission = this->current_mission;
     this->cockpit->nav_point_id = &this->nav_point_id;
-    delete this->virtual_cockpit;
     this->virtual_cockpit = this->createVirtualCockpit(this->cockpit);
 }
 SCMission *SCStrike::createMission(char const *missionName) {
@@ -1759,11 +1765,18 @@ SCMission *SCStrike::createMission(char const *missionName) {
 }
 void SCStrike::setMission(char const *missionName) {
     GameTimer::getInstance().setTimeScale(1.0f);
+    printf("MISSION: %zu objets ejectes retires avant %s\n", this->simulated_objects.size(), missionName);
+    for (auto object : this->simulated_objects) {
+        delete object;
+    }
+    this->simulated_objects.clear();
+    this->ejected_object = nullptr;
     if (this->current_mission != nullptr) {
         this->current_mission->cleanup();
         delete this->current_mission;
         this->current_mission = nullptr;
     } 
+    Renderer.forgetObjects();
     this->miss_file_name = missionName;
     this->current_mission = this->createMission(missionName);
     
@@ -1818,7 +1831,10 @@ void SCStrike::setMission(char const *missionName) {
         weap->name = "20MM";
         weap->nb_weap = 1000;
         weap->objct = loadWeapon(weap->name);
-        this->player_plane->object->entity->weaps.push_back(weap);
+        if (weap->objct != nullptr) {
+            this->player_plane->object->entity->children.push_back(weap->objct);
+        }
+        this->player_plane->object->entity->addWeapon(weap);
         std::unordered_map<weapon_type_shp_id, bool> loaded;
         for (int i=1; i<5; i++) {
             if (loaded.find(weapon_type_shp_id(GameState.weapon_load_out[i])) != loaded.end()) {
@@ -1828,7 +1844,10 @@ void SCStrike::setMission(char const *missionName) {
             weap->name = weapon_names[weapon_type_shp_id(GameState.weapon_load_out[i])];
             weap->nb_weap = GameState.weapon_load_out[GameState.weapon_load_out[i]];
             weap->objct = loadWeapon(weap->name);
-            this->player_plane->object->entity->weaps.push_back(weap);
+            if (weap->objct != nullptr) {
+                this->player_plane->object->entity->children.push_back(weap->objct);
+            }
+            this->player_plane->object->entity->addWeapon(weap);
             loaded[weapon_type_shp_id(GameState.weapon_load_out[i])] = true;
         }
         this->player_plane->InitLoadout();
@@ -2567,17 +2586,8 @@ void SCStrike::renderWorld() {
         }
     }
 
+    this->current_mission->removeFinishedExplosions();
     for (auto expl: this->current_mission->explosions) {
-        if (expl->is_finished) {
-            this->current_mission->explosions.erase(
-                std::remove_if(
-                    this->current_mission->explosions.begin(),
-                    this->current_mission->explosions.end(),
-                    [](const auto& expl) { return expl->is_finished; }
-                ),
-                this->current_mission->explosions.end());
-            continue;
-        }
         expl->render();
     }
 

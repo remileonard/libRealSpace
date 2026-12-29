@@ -17,6 +17,10 @@ typedef struct PLaqueFont {
 class RSPlaque {
 private:
     PLaqueFont *tmp_font{nullptr};
+    std::vector<uint8_t *> buffers;
+    std::vector<PakArchive *> archives;
+    uint8_t *newBuffer(size_t size);
+    PakArchive *newArchive();
     
     void parsePLAQ(uint8_t *data, size_t size);
     void parsePLAQ_FONT(uint8_t *data, size_t size);
@@ -27,6 +31,7 @@ private:
     void parsePLAQ_INFO(uint8_t *data, size_t size);
     
 public:
+    ~RSPlaque();
     std::vector<PLaqueFont> fonts;
     RSImageSet shapes;
     int16_t top{186};

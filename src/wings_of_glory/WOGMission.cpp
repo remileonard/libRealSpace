@@ -257,7 +257,7 @@ void WOGMission::loadMission() {
         }
         if (part->entity == nullptr) {
             
-            part->entity = this->createEntity();
+            part->entity = this->ownEntity(this->createEntity());
             part->entity->name = part->member_name;
             part->entity->entity_type = EntityType::ornt;
             part->entity->health = 50;
@@ -265,7 +265,7 @@ void WOGMission::loadMission() {
         }
         for (auto cast : mission->mission_data.casting) {
             if (part->id == search_id) {
-                SCMissionActors *actor = new SCMissionActors();
+                SCMissionActors *actor = nullptr;
                 if (cast->actor == "PLAYER") {
                     actor = new SCMissionActorsPlayer();
                     if (part->area_id != 255 && part->placement == 0) {
@@ -278,6 +278,8 @@ void WOGMission::loadMission() {
                     actor = new SCMissionActorsStrikeBase();
                 } else if (part->entity != nullptr && part->entity->entity_type == EntityType::swpn) {
                     actor = new SCMissionActorsSwpn();
+                } else {
+                    actor = new SCMissionActors();
                 }
                 if (cast->actor == "TEAM0") {
                     cast->actor = GameState.wingman;
@@ -289,6 +291,9 @@ void WOGMission::loadMission() {
                 actor->creation_part = *part;
                 actor->health = part->entity->health;
                 actor->profile = this->LoadProfile(cast->actor);
+                if (actor->profile != nullptr) {
+                    this->profiles.push_back(actor->profile);
+                }
                 actor->mission = this;
                 if (actor->object->on_is_activated != 255) {
                     for (auto op : *this->mission->mission_data.prog[actor->object->on_is_activated]) {
@@ -329,11 +334,14 @@ void WOGMission::loadMission() {
         }
     }
     for (auto area_actor : this->area->objects) {
-        SCMissionActors *actor = new SCMissionActors();
+        SCMissionActors *actor = nullptr;
         if (area_actor.entity != nullptr && area_actor.entity->entity_type == EntityType::swpn) {
             actor = new SCMissionActorsSwpn();
+        } else {
+            actor = new SCMissionActors();
         }
         MISN_PART *part = new MISN_PART();
+        this->added_parts.push_back(part);
         part->id = cpt_actor++;
         part->member_name = area_actor.name;
         part->member_name_destroyed = area_actor.destroyedName;
@@ -403,10 +411,12 @@ void WOGMission::loadMission() {
     if (this->player->on_is_activated.size() > 0) {
         SCProg *p = this->createProg(this->player, this->player->on_is_activated, this->player->object->on_is_activated);
         p->execute();
+        delete p;
     }
     if (this->player->on_mission_start.size() > 0 && this->player->prog_executed == false) {
         SCProg *p = this->createProg(this->player, this->player->on_mission_start, this->player->object->on_missions_init);
         p->execute();
+        delete p;
         this->player->prog_executed = true;
     }
     for (auto spot : this->mission->mission_data.spots) {

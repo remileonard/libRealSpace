@@ -22,6 +22,52 @@ RSEntity::~RSEntity() {
         images.pop_back();
         delete image;
     }
+    for (auto entry : this->qmapuvs) {
+        delete entry;
+    }
+    for (auto &entry : this->attrs) {
+        delete entry.second;
+    }
+    for (auto quad : this->quads) {
+        delete quad;
+    }
+    for (auto weapon : this->owned_weaps) {
+        delete weapon;
+    }
+    for (auto hardpoint : this->hpts) {
+        delete hardpoint;
+    }
+    for (auto child : this->chld) {
+        delete child;
+    }
+    for (auto debr : this->debris) {
+        delete debr;
+    }
+    for (auto texture : this->animations) {
+        delete texture;
+    }
+    for (auto set : this->images_set) {
+        set->releaseShapes();
+        delete set;
+    }
+    for (auto data : this->animation_data) {
+        free(data);
+    }
+    delete this->explos;
+    delete this->radar_signature;
+    delete this->wdat;
+    delete this->dynn_miss;
+    delete this->swpn_data;
+    delete this->tracer_info;
+    delete this->jdyn;
+    for (auto child : this->children) {
+        delete child;
+    }
+}
+
+void RSEntity::addWeapon(WEAPS *weapon) {
+    this->owned_weaps.push_back(weapon);
+    this->weaps.push_back(weapon);
 }
 
 void RSEntity::InitFromRAM(uint8_t *data, size_t size, std::string name) {
@@ -362,12 +408,13 @@ void RSEntity::parseREAL_OBJT_PODR_DATA(uint8_t *data, size_t size){
     std::transform(podr_data->name.begin(), podr_data->name.end(), podr_data->name.begin(), ::toupper);
     std::string tmpname = assetsManager.object_root_path + podr_data->name + ".IFF";
     RSEntity *objct = new RSEntity();
+    this->children.push_back(objct);
     TreEntry *entry = assetsManager.GetEntryByName(tmpname);
     if (entry != nullptr) {
         objct->InitFromRAM(entry->data, entry->size, tmpname);
         podr_data->objct = objct;
     }
-    this->weaps.push_back(podr_data);
+    this->addWeapon(podr_data);
 }
 void RSEntity::parseREAL_OBJT_JETP_INFO(uint8_t *data, size_t size){}
 void RSEntity::parseREAL_OBJT_TRCR_INFO(uint8_t *data, size_t size) {
@@ -382,6 +429,7 @@ void RSEntity::parseREAL_OBJT_TRCR_INFO(uint8_t *data, size_t size) {
     info->shooter_speed_part = bs.ReadFixedFloatLE();
     info->unknown8 = bs.ReadUShort();
     info->damage_factor = bs.ReadUShort();
+    delete this->tracer_info;
     this->tracer_info = info;
 }
 void RSEntity::parseREAL_OBJT_MISS_EXPL(uint8_t *data, size_t size){}
@@ -412,6 +460,7 @@ void RSEntity::parseREAL_OBJT_MISS_WDAT(uint8_t *data, size_t size){
     wdat->tracking_cone = bs.ReadByte();
     wdat->effective_range = bs.ReadInt32LE();
     wdat->fire_interval = (float) bs.ReadInt32LE() / 256.0f;
+    delete this->wdat;
     this->wdat = wdat;
 }
 void RSEntity::parseREAL_OBJT_MISS_DATA(uint8_t *data, size_t size){
@@ -476,6 +525,7 @@ void RSEntity::parseREAL_OBJT_MISS_DYNM_MISS(uint8_t *data, size_t size){
     dynn_miss->acceleration = bs.ReadFixedFloatLE();
     dynn_miss->cruise_lateral = bs.ReadFixedFloatLE();
     dynn_miss->cruise_normal = bs.ReadFixedFloatLE();
+    delete this->dynn_miss;
     this->dynn_miss = dynn_miss;
 }
 void RSEntity::parseREAL_OBJT_INFO(uint8_t *data, size_t size) {}
@@ -582,12 +632,14 @@ void RSEntity::parseREAL_OBJT_SWPN_DATA(uint8_t *data, size_t size) {
     TreEntry *entry = assetsManager.GetEntryByName(swpn_data->weapon_name);
     if (entry != nullptr) {
         RSEntity *objct = new RSEntity();
+        this->children.push_back(objct);
         objct->InitFromRAM(entry->data, entry->size, swpn_data->weapon_name);
         swpn_data->weapon_entity = objct;
     } else {
         swpn_data->weapon_entity = nullptr;
     }
     swpn_data->launch_offset = bs.ReadInt32LE();
+    delete this->swpn_data;
     this->swpn_data = swpn_data;
 }
 void RSEntity::parseREAL_OBJT_SWPN_ALGN(uint8_t *data, size_t size) {}
@@ -602,10 +654,12 @@ void RSEntity::parseREAL_OBJT_JETP_EXPL(uint8_t *data, size_t size) {
     expl->y = bs.ReadShort();
     std::transform (tmpname.begin(), tmpname.end(), tmpname.begin(), ::toupper);
     expl->objct = new RSEntity();
+    this->children.push_back(expl->objct);
     TreEntry *entry = assetsManager.GetEntryByName(tmpname);
     if (entry != nullptr) {
         expl->objct->InitFromRAM(entry->data, entry->size, tmpname);
     }
+    delete this->explos;
     this->explos = expl;
 }
 void RSEntity::parseREAL_OBJT_JETP_DEBR(uint8_t *data, size_t size) {
@@ -632,6 +686,7 @@ void RSEntity::parseREAL_OBJT_JETP_DEBR(uint8_t *data, size_t size) {
         TreEntry *entry = assetsManager.GetEntryByName(tmpname);
         if (entry != nullptr) {
             debr->objct = new RSEntity();
+            this->children.push_back(debr->objct);
             debr->objct->InitFromRAM(entry->data, entry->size, tmpname);
         }
         printf("DEBRIS: %s, modele %s : %s, %zu images, taille %.0f\n", this->name.c_str(), tmpname.c_str(), entry != nullptr ? "trouve" : "absent", debr->objct != nullptr ? debr->objct->animations.size() : 0, debr->objct != nullptr ? debr->objct->anim_size : 0.0f);
@@ -644,6 +699,7 @@ void RSEntity::parseREAL_OBJT_JETP_DEST(uint8_t *data, size_t size) {
     std::transform(tmpname.begin(), tmpname.end(), tmpname.begin(), ::toupper);
     this->destroyed_object_name = assetsManager.object_root_path + tmpname + ".IFF";
     RSEntity *objct = new RSEntity();
+    this->children.push_back(objct);
     TreEntry *entry = assetsManager.GetEntryByName(this->destroyed_object_name);
     if (this->destroyed_object_name == name) {
         entry = nullptr;
@@ -675,6 +731,7 @@ void RSEntity::parseREAL_OBJT_JETP_CHLD(uint8_t *data, size_t size) {
         chld->roll = bs.ReadFixedFloatLE();
         chld->yaw = bs.ReadFixedFloatLE();
         RSEntity *objct = new RSEntity();
+        this->children.push_back(objct);
         
         TreEntry *entry = assetsManager.GetEntryByName(chld->name);
         if (entry != nullptr) {
@@ -731,6 +788,7 @@ void RSEntity::parseREAL_OBJT_JETP_SIGN(uint8_t *data, size_t size) {
     radar_signature->unknown1 = bs.ReadByte();
     radar_signature->unknown2 = bs.ReadByte();  
     radar_signature->unknown3 = bs.ReadByte();
+    delete this->radar_signature;
     this->radar_signature = radar_signature;
 }
 void RSEntity::parseREAL_OBJT_JETP_TRGT(uint8_t *data, size_t size) {
@@ -859,6 +917,7 @@ void RSEntity::parseREAL_OBJT_JETP_DYNM_JDYN(uint8_t *data, size_t size) {
     dyn->ai_engage_range = bs.ReadFixedFloatLE();
     dyn->ai_unknown_8a = bs.ReadByte();
     dyn->ai_decision_weight = bs.ReadByte();
+    delete this->jdyn;
     this->jdyn = dyn;
 }
 void RSEntity::parseREAL_OBJT_JETP_WEAP(uint8_t *data, size_t size) {
@@ -900,12 +959,13 @@ void RSEntity::parseREAL_OBJT_JETP_WEAP_WPNS(uint8_t *data, size_t size) {
         std::transform(htps->name.begin(), htps->name.end(), htps->name.begin(), ::toupper);
         std::string tmpname = assetsManager.object_root_path + htps->name + ".IFF";
         RSEntity *objct = new RSEntity();
+        this->children.push_back(objct);
         TreEntry *entry = assetsManager.GetEntryByName(tmpname);
         if (entry != nullptr) {
             objct->InitFromRAM(entry->data, entry->size, tmpname);
             htps->objct = objct;
         }
-        this->weaps.push_back(htps);
+        this->addWeapon(htps);
     }
 }
 void RSEntity::parseREAL_OBJT_JETP_WEAP_HPTS(uint8_t *data, size_t size) {
@@ -1207,6 +1267,9 @@ void RSEntity::parseREAL_APPR_POLY_TRIS_TXMS_TXMP(uint8_t *data, size_t size) {
     } else {
         image->UpdateContent(src, csize);
     }
+    if (image->flags == 1) {
+        free(pic_data);
+    }
     
     AddImage(image);
 }
@@ -1280,6 +1343,7 @@ void RSEntity::parseREAL_APPR_POLY_TRIS_TXMS_TXMA(uint8_t *data, size_t size) {
                 memset(pic_data + line*2 * width, 0, (height - line*2) * width);
             }
             memcpy(frame_data + current_frame_index * width * height, pic_data, width * height);
+            free(pic_data);
             free(temp_data);
             char a = stream.ReadByte();
             char b = stream.ReadByte();
@@ -1475,6 +1539,7 @@ void RSEntity::parseREAL_APPR_ANIM_SHAP(uint8_t *data, size_t size) {
     entry.size = size;
     entry.type = 0;
     if (magic.size() == 2 && magic[0] == 'L' && magic[1] == 'Z') {
+        free(entry.data);
         uint32_t announced = bs.ReadUInt32LE();
         LZBuffer lz;
         size_t csize = 0;
@@ -1483,6 +1548,8 @@ void RSEntity::parseREAL_APPR_ANIM_SHAP(uint8_t *data, size_t size) {
         if (csize != announced) {
             printf("RSEntity: %s, images d'animation : %zu octets decompresses, %u annonces\n", this->name.c_str(), csize, announced);
         }
+    } else {
+        this->animation_data.push_back(entry.data);
     }
     RSImageSet *img_set = new RSImageSet();
     img_set->InitFromPakEntry(&entry);
@@ -1536,6 +1603,7 @@ void RSEntity::parseREAL_APPR_ANIM_SHAP(uint8_t *data, size_t size) {
             dst[3] = rgba->a;
             dst += 4;
         }
+        free(imgdata);
         tex->initialized = false;
         this->animations.push_back(tex);
     }

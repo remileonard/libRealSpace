@@ -62,6 +62,7 @@ public:
     inline uint8_t* GetData(void){ return this->data;}
     
     std::vector<PakEntry*> entries;
+    void release();
 
 private:
     
@@ -70,6 +71,7 @@ private:
     ByteStream stream;
     
     void Parse(void);
+    std::vector<uint8_t *> unpacked;
     uint8_t* data;
     size_t size;
     char path[512] ;

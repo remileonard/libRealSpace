@@ -533,6 +533,16 @@ SCPlane::~SCPlane() {
         delete this->weapon_predictor;
         this->weapon_predictor = nullptr;
     }
+    for (auto weapon : this->weaps_object) {
+        delete weapon;
+    }
+    this->clearLoadout();
+}
+void SCPlane::clearLoadout() {
+    for (auto station : this->weaps_load) {
+        delete station;
+    }
+    this->weaps_load.clear();
 }
 /**
  * Initializes the SCPlane object by setting the default values for all its properties.
@@ -1007,7 +1017,7 @@ void SCPlane::updateWreck() {
         if (weapon->alive) {
             in_flight.push_back(weapon);
         } else {
-            this->pilot->mission->onWeaponRemoved(weapon);
+            this->pilot->mission->keepRemovedWeapon(weapon);
         }
     }
     this->weaps_object = in_flight;
@@ -1334,6 +1344,7 @@ void SCPlane::InitLoadout() {
     this->chaffs = this->object->entity->chaff_count;
     this->flares = this->object->entity->flare_count;
     printf("PLANE: contre-mesures du DCOY, paillettes %d, fusees %d\n", this->chaffs, this->flares);
+    this->clearLoadout();
     this->weaps_load.resize(this->object->entity->hpts.size());
     for (int i=0; i < this->weaps_load.size(); i++) {
         this->weaps_load[i] = nullptr;
@@ -1386,7 +1397,6 @@ void SCPlane::InitLoadout() {
                 continue;
             }
             SCWeaponLoadoutHardPoint *weap = new SCWeaponLoadoutHardPoint();
-            weap = new SCWeaponLoadoutHardPoint();
             weap->objct = loadout->objct;
             weap->nb_weap = loadout->nb_weap;
             weap->hpts_type = this->object->entity->hpts[hpt_id]->id;
@@ -1729,10 +1739,7 @@ void SCPlane::DeployCountermeasure(bool chaff) {
         this->flare_timer = timeout;
     }
     std::string name = chaff ? "CHAFF.IFF" : "FLARE.IFF";
-    std::string path = "..\\..\\DATA\\OBJECTS\\" + name;
-    TreEntry *entry = AssetManager::getInstance().GetEntryByName(path.c_str());
-    RSEntity *decoy = new RSEntity();
-    decoy->InitFromRAM(entry->data, entry->size, name.c_str());
+    RSEntity *decoy = this->pilot->mission->decoyEntity(name);
     Vector3D position = this->position;
     if (chaff) {
         position = position - this->forward * 12.0f;

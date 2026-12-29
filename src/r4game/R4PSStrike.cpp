@@ -104,6 +104,11 @@ void R4PSMission::placeOnGround(MISN_PART *part) {
 }
 
 SCMission *R4PSStrike::createMission(char const *missionName) {
+    R4Renderer *r = R4Renderer::current();
+    if (r != nullptr && r->active()) {
+        r->useArea(nullptr);
+        printf("R4PSStrike: carte du renderer remise a zero avant %s\n", missionName);
+    }
     return new R4PSMission(missionName, &object_cache);
 }
 

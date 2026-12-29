@@ -24,7 +24,13 @@ RSArea::RSArea() {
 
 }
 RSArea::~RSArea() {
-    //delete archive;
+    if (this->archive != nullptr) {
+        this->archive->release();
+        delete this->archive;
+        this->archive = nullptr;
+    }
+    delete[] this->archive_data;
+    this->archive_data = nullptr;
     for (auto overlay : objectOverlay) {
         delete[] overlay.vertices;
         overlay.vertices = nullptr;
@@ -99,6 +105,7 @@ void RSArea::ParseObjects() {
             objects.push_back(mapObject);
         }
     }
+    objectFiles.release();
 }
 
 void RSArea::ParseTriFile(PakEntry *entry) {
@@ -220,6 +227,7 @@ void RSArea::ParseTrigo() {
         PakEntry *entry = triFiles.GetEntry(i);
         ParseTriFile(entry);
     }
+    triFiles.release();
 }
 
 #define LAND_TYPE_SEA 0
@@ -315,6 +323,7 @@ void RSArea::ParseBlocks(size_t lod, PakEntry *entry, size_t blockDim) {
 
         }
     }
+    blocksPAL.release();
 }
 void RSArea::terrainColor(uint8_t base, uint8_t light, float *color) {
     this->toneColor(this->terrainTone(base, light), color);
@@ -399,16 +408,19 @@ void RSArea::ParseHeightMap(void) {
     PakArchive fullPak;
     fullPak.InitFromRAM("FULLSIZE", entry->data, entry->size);
     ParseBlocks(BLOCK_LOD_MAX, entry, 20);
+    fullPak.release();
 
     entry = archive->GetEntry(2);
     PakArchive medPak;
     medPak.InitFromRAM("MED SIZE", entry->data, entry->size);
     ParseBlocks(BLOCK_LOD_MED, entry, 10);
+    medPak.release();
 
     entry = archive->GetEntry(3);
     PakArchive smallPak;
     smallPak.InitFromRAM("SMALSIZE", entry->data, entry->size);
     ParseBlocks(BLOCK_LOD_MIN, entry, 5);
+    smallPak.release();
     ComputeTriangleColors();
     ComputeWaterShare();
     BuildSkirts();
@@ -442,8 +454,8 @@ void RSArea::InitFromZipFileName(std::string zipFilename) {
         return;
     }
     size_t uncompSize = 0;
-    uint8_t *data = decompressor.DecompressPKWare(treEntry->data, treEntry->size, uncompSize);
-    this->InitFromRam(zipFilename.c_str(), data, uncompSize);
+    this->archive_data = decompressor.DecompressPKWare(treEntry->data, treEntry->size, uncompSize);
+    this->InitFromRam(zipFilename.c_str(), this->archive_data, uncompSize);
 }
 void RSArea::InitFromRam(const char *pakFilename, uint8_t *data, size_t size) {
     AssetManager &assets = AssetManager::instance();
@@ -501,6 +513,7 @@ void RSArea::InitFromRam(const char *pakFilename, uint8_t *data, size_t size) {
     txmPakArchive.InitFromRAM("TXMPACK", treEntry->data, treEntry->size);
     set = new RSMapTextureSet();
     set->InitFromPAK(&txmPakArchive);
+    txmPakArchive.release();
     textures.push_back(set);
 
     // ACCPACK.PAK seems to contain runway textures
@@ -509,6 +522,7 @@ void RSArea::InitFromRam(const char *pakFilename, uint8_t *data, size_t size) {
     accPakArchive.InitFromRAM("ACCPACK.PAK", treEntry->data, treEntry->size);
     set = new RSMapTextureSet();
     set->InitFromPAK(&accPakArchive);
+    accPakArchive.release();
     textures.push_back(set);
 
     // Parse the meta datas.

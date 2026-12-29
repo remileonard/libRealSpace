@@ -9,7 +9,7 @@ FrameBuffer::FrameBuffer(int w, int h) {
 FrameBuffer::~FrameBuffer() {
     if (this->framebuffer == nullptr)
         return;
-    delete (this->framebuffer);
+    delete[] this->framebuffer;
     this->framebuffer = nullptr;
     this->width = 0;
     this->height = 0;

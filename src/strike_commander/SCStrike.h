@@ -98,7 +98,7 @@ protected:
     RSArea *area;
     SCNavMap *nav_screen;
     SCPlane *player_plane;
-    SCCockpit *cockpit;
+    SCCockpit *cockpit{nullptr};
     SCPilot pilot;
     RSProf *player_prof;
     SCState &GameState = SCState::getInstance();

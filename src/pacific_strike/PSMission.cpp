@@ -247,6 +247,7 @@ void PSMission::createTurrets(SCMissionActors *actor) {
             continue;
         }
         MISN_PART *part = new MISN_PART();
+        this->added_parts.push_back(part);
         part->id = actor->object->id;
         part->member_name = child->objct->name;
         part->entity = child->objct;
@@ -348,7 +349,7 @@ bool PSMission::isRunwayName(const std::string &name) {
 // Entité de type piste sans modèle ; sa boîte est calculée à l'activation depuis la région de piste du terrain qui
 // contient l'objet (SCMissionActors::activateTarget).
 RSEntity *PSMission::createRunwayEntity(MISN_PART *part) {
-    RSEntity *runway_entity = this->createEntity();
+    RSEntity *runway_entity = this->ownEntity(this->createEntity());
     runway_entity->name = part->member_name;
     runway_entity->entity_type = EntityType::rnwy;
     runway_entity->health = 50;
@@ -434,7 +435,7 @@ void PSMission::loadMission() {
         }
         if (part->entity == nullptr) {
             // Entité vide : l'objet existe pour les scripts et les scènes, sans modèle ni avion.
-            part->entity = this->createEntity();
+            part->entity = this->ownEntity(this->createEntity());
             part->entity->name = part->member_name;
             part->entity->entity_type = EntityType::ornt;
             part->entity->health = 50;
@@ -442,7 +443,7 @@ void PSMission::loadMission() {
         }
         for (auto cast : mission->mission_data.casting) {
             if (part->id == search_id) {
-                SCMissionActors *actor = new PSMissionActors();
+                SCMissionActors *actor = nullptr;
                 if (cast->actor == "PLAYER") {
                     actor = new SCMissionActorsPlayer();
                     if (part->area_id != 255 && part->placement == 0) {
@@ -457,6 +458,8 @@ void PSMission::loadMission() {
                     actor = new SCMissionActorsSwpn();
                 } else if (part->entity != nullptr && (part->entity->entity_type == EntityType::ship || part->entity->entity_type == EntityType::carr)) {
                     actor = new PSMissionActorsShip();
+                } else {
+                    actor = new PSMissionActors();
                 }
                 if (cast->actor == "TEAM0") {
                     cast->actor = GameState.wingman;
@@ -472,6 +475,9 @@ void PSMission::loadMission() {
                     actor->health = part->entity->health;
                 }
                 actor->profile = this->LoadProfile(cast->actor);
+                if (actor->profile != nullptr) {
+                    this->profiles.push_back(actor->profile);
+                }
                 actor->mission = this;
                 if (actor->object->on_is_activated != 255 && actor->object->on_is_activated < prog_count) {
                     for (auto op : *this->mission->mission_data.prog[actor->object->on_is_activated]) {
@@ -527,11 +533,14 @@ void PSMission::loadMission() {
         if (area_actor.entity == nullptr) {
             continue;
         }
-        SCMissionActors *actor = new SCMissionActors();
+        SCMissionActors *actor = nullptr;
         if (area_actor.entity->entity_type == EntityType::swpn) {
             actor = new SCMissionActorsSwpn();
+        } else {
+            actor = new SCMissionActors();
         }
         MISN_PART *part = new MISN_PART();
+        this->added_parts.push_back(part);
         part->id = terrain_id++;
         part->member_name = area_actor.name;
         part->member_name_destroyed = area_actor.destroyedName;
@@ -600,10 +609,12 @@ void PSMission::loadMission() {
     if (this->player->on_is_activated.size() > 0) {
         SCProg *p = this->createProg(this->player, this->player->on_is_activated, this->player->object->on_is_activated);
         p->execute();
+        delete p;
     }
     if (this->player->on_mission_start.size() > 0 && this->player->prog_executed == false) {
         SCProg *p = this->createProg(this->player, this->player->on_mission_start, this->player->object->on_missions_init);
         p->execute();
+        delete p;
         this->player->prog_executed = true;
     }
     for (auto spot : this->mission->mission_data.spots) {
@@ -651,6 +662,7 @@ void PSMission::createSmokes() {
     }
     for (auto &smoke : smokes) {
         MISN_PART *part = new MISN_PART();
+        this->added_parts.push_back(part);
         part->member_name = "SMOKEGEN";
         part->entity = this->smoke_entity;
         part->position = smoke.position;

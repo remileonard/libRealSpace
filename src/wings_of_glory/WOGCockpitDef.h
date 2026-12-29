@@ -72,6 +72,7 @@ protected:
     void readRealInfo();
 
 public:
+    ~WOGCockpitDef();
     std::vector<WOGCockpitView> views;
     // ARTP : un jeu d'images par vue ; l'image n du jeu est GetShape(n + 1) (entrée 0 vide d'InitFromPakEntry)
     std::vector<RSImageSet *> view_images;

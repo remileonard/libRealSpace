@@ -212,6 +212,8 @@ public:
     void clearDepth() override;
     void setClearColor(uint8_t red, uint8_t green, uint8_t blue) override;
     void setCockpitModel(RSEntity *object, bool cockpit) override;
+    void forgetObjects() override;
+    void forgetObject(RSEntity *object) override;
     void setCockpitAmbient(float ambient) override;
     void setObjectLight(int ambient_weight, int light_weight, int c0, int c1, int c2) override;
 
@@ -362,6 +364,7 @@ private:
     r4::gpu::TextureHandle plainTexture(uint32_t rgba);
     void registerObjectTextures(r4::scene::Node &node, const r4::assets::Model &model);
     void applyObjectTextures();
+    void dropDeadModels();
     // a Switch for each entity that has a model in ./assets/DATA/OBJECTS: child 0 the model of the game, child 1 the other
     std::vector<std::weak_ptr<r4::scene::Switch>> replacements_;
     std::unordered_set<RSEntity *> unshadowed_;

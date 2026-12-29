@@ -41,7 +41,9 @@ bool IFFSaxLexer::InitFromFile(const char *filepath,
     printf("file %s read %zu bytes should be %zu\n", fullPath, t, fileSize);
     strcpy(this->path, filepath);
     fclose(file);
-    return InitFromRAM(fileData, fileSize, events);
+    bool loaded = InitFromRAM(fileData, fileSize, events);
+    delete[] fileData;
+    return loaded;
 }
 
 bool IFFSaxLexer::InitFromRAM(
@@ -54,6 +56,12 @@ bool IFFSaxLexer::InitFromRAM(
     this->stream = new ByteStream();
     this->stream->Set(this->data, size);
     Parse(events);
+    delete this->stream;
+    this->stream = nullptr;
+    if (this->data != data) {
+        delete[] this->data;
+    }
+    this->data = nullptr;
     return true;
 }
 

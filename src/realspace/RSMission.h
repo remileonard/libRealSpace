@@ -143,7 +143,7 @@ public:
     
     MISN mission_data;
     RSMission();
-    ~RSMission();
+    virtual ~RSMission();
 
     MISN_PART *getPlayerCoord();
     MISN_PART *getObject(const char *name);

@@ -187,15 +187,18 @@ public:
     Hud_weapon_mode weapon_mode{Hud_weapon_mode::WM_HUD_LCOS};
     
     
-    RSImageSet* crashed_animation_frames_p1;
-    RSImageSet* crashed_animation_frames_p2;
-    RSImageSet* eject_animation_frames;
+    RSImageSet* crashed_animation_frames_p1{nullptr};
+    RSImageSet* crashed_animation_frames_p2{nullptr};
+    RSImageSet* eject_animation_frames{nullptr};
+    std::vector<uint8_t *> eject_buffers;
+    std::vector<PakArchive *> eject_archives;
+    void releaseEjectAnimations();
     Vector2D cannonAngularOffset = {0.0f, 0.0f};
     Vector3D targetImpactPointWorld = {0.0f, 0.0f, 0.0f};
     Vector3D hud_eye_world = {0.0f, 0.0f, 0.0f};
     
     SCCockpit();
-    ~SCCockpit();
+    virtual ~SCCockpit();
     virtual void init();
     void Update();
     void refreshOptions();

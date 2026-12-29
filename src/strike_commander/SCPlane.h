@@ -298,6 +298,7 @@ public:
     virtual void Shoot(int weapon_hard_point_id, SCMissionActors *target, SCMission *mission);
     virtual void ShootDirect(int weapon_hard_point_id, SCMissionActors *target, SCMission *mission);
     virtual void InitLoadout();
+    void clearLoadout();
     void renderPlaneLined();
     // Nouvelle méthode pour simuler un tir
     Vector3D PredictShot(int weapon_hard_point_id, SCMissionActors *target);

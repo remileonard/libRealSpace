@@ -1493,6 +1493,8 @@ EjectionSeatSimulatedObject::~EjectionSeatSimulatedObject() {
         delete this->ejection_seat_obj;
         this->ejection_seat_obj = nullptr;
     }
+    delete this->pilot_obj;
+    this->pilot_obj = nullptr;
 }
 
 void EjectionSeatSimulatedObject::Simulate(int tps) {

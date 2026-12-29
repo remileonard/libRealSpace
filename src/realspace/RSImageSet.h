@@ -31,4 +31,5 @@ public:
     std::vector<RSPalette *> palettes;
     std::vector<RLEShape *> shapes;
     void removeFirstEmptyShape(void);
+    void releaseShapes();
 };

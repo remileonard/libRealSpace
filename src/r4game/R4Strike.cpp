@@ -49,6 +49,11 @@ void R4Strike::loadEngineVolume() {
 }
 
 SCMission *R4Strike::createMission(char const *missionName) {
+    R4Renderer *r = activeRenderer();
+    if (r != nullptr) {
+        r->useArea(nullptr);
+        printf("R4Strike: carte du renderer remise a zero avant %s\n", missionName);
+    }
     return new R4Mission(missionName, &object_cache);
 }
 
@@ -136,10 +141,7 @@ void R4Strike::renderWorld() {
         }
     }
     auto &explosions = this->current_mission->explosions;
-    auto finished = [](const auto &e) {
-        return e->is_finished;
-    };
-    explosions.erase(std::remove_if(explosions.begin(), explosions.end(), finished), explosions.end());
+    this->current_mission->removeFinishedExplosions();
     for (auto expl : explosions) {
         expl->render();
     }

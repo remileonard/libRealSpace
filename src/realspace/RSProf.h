@@ -70,6 +70,6 @@ public:
     AI ai;
 
     RSProf();
-    ~RSProf();
+    virtual ~RSProf();
     void InitFromRAM(uint8_t *data, size_t size);
 };

@@ -923,6 +923,7 @@ void WOGPlane::Simulate() {
 void WOGPlane::InitLoadout() {
     std::vector<HPTS *> &hardpoints = this->object->entity->hpts;
     std::vector<RSEntity::WEAPS *> &weapons = this->object->entity->weaps;
+    this->clearLoadout();
     this->weaps_load.resize(hardpoints.size());
     for (size_t i = 0; i < this->weaps_load.size(); i++) {
         this->weaps_load[i] = nullptr;

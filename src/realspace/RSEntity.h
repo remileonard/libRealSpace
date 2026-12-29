@@ -262,6 +262,10 @@ public:
     std::vector<Triangle> triangles;
     std::vector<Quads *> quads;
     std::vector<WEAPS *> weaps;
+    std::vector<WEAPS *> owned_weaps;
+    std::vector<RSEntity *> children;
+    std::vector<uint8_t *> animation_data;
+    void addWeapon(WEAPS *weapon);
     std::vector<HPTS *> hpts;
     std::vector<CHLD *> chld;
     enum Property { SC_TRANSPARENT = 0x02 };

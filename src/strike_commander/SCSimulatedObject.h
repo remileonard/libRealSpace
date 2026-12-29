@@ -51,7 +51,7 @@ public:
     SCMissionActors *shooter{nullptr};
     SCMission *mission{nullptr};
     SCSimulatedObject();
-    ~SCSimulatedObject();
+    virtual ~SCSimulatedObject();
 
     void GetPosition(Vector3D *position);
     virtual void Simulate(int tps);

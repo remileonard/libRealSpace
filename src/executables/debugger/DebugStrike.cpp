@@ -1288,7 +1288,7 @@ void DebugStrike::loadPlane() {
 
     if (ImGui::Button("Load") && plane_name != "") {
         // this->plane_to_load = planes.indexOf(plane);
-        RSEntity *plane_to_load = new RSEntity();
+        RSEntity *plane_to_load = this->current_mission->ownEntity(new RSEntity());
         TreEntry *entry = Assets.GetEntryByName(Assets.object_root_path + plane_name + ".IFF");
         if (entry == nullptr) {
             printf("Unable to load plane %s\n", plane_name.c_str());

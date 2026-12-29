@@ -208,6 +208,8 @@ public:
     virtual void initRenderToTexture();
     virtual void getRenderToTexture();
     virtual void initRenderCameraView();
+    virtual void forgetObjects();
+    virtual void forgetObject(RSEntity *object);
     virtual void InvalidateAABBCache();
     virtual void InvalidateAABBCache(RSArea* area);
     virtual void InvalidateAABBForBlock(RSArea* area, int LOD, int blockId);

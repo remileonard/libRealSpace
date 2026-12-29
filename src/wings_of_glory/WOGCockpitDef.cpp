@@ -5,6 +5,21 @@
 #include "WOGCockpitDef.h"
 #include "WOGEntity.h"
 
+WOGCockpitDef::~WOGCockpitDef() {
+    for (auto set : this->view_images) {
+        set->releaseShapes();
+        delete set;
+    }
+    this->LGNF.releaseShapes();
+    this->LDR1.releaseShapes();
+    this->LDR2.releaseShapes();
+    for (auto instrument : this->instruments) {
+        instrument->SHAP.releaseShapes();
+        instrument->XSHP.releaseShapes();
+        delete instrument;
+    }
+}
+
 void WOGCockpitDef::parseCKPT(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
     std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
@@ -54,9 +69,9 @@ void WOGCockpitDef::parseWOGINFO(uint8_t *data, size_t size) {
 
 // ARTP : PAK, une entrée par vue, chaque entrée est un jeu d'images plein écran (Cockpit_Load_4EF9F, fonction 4F984h).
 void WOGCockpitDef::parseWOGARTP(uint8_t *data, size_t size) {
-    uint8_t *copy = (uint8_t *)malloc(size);
+    uint8_t *copy = this->newBuffer(size);
     memcpy(copy, data, size);
-    PakArchive *pak = new PakArchive();
+    PakArchive *pak = this->newArchive();
     pak->InitFromRAM("ARTP", copy, size);
     for (int i = 0; i < pak->GetNumEntries(); i++) {
         RSImageSet *set = new RSImageSet();
@@ -67,9 +82,9 @@ void WOGCockpitDef::parseWOGARTP(uint8_t *data, size_t size) {
 }
 
 void WOGCockpitDef::readImageSet(RSImageSet *set, const char *name, uint8_t *data, size_t size) {
-    uint8_t *copy = (uint8_t *)malloc(size);
+    uint8_t *copy = this->newBuffer(size);
     memcpy(copy, data, size);
-    PakArchive *pak = new PakArchive();
+    PakArchive *pak = this->newArchive();
     pak->InitFromRAM(name, copy, size);
     set->InitFromSubPakEntry(pak);
 }

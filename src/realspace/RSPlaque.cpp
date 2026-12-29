@@ -1,5 +1,34 @@
 #include "RSPlaque.h"
 
+RSPlaque::~RSPlaque() {
+    for (PLaqueFont &plaque_font : this->fonts) {
+        if (plaque_font.font != nullptr) {
+            plaque_font.font->releaseLetters();
+            delete plaque_font.font;
+        }
+    }
+    this->shapes.releaseShapes();
+    for (auto archive : this->archives) {
+        archive->release();
+        delete archive;
+    }
+    for (auto buffer : this->buffers) {
+        free(buffer);
+    }
+}
+
+uint8_t *RSPlaque::newBuffer(size_t size) {
+    uint8_t *buffer = (uint8_t *)malloc(size);
+    this->buffers.push_back(buffer);
+    return buffer;
+}
+
+PakArchive *RSPlaque::newArchive() {
+    PakArchive *archive = new PakArchive();
+    this->archives.push_back(archive);
+    return archive;
+}
+
 void RSPlaque::parsePLAQ(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
 
@@ -19,6 +48,8 @@ void RSPlaque::parsePLAQ_FONT(uint8_t *data, size_t size) {
     handlers["SHAP"] = std::bind(&RSPlaque::parsePLAQ_FONT_SHAP, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
     this->fonts.push_back(*this->tmp_font);
+    delete this->tmp_font;
+    this->tmp_font = nullptr;
 }
 
 void RSPlaque::parsePLAQ_FONT_WIDE(uint8_t *data, size_t size) {
@@ -31,14 +62,13 @@ void RSPlaque::parsePLAQ_FONT_TINY(uint8_t *data, size_t size) {
 
 void RSPlaque::parsePLAQ_FONT_SHAP(uint8_t *data, size_t size) {
     if (this->tmp_font) {
-        uint8_t *archive_data = (uint8_t *)malloc(size);
+        uint8_t *archive_data = this->newBuffer(size);
         memcpy(archive_data, data, size);
         this->tmp_font->font = new RSFont();
-        PakArchive *fontArchive = new PakArchive();
+        PakArchive *fontArchive = this->newArchive();
         fontArchive->InitFromRAM("PLAQUE_FONT", archive_data, size);
         if (fontArchive->GetNumEntries() == 0) {
-            delete fontArchive;
-            fontArchive = new PakArchive();
+            fontArchive = this->newArchive();
             size = size -1;
             fontArchive->InitFromRAM("PLAQUE_FONT", archive_data, size);
         }
@@ -47,9 +77,9 @@ void RSPlaque::parsePLAQ_FONT_SHAP(uint8_t *data, size_t size) {
 }
 
 void RSPlaque::parsePLAQ_SHAP(uint8_t *data, size_t size) {
-    uint8_t *archive_data = (uint8_t *)malloc(size);
+    uint8_t *archive_data = this->newBuffer(size);
     memcpy(archive_data, data, size);
-    PakArchive *shapesArchive = new PakArchive();
+    PakArchive *shapesArchive = this->newArchive();
     shapesArchive->InitFromRAM("PLAQUE_SHAPES", archive_data, size);
     for (int i = 0; i < shapesArchive->GetNumEntries(); i++) {
         PakEntry *entry = shapesArchive->GetEntry(i);

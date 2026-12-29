@@ -1300,6 +1300,19 @@ void SCRenderer::setModelAnimated(RSEntity *object, bool animated) {
     }
 }
 
+void SCRenderer::forgetObjects() {
+    printf("[SCRenderer] objets de l'ancienne mission oublies : %zu normales, %zu modeles fixes, %zu cockpits\n", this->object_normals.size(), this->still_models.size(), this->cockpit_models.size());
+    this->object_normals.clear();
+    this->still_models.clear();
+    this->cockpit_models.clear();
+}
+
+void SCRenderer::forgetObject(RSEntity *object) {
+    this->object_normals.erase(object);
+    this->still_models.erase(object);
+    this->cockpit_models.erase(object);
+}
+
 void SCRenderer::setCockpitModel(RSEntity *object, bool cockpit) {
     if (cockpit) {
         this->cockpit_models.insert(object);

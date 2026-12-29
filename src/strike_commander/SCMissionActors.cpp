@@ -276,6 +276,7 @@ bool SCMissionActors::activateTarget(uint8_t arg) {
             if (actor->on_is_activated.size() > 0) {
                 SCProg *p = this->mission->createProg(actor, actor->on_is_activated, actor->object->on_is_activated);
                 p->execute();
+                delete p;
             }
             if (actor->object->entity->entity_type == EntityType::rnwy) {
                 for (auto runway: this->mission->area->objectOverlay) {
@@ -593,6 +594,11 @@ SCMissionActors::SCMissionActors() {
 SCMissionActors::~SCMissionActors() {
     delete this->brain;
     delete this->smoke;
+    delete this->plane;
+    delete this->pilot;
+    for (auto weapon : this->weapons_shooted) {
+        delete weapon;
+    }
     if (subscription_id != -1) {
         MessageBus::getInstance().unsubscribe(subscription_id);
     }

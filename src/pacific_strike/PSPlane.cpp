@@ -435,6 +435,7 @@ int PSPlane::loadOnHardpoint(size_t hardpoint, RSEntity::WEAPS *weapon, int coun
 
 void PSPlane::InitLoadout() {
     std::vector<HPTS *> &hardpoints = this->object->entity->hpts;
+    this->clearLoadout();
     this->weaps_load.resize(hardpoints.size());
     for (size_t i = 0; i < this->weaps_load.size(); i++) {
         this->weaps_load[i] = nullptr;

@@ -147,6 +147,24 @@ public:
     // Vue du cockpit (avant, droite, gauche, arrière), tenue à jour par SCStrike : sons du joueur joués sans distance.
     bool cockpit_view{false};
     void onWeaponRemoved(SCSimulatedObject *weapon);
+    std::vector<SCSimulatedObject *> removed_weapons;
+    void keepRemovedWeapon(SCSimulatedObject *weapon);
+    std::vector<SCExplosion *> finished_explosions;
+    void removeFinishedExplosions();
+    std::vector<RSEntity *> entities;
+    RSEntity *ownEntity(RSEntity *entity);
+    std::unordered_map<std::string, RSEntity *> decoy_entities;
+    RSEntity *decoyEntity(const std::string &name);
+    std::vector<RSProf *> profiles;
+    std::vector<MISN_PART *> added_parts;
+    template <class T> size_t release(std::vector<T *> &list) {
+        size_t count = list.size();
+        for (T *item : list) {
+            delete item;
+        }
+        list.clear();
+        return count;
+    }
     RSWorld *world{nullptr};
     RSEntity *sun{nullptr};
     enum EnemyIntelligence {

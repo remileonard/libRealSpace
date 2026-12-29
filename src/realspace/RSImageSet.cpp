@@ -105,6 +105,18 @@ RLEShape *RSImageSet::GetShape(size_t index) {
     return this->shapes[index];
 }
 
+void RSImageSet::releaseShapes() {
+    for (auto shape : this->shapes) {
+        delete shape;
+    }
+    this->shapes.clear();
+    this->sequence.clear();
+    for (auto palette : this->palettes) {
+        delete palette;
+    }
+    this->palettes.clear();
+}
+
 void RSImageSet::Add(RLEShape *shape) { this->shapes.push_back(shape); }
 
 size_t RSImageSet::GetNumImages(void) { return this->shapes.size(); }

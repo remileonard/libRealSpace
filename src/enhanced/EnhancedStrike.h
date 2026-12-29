@@ -19,6 +19,7 @@ class EnhancedStrike : public EnhancedOrbit<R4Strike> {
 public:
     EnhancedStrike() = default;
     void init() override;
+    void setMission(char const *missionName) override;
 
 protected:
     void afterPlaneRendered(SCPlane *plane, Vector3D position, int thrust) override;

@@ -1673,7 +1673,7 @@ void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
     }
     gui.radio("##sim_type", this->sim_type_, sim_types);
     if (gui.button("Load") && this->plane_name_ != "") {
-        RSEntity *plane_to_load = this->strike_->current_mission->createEntity();
+        RSEntity *plane_to_load = this->strike_->current_mission->ownEntity(this->strike_->current_mission->createEntity());
         TreEntry *entry = this->strike_->Assets.GetEntryByName(this->strike_->Assets.object_root_path + this->plane_name_ + ".IFF");
         if (entry == nullptr) {
             printf("Unable to load plane %s\n", this->plane_name_.c_str());
@@ -1785,12 +1785,13 @@ void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
         }
         SCPlane *old_plane = this->strike_->player_plane;
         for (auto weapon : old_plane->weaps_object) {
-            this->strike_->current_mission->onWeaponRemoved(weapon);
+            this->strike_->current_mission->keepRemovedWeapon(weapon);
         }
         printf("R4DEBUG: ancien avion retire (%zu armes en vol retirees de la mission)\n", old_plane->weaps_object.size());
         this->strike_->player_plane = new_plane;
         this->strike_->current_mission->player->plane = this->strike_->player_plane;
         this->strike_->current_mission->player->health = plane_to_load->health;
+        old_plane->weaps_object.clear();
         delete old_plane;
         plane_to_load->cockpit_name = this->strike_->current_mission->cockpitFor(plane_to_load, this->plane_name_);
         this->strike_->initCockpit();

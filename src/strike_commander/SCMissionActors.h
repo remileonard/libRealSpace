@@ -72,7 +72,7 @@ public:
     bool damagePlane(int points, std::string zone, std::string source);
     void collideWith(SCMissionActors *other, std::string zone, int points);
     SCMissionActors();
-    ~SCMissionActors();
+    virtual ~SCMissionActors();
 private:
     
     AssetManager &Assets = AssetManager::getInstance();

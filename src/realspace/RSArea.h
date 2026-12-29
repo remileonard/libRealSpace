@@ -209,7 +209,8 @@ private:
     void ParseElevations(void);
     
     RSMapTextureSet overlay_textures;
-    PakArchive* archive;
+    PakArchive* archive{nullptr};
+    uint8_t *archive_data{nullptr};
     
     // An area is made of 18*18 (324) blocks each block has 3 levels of details
     // Level 0 blocks are 20*20;

@@ -93,7 +93,7 @@ struct RAWSShape {
 
 struct RealObjs {
     std::vector<uint8_t> INFO;
-    RSEntity *OBJS;
+    RSEntity *OBJS{nullptr};
 };
 
 /**
@@ -159,6 +159,10 @@ class RSCockpit {
 
 protected:
     AssetManager *asset_manager;
+    std::vector<uint8_t *> buffers;
+    std::vector<PakArchive *> archives;
+    uint8_t *newBuffer(size_t size);
+    PakArchive *newArchive();
     std::vector<uint8_t> INFO;
     
     struct Chud {

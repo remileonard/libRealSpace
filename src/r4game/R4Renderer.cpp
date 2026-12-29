@@ -442,6 +442,25 @@ void R4Renderer::setClearColor(uint8_t red, uint8_t green, uint8_t blue) {
     clearColor_[2] = blue / 255.0f;
 }
 
+void R4Renderer::forgetObjects() {
+    flush();
+    SCRenderer::forgetObjects();
+    models_.clear();
+    stillModels_.clear();
+    unshadowed_.clear();
+    metal_.clear();
+    dropDeadModels();
+}
+
+void R4Renderer::forgetObject(RSEntity *object) {
+    flush();
+    SCRenderer::forgetObject(object);
+    models_.erase(object);
+    stillModels_.erase(object);
+    unshadowed_.erase(object);
+    metal_.erase(object);
+}
+
 void R4Renderer::setCockpitModel(RSEntity *object, bool cockpit) {
     const bool before = cockpit_models.count(object) != 0;
     SCRenderer::setCockpitModel(object, cockpit);
@@ -916,6 +935,24 @@ void R4Renderer::applyObjectTextures() {
     std::printf("[R4Renderer] textures des objets %s, %zu materiaux\n", objectsTextured_ ? "oui" : "non", alive.size());
 }
 
+void R4Renderer::dropDeadModels() {
+    std::vector<ObjectTexture> alive;
+    for (const ObjectTexture &entry : objectTextures_) {
+        if (!entry.material.expired()) {
+            alive.push_back(entry);
+        }
+    }
+    std::vector<std::weak_ptr<r4::scene::Switch>> shown;
+    for (const std::weak_ptr<r4::scene::Switch> &weak : replacements_) {
+        if (!weak.expired()) {
+            shown.push_back(weak);
+        }
+    }
+    std::printf("[R4Renderer] modeles de l'ancienne carte oublies : %zu materiaux sur %zu, %zu remplacements sur %zu\n", objectTextures_.size() - alive.size(), objectTextures_.size(), replacements_.size() - shown.size(), replacements_.size());
+    objectTextures_ = alive;
+    replacements_ = shown;
+}
+
 r4::scene::NodePtr R4Renderer::modelOf(RSEntity *object) {
     auto it = models_.find(object);
     if (it != models_.end()) {
@@ -984,6 +1021,7 @@ void R4Renderer::useArea(RSArea *area, const std::vector<r4::Vec3> *keepOut) {
         stillModels_.clear();
         unshadowed_.clear();
         cockpit_models.clear();
+        dropDeadModels();
         terrain_.reset();
         overlay_.reset();
         craters_.reset();

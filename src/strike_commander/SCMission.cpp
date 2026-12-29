@@ -38,25 +38,31 @@ void SCMission::cleanup() {
         delete this->camera_director;
         this->camera_director = nullptr;
     }
-    if (this->mission != nullptr) {
-        delete this->mission;
-        this->mission = nullptr;
+    this->release(this->scenes);
+    this->global_scene = nullptr;
+    this->current_scene = nullptr;
+    size_t actor_count = this->release(this->actors);
+    this->player = nullptr;
+    size_t weapon_count = this->release(this->removed_weapons);
+    this->launched_weapon = nullptr;
+    size_t pilot_count = this->release(this->ejected_pilots);
+    size_t explosion_count = this->release(this->explosions) + this->release(this->finished_explosions);
+    size_t profile_count = this->release(this->profiles);
+    this->release(this->waypoints);
+    this->release(this->added_parts);
+    delete this->mission;
+    this->mission = nullptr;
+    size_t entity_count = this->release(this->entities);
+    this->ejection_entities.clear();
+    this->decoy_entities.clear();
+    this->sun = nullptr;
+    delete this->area;
+    this->area = nullptr;
+    delete this->world;
+    this->world = nullptr;
+    if (actor_count > 0 || entity_count > 0) {
+        printf("MISSION: %s liberee, %zu acteurs, %zu profils, %zu tirs termines, %zu pilotes ejectes, %zu explosions, %zu entites\n", this->mission_name.c_str(), actor_count, profile_count, weapon_count, pilot_count, explosion_count, entity_count);
     }
-    if (this->area != nullptr) {
-        delete this->area;
-        this->area = nullptr;
-    }
-    
-    for (auto actor : this->actors) {
-        delete actor;
-    }
-    this->actors.clear();
-    this->actors.shrink_to_fit();
-    for (auto wp : this->waypoints) {
-        delete wp;
-    }
-    this->waypoints.clear();
-    this->waypoints.shrink_to_fit();
     this->messageBus.reset();
 }
 // Cockpit_ReadControlsFrame_8F720 : avions du camp ennemi (+0x50 == 0xFF) -> PilotProfile_RescaleSkillByDifficulty_12FC9,
@@ -81,6 +87,7 @@ RSProf *SCMission::LoadProfile(std::string name) {
         profile->InitFromRAM(profile_tre->data, profile_tre->size);
     } else {
         printf("Unable to load profile %s\n", name.c_str());
+        delete profile;
         return nullptr;
     }
     return profile;
@@ -126,8 +133,9 @@ void SCMission::respawnActor(SCMissionActors *actor) {
         return;
     }
     for (auto weapon : actor->plane->weaps_object) {
-        this->onWeaponRemoved(weapon);
+        this->keepRemovedWeapon(weapon);
     }
+    actor->plane->weaps_object.clear();
     delete actor->plane;
     actor->plane = nullptr;
     delete actor->pilot;
@@ -316,7 +324,7 @@ void SCMission::loadMission() {
         }
         for (auto cast : mission->mission_data.casting) {
             if (part->id == search_id) {
-                SCMissionActors *actor = new SCMissionActors();
+                SCMissionActors *actor = nullptr;
                 if (cast->actor == "PLAYER") {
                     actor = new SCMissionActorsPlayer();
                     if (part->area_id != 255 && part->placement == 0) {
@@ -329,6 +337,8 @@ void SCMission::loadMission() {
                     actor = new SCMissionActorsStrikeBase();
                 } else if (part->entity != nullptr && part->entity->entity_type == EntityType::swpn) {
                     actor = new SCMissionActorsSwpn();
+                } else {
+                    actor = new SCMissionActors();
                 }
                 if (cast->actor == "TEAM0") {
                     cast->actor = GameState.wingman;
@@ -340,6 +350,9 @@ void SCMission::loadMission() {
                 actor->creation_part = *part;
                 actor->health = part->entity->health;
                 actor->profile = this->LoadProfile(cast->actor);
+                if (actor->profile != nullptr) {
+                    this->profiles.push_back(actor->profile);
+                }
                 actor->mission = this;
                 if (actor->object->on_is_activated != 255) {
                     for (auto op: *this->mission->mission_data.prog[actor->object->on_is_activated]) {
@@ -380,11 +393,14 @@ void SCMission::loadMission() {
         }
     }
     for (auto area_actor: this->area->objects) {
-        SCMissionActors *actor = new SCMissionActors();
+        SCMissionActors *actor = nullptr;
         if (area_actor.entity != nullptr && area_actor.entity->entity_type == EntityType::swpn) {
             actor = new SCMissionActorsSwpn();
+        } else {
+            actor = new SCMissionActors();
         }
         MISN_PART *part = new MISN_PART();
+        this->added_parts.push_back(part);
         part->id = cpt_actor++;
         part->member_name = area_actor.name;
         part->member_name_destroyed = area_actor.destroyedName;
@@ -458,10 +474,12 @@ void SCMission::loadMission() {
     if (this->player->on_is_activated.size() > 0) {
         SCProg *p = this->createProg(this->player, this->player->on_is_activated, this->player->object->on_is_activated);
         p->execute();
+        delete p;
     }
     if (this->player->on_mission_start.size() > 0 && this->player->prog_executed == false) {
         SCProg *p = this->createProg(this->player, this->player->on_mission_start, this->player->object->on_missions_init);
         p->execute();
+        delete p;
         this->player->prog_executed = true;
     }
     for (auto spot: this->mission->mission_data.spots) {
@@ -795,12 +813,48 @@ void SCMission::onWeaponRemoved(SCSimulatedObject *weapon) {
         }
     }
 }
+void SCMission::keepRemovedWeapon(SCSimulatedObject *weapon) {
+    this->onWeaponRemoved(weapon);
+    this->removed_weapons.push_back(weapon);
+}
+
+void SCMission::removeFinishedExplosions() {
+    size_t kept = 0;
+    for (size_t i = 0; i < this->explosions.size(); i++) {
+        if (this->explosions[i]->is_finished) {
+            this->finished_explosions.push_back(this->explosions[i]);
+        } else {
+            this->explosions[kept] = this->explosions[i];
+            kept++;
+        }
+    }
+    this->explosions.resize(kept);
+}
+
+RSEntity *SCMission::ownEntity(RSEntity *entity) {
+    this->entities.push_back(entity);
+    return entity;
+}
+
+RSEntity *SCMission::decoyEntity(const std::string &name) {
+    auto found = this->decoy_entities.find(name);
+    if (found != this->decoy_entities.end()) {
+        return found->second;
+    }
+    std::string path = "..\\..\\DATA\\OBJECTS\\" + name;
+    TreEntry *entry = Assets.GetEntryByName(path.c_str());
+    RSEntity *decoy = this->ownEntity(new RSEntity());
+    decoy->InitFromRAM(entry->data, entry->size, name.c_str());
+    this->decoy_entities[name] = decoy;
+    return decoy;
+}
+
 RSEntity *SCMission::createEntity() {
     return new RSEntity();
 }
 RSEntity * SCMission::LoadEntity(std::string name) {
     std::string tmpname = Assets.object_root_path + name + ".IFF";
-    RSEntity *objct = this->createEntity();
+    RSEntity *objct = this->ownEntity(this->createEntity());
     TreEntry *entry = Assets.GetEntryByName((char *)tmpname.c_str());
     if (entry != nullptr) {
         objct->InitFromRAM(entry->data, entry->size, tmpname);

@@ -135,6 +135,7 @@ public:
     // Chunk GARC d'un SWPN (Swpn_LoadModel_B0710) : secteur de tir de la tourelle en degrés, dans le repère de son
     // montage ; un axe dont une borne atteint 180 ou -180 est libre. Gisement positif vers la gauche.
     std::vector<CHLD *> turret_mounts;
+    ~PSEntity();
     std::string gunner_turret;
     std::string gunner_cockpit;
     std::vector<Vector3D> extra_barrels;

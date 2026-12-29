@@ -20,6 +20,7 @@ palette(NULL){
 RSImage::~RSImage(){
     if (data)
         free(data);
+    free(this->sub_frame_buffer);
 }
 
 void RSImage::Create(const char name[8],uint32_t width,uint32_t height, uint32_t flags){
