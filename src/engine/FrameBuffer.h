@@ -29,6 +29,7 @@ public:
     void lineThick(int x1, int y1, int x2, int y2, uint8_t color, int thickness);
     void lineWithSkip(int x1, int y1, int x2, int y2, uint8_t color, int skip);
     void lineWithBox(int x1, int y1, int x2, int y2, uint8_t color, int bx1, int bx2, int by1, int by2);
+    bool fillTriangle(Point2D a, Point2D b, Point2D c, uint8_t color, int bx1, int bx2, int by1, int by2);
     void lineWithBoxWithSkip(int x1, int y1, int x2, int y2, uint8_t color, int bx1, int bx2, int by1, int by2,
                              int skip);
     void rect_slow(int left, int top, int right, int bottom, uint8_t color);

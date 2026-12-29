@@ -993,6 +993,38 @@ void SCCockpit::RenderGroundContact(SCMissionActors *contact, bool hostile, Poin
     }
 }
 
+void SCCockpit::RenderRadarRunways(Point2D pmfd_center, float range, FrameBuffer *fb) {
+    const int color = 222;
+    float heading_rad = degreeToRad(this->heading);
+    float heading_sin = sinf(heading_rad);
+    float heading_cos = cosf(heading_rad);
+    float scale = this->radar_360 ? 60.0f / range : 66.0f / range;
+    int origin_y = this->radar_360 ? pmfd_center.y : pmfd_center.y + 32;
+    int drawn = 0;
+    for (const AreaOverlay &runway : this->current_mission->area->objectOverlay) {
+        for (uint16_t index : runway.drawList) {
+            const AreaOverlayTriangles &triangle = runway.trianles[index];
+            Point2D corners[3];
+            for (int i = 0; i < 3; i++) {
+                const AoVPoints &vertex = runway.vertices[triangle.verticesIdx[i]];
+                float east = vertex.x - this->player->position.x;
+                float south = vertex.z - this->player->position.z;
+                float ahead = east * heading_sin - south * heading_cos;
+                float right = east * heading_cos + south * heading_sin;
+                corners[i].x = pmfd_center.x + (int)lroundf(right * scale);
+                corners[i].y = origin_y - (int)lroundf(ahead * scale);
+            }
+            if (fb->fillTriangle(corners[0], corners[1], corners[2], color, pmfd_center.x - 41, pmfd_center.x + 41, pmfd_center.y - 33, pmfd_center.y + 32)) {
+                drawn++;
+            }
+        }
+    }
+    if ((drawn > 0) != this->radar_runway_shown) {
+        this->radar_runway_shown = drawn > 0;
+        printf("RADAR: piste %s, %d triangles, portee %.0f m\n", drawn > 0 ? "affichee" : "hors du radar", drawn, range);
+    }
+}
+
 SCMissionActors *SCCockpit::radarTargetActor(void) {
     for (auto actor : this->current_mission->enemies) {
         if (actor->object == this->current_target) {
@@ -1247,6 +1279,10 @@ void SCCockpit::RenderMFDSRadarImplementation(Point2D pmfd_left, float range, co
 
     if (air_mode && !this->radar_360) {
         this->RenderRadarHorizon(pmfd_center, fb);
+    }
+
+    if (!air_mode) {
+        this->RenderRadarRunways(pmfd_center, range, fb);
     }
 
     // Fonction pour dessiner un contact sur le radar

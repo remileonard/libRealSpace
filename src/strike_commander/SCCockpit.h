@@ -96,6 +96,8 @@ protected:
     int sttAspect(SCMissionActors *target);
     void RenderRadarHorizon(Point2D pmfd_center, FrameBuffer *fb);
     void RenderGroundContact(SCMissionActors *contact, bool hostile, Point2D position, Point2D top_left, Point2D bottom_right, FrameBuffer *fb);
+    bool radar_runway_shown{false};
+    void RenderRadarRunways(Point2D pmfd_center, float range, FrameBuffer *fb);
     void BuildPaletteLUT();
     void updateWarnings();
     void updateGEffect(float seconds);

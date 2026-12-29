@@ -80,6 +80,53 @@ void FrameBuffer::lineWithBox(int x1, int y1, int x2, int y2, uint8_t color, int
     this->lineWithBoxWithSkip(x1, y1, x2, y2, color, bx1, bx2, by1, by2, 1);
 }
 
+bool FrameBuffer::fillTriangle(Point2D a, Point2D b, Point2D c, uint8_t color, int bx1, int bx2, int by1, int by2) {
+    const Point2D points[4] = {
+        a,
+        b,
+        c,
+        a
+    };
+    int top = (std::max)((std::min)((std::min)(a.y, b.y), c.y), by1);
+    int bottom = (std::min)((std::max)((std::max)(a.y, b.y), c.y), by2);
+    bool drawn = false;
+    for (int y = top; y <= bottom; y++) {
+        float left = FLT_MAX;
+        float right = -FLT_MAX;
+        for (int i = 0; i < 3; i++) {
+            Point2D high = points[i];
+            Point2D low = points[i + 1];
+            if (high.y > low.y) {
+                std::swap(high, low);
+            }
+            float from = (std::max)((float)high.y, (float)y - 0.5f);
+            float to = (std::min)((float)low.y, (float)y + 0.5f);
+            if (from > to) {
+                continue;
+            }
+            float x_from = (float)high.x;
+            float x_to = (float)low.x;
+            if (high.y != low.y) {
+                float slope = (float)(low.x - high.x) / (float)(low.y - high.y);
+                x_from = (float)high.x + (from - (float)high.y) * slope;
+                x_to = (float)high.x + (to - (float)high.y) * slope;
+            }
+            left = (std::min)(left, (std::min)(x_from, x_to));
+            right = (std::max)(right, (std::max)(x_from, x_to));
+        }
+        if (left > right) {
+            continue;
+        }
+        int start = (std::max)((int)lroundf(left), bx1);
+        int end = (std::min)((int)lroundf(right), bx2);
+        for (int x = start; x <= end; x++) {
+            this->plot_pixel(x, y, color);
+            drawn = true;
+        }
+    }
+    return drawn;
+}
+
 void FrameBuffer::lineWithBoxWithSkip(int x1, int y1, int x2, int y2, uint8_t color, int bx1, int bx2, int by1, int by2, int skip) {
     if (x1 > this->width || x2 > this->width || y1 > this->height || y2 > this->height)
         return;
