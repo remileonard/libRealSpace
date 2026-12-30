@@ -31,6 +31,7 @@ public:
         MISSION,
         GAMEFLOW,
         OBJECT_VIEWER,
+        MISSION_VIEWER,
         SOUND_PLAYER,
         MIDGAME_EDITOR
     };

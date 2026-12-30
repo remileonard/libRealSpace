@@ -326,3 +326,52 @@ void WOGProg::opIfTargetInAreaWork(const PROG &instruction) {
     converted.arg = (uint16_t)this->work_register;
     SCProg::opIfTargetInArea(converted);
 }
+
+std::string WOGProg::instructionName(uint8_t opcode) {
+    switch (opcode) {
+    case WOG_OP_RANDOM_TO_WORK:
+        return "OP_RANDOM_TO_WORK";
+    case WOG_OP_ADD_VALUE_TO_WORK:
+        return "OP_ADD_VALUE_TO_WORK";
+    case WOG_OP_SUB_VALUE_FROM_WORK:
+        return "OP_SUB_VALUE_FROM_WORK";
+    case WOG_OP_SUB_FLAG_FROM_WORK:
+        return "OP_SUB_FLAG_FROM_WORK";
+    case WOG_OP_SUB_WORK_FROM_FLAG:
+        return "OP_SUB_WORK_FROM_FLAG";
+    case WOG_OP_CMP_WORK_WITH_FLAG:
+        return "OP_CMP_WORK_WITH_FLAG";
+    case WOG_OP_BRANCH_IF_LESS_EQUAL:
+        return "OP_BRANCH_IF_LESS_EQUAL";
+    case WOG_OP_BRANCH_IF_GREATER_EQUAL:
+        return "OP_BRANCH_IF_GREATER_EQUAL";
+    case WOG_OP_BRANCH:
+        return "OP_BRANCH";
+    case WOG_OP_TOGGLE_FLAG:
+        return "OP_TOGGLE_FLAG";
+    case WOG_OP_IS_SCENE_ACTIVE:
+        return "OP_IS_SCENE_ACTIVE";
+    case WOG_OP_OBJ_137:
+        return "OP_OBJ_137";
+    case WOG_OP_OBJ_136_WORK:
+        return "OP_OBJ_136_WORK";
+    case WOG_OP_IF_TARGET_IN_AREA_WORK:
+        return "OP_IF_TARGET_IN_AREA_WORK";
+    default:
+        break;
+    }
+    auto name = prog_op_names.find((prog_op)opcode);
+    if (name != prog_op_names.end()) {
+        return name->second;
+    }
+    return opcode == OP_NOOP ? "OP_NOOP" : "opcode " + std::to_string(opcode);
+}
+
+bool WOGProg::namesObject(uint8_t opcode) {
+    switch (opcode) {
+    case WOG_OP_OBJ_137:
+        return true;
+    default:
+        return false;
+    }
+}

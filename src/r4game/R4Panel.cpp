@@ -285,7 +285,7 @@ void R4Panel::render() {
     gui_.toggle("Sky", s.sky);
     gui_.toggle("Target Overlay", s.targetOverlay);
     gui_.toggle("Shadows", s.shadows);
-    gui_.toggle("Tree Shadows", s.treeShadows);
+    gui_.toggle("Batch Shadows", s.batchShadows);
     gui_.columns(1);
     gui_.color("Background without Sky", s.skyColor);
     gui_.slider("LOD Scale", s.lodScale, 0.05f, 4, "%.2f", true);

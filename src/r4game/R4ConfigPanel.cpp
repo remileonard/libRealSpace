@@ -116,7 +116,7 @@ const std::vector<Group> &groups() {
              {"R4nkine", "shadow_distance", "Shadow Distance", Kind::FLOAT, When::NOW, 100, 60000, 30000, {}, {}},
              {"R4nkine", "shadow_cascades", "Shadow Cascades", Kind::CHOICE, When::NOW, 0, 0, 3, {"1", "2", "3", "4"}, {"1", "2", "3", "4"}},
              {"R4nkine", "shadow_strength", "Shadow on Unlit", Kind::FLOAT, When::NOW, 0, 1, 0.5f, {}, {}},
-             {"R4nkine", "tree_shadows", "Tree Shadows", Kind::BOOL, When::NOW, 0, 1, 0, {}, {}},
+             {"R4nkine", "batch_shadows", "Batch Shadows", Kind::BOOL, When::NOW, 0, 1, 0, {}, {}},
              {"R4nkine", "forests", "Forests", Kind::CHOICE, When::MISSION, 0, 0, 0, {"off", "noise", "textures"}, {"Off", "Green Terrain + Noise", "Woods of the Textures"}},
              {"R4nkine", "forest_density", "Forest Density", Kind::FLOAT, When::MISSION, 0, 3, 1, {}, {}},
              {"R4nkine", "tree_detail_km", "Detailed Trees (km)", Kind::FLOAT, When::MISSION, 0.5f, 10, 1.5f, {}, {}},

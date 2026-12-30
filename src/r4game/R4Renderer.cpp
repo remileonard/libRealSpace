@@ -172,7 +172,7 @@ void R4Settings::load() {
     shadowMapSize = std::clamp(config.getInt("R4nkine", "shadow_map_size", shadowMapSize), 256, 8192);
     shadowDistance = std::max(100.0f, number("shadow_distance", shadowDistance));
     shadowCascades = std::clamp(config.getInt("R4nkine", "shadow_cascades", shadowCascades), 1, r4::render::kMaxShadowCascades);
-    treeShadows = config.getBool("R4nkine", "tree_shadows", treeShadows);
+    batchShadows = config.getBool("R4nkine", "batch_shadows", batchShadows);
     std::string mode = config.getString("R4nkine", "forests", "off");
     forests = mode == "noise" || mode == "textures";
     forestMode = mode == "textures" ? r4bridge::ForestMode::TEXTURES : r4bridge::ForestMode::NOISE;
@@ -1150,7 +1150,7 @@ r4::scene::NodePtr R4Renderer::makeForests(RSArea *area, size_t &trees) {
     screen->device().endHostInterop();
     auto forests = r4::scene::make<r4::scene::Group>();
     forests->setName("forests");
-    forests->setMask(kForestMask);
+    forests->setMask(kBatchMask);
     std::map<std::pair<int, int>, std::shared_ptr<r4::scene::Group>> blocks;
     for (r4bridge::ForestChunk &chunk : chunks) {
         auto lod = r4::scene::make<r4::scene::LOD>();
@@ -2088,7 +2088,7 @@ void R4Renderer::flush() {
     options.shadowDistance = settings_.shadowDistance;
     options.shadowCascades = settings_.shadowCascades;
     options.shadowCasterReach = 16000;
-    options.shadowMask = settings_.treeShadows ? 0xffffffffu : ~kForestMask;
+    options.shadowMask = settings_.batchShadows ? 0xffffffffu : ~kBatchMask;
     options.shadowStrength = settings_.shadowStrength;
     renderer_->setTarget(view_.toTexture ? targetView_ : screen->sceneTarget());
     R4Screen::beginGpuTimer(view_.toTexture ? GpuTimer::TARGET_VIEW : GpuTimer::VIEW);

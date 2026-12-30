@@ -588,3 +588,81 @@ void PSProg::opOrderObjAndSpot(const PROG &instruction) {
         this->actor->current_command_arg2 = (uint8_t)(approach_rank + 1);
     }
 }
+
+std::string PSProg::instructionName(uint8_t opcode) {
+    switch (opcode) {
+    case PS_OP_NOOP_5:
+        return "OP_NOOP_5";
+    case PS_OP_SWAP_WORK_AND_FLAG:
+        return "OP_SWAP_WORK_AND_FLAG";
+    case PS_OP_ADD_FLAG_TO_WORK:
+        return "OP_ADD_FLAG_TO_WORK";
+    case PS_OP_ADD_VALUE_TO_FLAG:
+        return "OP_ADD_VALUE_TO_FLAG";
+    case PS_OP_SUB_FLAG_FROM_WORK:
+        return "OP_SUB_FLAG_FROM_WORK";
+    case PS_OP_SUB_VALUE_FROM_FLAG:
+        return "OP_SUB_VALUE_FROM_FLAG";
+    case PS_OP_SUB_WORK_FROM_FLAG:
+        return "OP_SUB_WORK_FROM_FLAG";
+    case PS_OP_OR_FLAG_WITH_WORK:
+        return "OP_OR_FLAG_WITH_WORK";
+    case PS_OP_AND_FLAG_WITH_WORK:
+        return "OP_AND_FLAG_WITH_WORK";
+    case PS_OP_XOR_FLAG_WITH_WORK:
+        return "OP_XOR_FLAG_WITH_WORK";
+    case PS_OP_MUL_FLAG_WITH_WORK:
+        return "OP_MUL_FLAG_WITH_WORK";
+    case PS_OP_DIV_WORK_BY_FLAG:
+        return "OP_DIV_WORK_BY_FLAG";
+    case PS_OP_CMP_WORK_WITH_FLAG:
+        return "OP_CMP_WORK_WITH_FLAG";
+    case PS_OP_CMP_FLAG_WITH_WORK:
+        return "OP_CMP_FLAG_WITH_WORK";
+    case PS_OP_MOVE_RESULT_TO_FLAG:
+        return "OP_MOVE_RESULT_TO_FLAG";
+    case PS_OP_ORDER_FRIENDLY_OF_TYPE:
+        return "OP_ORDER_FRIENDLY_OF_TYPE";
+    case PS_OP_IS_SCENE_ENABLED:
+        return "OP_IS_SCENE_ENABLED";
+    case PS_OP_SPAWN_EFFECT_ON_OBJ:
+        return "OP_SPAWN_EFFECT_ON_OBJ";
+    case PS_OP_FIRE_AT_SPOT:
+        return "OP_FIRE_AT_SPOT";
+    case PS_OP_SPAWN_AT_SPOT:
+        return "OP_SPAWN_AT_SPOT";
+    case PS_OP_DETACH_CARRIED:
+        return "OP_DETACH_CARRIED";
+    case PS_OP_LAUNCH_FROM_OBJ:
+        return "OP_LAUNCH_FROM_OBJ";
+    case PS_OP_SET_OBJ_DESTROY_TARGET_B:
+        return "OP_SET_OBJ_DESTROY_TARGET_B";
+    case PS_OP_ATTACK_RANDOM_ENEMY_OF_TYPE:
+        return "OP_ATTACK_RANDOM_ENEMY_OF_TYPE";
+    case PS_OP_DIVE_ON_RANDOM_ENEMY_OF_TYPE:
+        return "OP_DIVE_ON_RANDOM_ENEMY_OF_TYPE";
+    case PS_OP_ORDER_OBJ_AND_SPOT:
+        return "OP_ORDER_OBJ_AND_SPOT";
+    default:
+        break;
+    }
+    auto name = prog_op_names.find((prog_op)opcode);
+    if (name != prog_op_names.end()) {
+        return name->second;
+    }
+    return opcode == OP_NOOP ? "OP_NOOP" : "opcode " + std::to_string(opcode);
+}
+
+bool PSProg::namesObject(uint8_t opcode) {
+    switch (opcode) {
+    case PS_OP_SPAWN_EFFECT_ON_OBJ:
+    case PS_OP_FIRE_AT_SPOT:
+    case PS_OP_DETACH_CARRIED:
+    case PS_OP_LAUNCH_FROM_OBJ:
+    case PS_OP_SET_OBJ_DESTROY_TARGET_B:
+    case PS_OP_ORDER_OBJ_AND_SPOT:
+        return true;
+    default:
+        return false;
+    }
+}

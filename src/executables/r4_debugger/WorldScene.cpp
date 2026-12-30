@@ -317,7 +317,6 @@ WorldScene::WorldScene(AssetManager &assets, RSPalette &palette, r4::render::Ren
     overlays_->setName("overlays (runways)");
     forests_ = r4::scene::make<r4::scene::Switch>();
     forests_->setName("forests");
-    forests_->setMask(kForestMask);
     buildings_ = r4::scene::make<r4::scene::Switch>();
     buildings_->setName("buildings");
     root_->addChild(terrain_);

@@ -13,6 +13,8 @@
 class WOGProg : public SCProg {
 public:
     WOGProg(SCMissionActors *profile, std::vector<PROG> prog, SCMission *mission, uint8_t prog_id = 0);
+    static std::string instructionName(uint8_t opcode);
+    static bool namesObject(uint8_t opcode);
 
 protected:
     WOGState &WOGGameState = WOGState::getInstance();

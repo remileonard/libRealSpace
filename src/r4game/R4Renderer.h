@@ -30,7 +30,7 @@ struct R4Settings {
     // the reach of the last cascade, in units of the game (2 = 1 m), and the maps that share it (1 to 4)
     float shadowDistance = 30000;
     int shadowCascades = 4;
-    bool treeShadows = false;
+    bool batchShadows = false;
     bool forests = false;
     r4bridge::ForestMode forestMode = r4bridge::ForestMode::TEXTURES;
     float forestDensity = 0.2f;
@@ -103,8 +103,7 @@ class R4MapDecor;
 
 class R4Renderer : public SCRenderer {
 public:
-    // the mask of the forests, out of the shadow pass without treeShadows
-    static constexpr uint32_t kForestMask = 1u << 31;
+    static constexpr uint32_t kBatchMask = 1u << 31;
 
     R4Renderer();
     ~R4Renderer() override;
