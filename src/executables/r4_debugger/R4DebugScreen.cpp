@@ -191,6 +191,7 @@ void R4DebugScreen::drawOverlay(SDL_Window *window, int pixelWidth, int pixelHei
             if (gui_->menuItem("Midgame Editor")) {
                 game->request(R4DebugGame::Launch::MIDGAME_EDITOR);
             }
+            gui_->menuSeparator();
             if (gui_->menuItem("Close the Activity")) {
                 game->request(R4DebugGame::Launch::HOME);
             }
