@@ -48,6 +48,8 @@ public:
     std::unordered_map<uint8_t, bool> mission_flyed_success;
     std::vector<int64_t> missions_flags;
     std::unordered_map<uint8_t, std::uint8_t> weapon_load_out;
+    uint16_t chaff_load_out{30};
+    uint16_t flare_load_out{30};
     std::unordered_map<uint8_t, bool> aircraftHooks;
     std::unordered_map<uint8_t, std::unordered_map<uint8_t, int16_t>> kill_board;
     std::unordered_map<uint8_t, uint8_t> pilot_roaster;

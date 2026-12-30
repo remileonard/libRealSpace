@@ -177,8 +177,8 @@ void TOGameFlow::saveGame(std::string filename) {
         this->frequest->requested_file = "";
         return;
     }
-    if (filename.size() < 4 || (filename.substr(filename.size() - 4) != ".SAV" && filename.substr(filename.size() - 4) != ".sav")) {
-        filename += ".SAV";
+    if (filename.size() < 4 || (filename.substr(filename.size() - 4) != ".TO1" && filename.substr(filename.size() - 4) != ".to1")) {
+        filename += ".TO1";
     }
     GameState.current_mission = this->current_miss;
     GameState.next_mission = this->next_miss;

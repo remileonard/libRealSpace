@@ -111,6 +111,7 @@ void TOGameSelectMenu::onStrikeCommander() {
     SCGameFlow::registerType<SCGameFlow>();
     SCCredit::registerType<SCCredit>();
     SCGameFlow::gensave_filename = "scgsave.tmp";
+    SCGameFlow::save_extension = ".SAV";
     SCConvPlayer::registerType<SCConvPlayer>();
     SCMainMenu *main = SCMainMenu::create();
     main->init();
@@ -128,6 +129,7 @@ void TOGameSelectMenu::onTacticalOperations() {
     SCGameFlow::registerType<TOGameFlow>();
     SCCredit::registerType<TOCredit>();
     SCGameFlow::gensave_filename = "togsave.tmp";
+    SCGameFlow::save_extension = ".TO1";
     SCConvPlayer::registerType<TOConvPlayer>();
     SCMainMenu *main = SCMainMenu::create();
     main->init();

@@ -64,6 +64,7 @@ public:
     virtual void init();
     void InitFromGameState();
     inline static std::string gensave_filename{"scgsave.tmp"};
+    inline static std::string save_extension{".SAV"};
     bool mission_script_running{false};
     virtual void autoSave(void);
     void createMiss();

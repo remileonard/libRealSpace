@@ -219,10 +219,24 @@ const r4::ui::Color kDisabled = r4::ui::Color::rgb(0.45f, 0.45f, 0.45f);
 
 } // namespace
 
-R4DebugFlight::R4DebugFlight(SCStrike *strike) : strike_(strike) {
+R4DebugFlight::R4DebugFlight(SCStrike *strike, bool countermeasures) : strike_(strike), countermeasures_(countermeasures) {
 }
 
 R4DebugFlight::~R4DebugFlight() {
+}
+
+void R4DebugFlight::ensureCountermeasures(SCPlane *plane) {
+    if (!this->countermeasures_) {
+        return;
+    }
+    if (plane->chaffs == 0) {
+        plane->chaffs = DEBUG_COUNTERMEASURES;
+        printf("R4DEBUG: aucune paillette dans l'emport, %d ajoutees\n", plane->chaffs);
+    }
+    if (plane->flares == 0) {
+        plane->flares = DEBUG_COUNTERMEASURES;
+        printf("R4DEBUG: aucune fusee dans l'emport, %d ajoutees\n", plane->flares);
+    }
 }
 
 // DebugStrike::setMission, et la carte du renderer remise à zéro : la nouvelle carte (RSArea) peut prendre l'adresse de
@@ -1778,6 +1792,7 @@ void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
         printf("R4DEBUG: hauteur des roues %.2f m (avion precedent %.2f m), altitude %.2f\n", new_plane->ground_clearance, previous->ground_clearance, new_plane->y);
         printf("R4DEBUG: etat repris de l'avion precedent : %s, vitesse %.1f (%.1f %.1f %.1f), gaz %d, train %d, volets %d, aerofreins %d, cap %.1f, tangage %.1f, roulis %.1f\n", previous->on_ground ? "au sol" : "en vol", previous->velocity.Length(), previous->vx, previous->vy, previous->vz, previous->GetThrottle(), previous->wheels, previous->flaps, previous->spoilers, previous->yaw, previous->pitch, previous->roll);
         new_plane->InitLoadout();
+        this->ensureCountermeasures(new_plane);
         for (auto &sys : plane_to_load->sysm) {
             for (auto &subsys : sys.second) {
                 new_plane->system_health[sys.first][subsys.first] = subsys.second;

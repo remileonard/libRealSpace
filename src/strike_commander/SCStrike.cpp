@@ -1850,6 +1850,8 @@ void SCStrike::setMission(char const *missionName) {
             this->player_plane->object->entity->addWeapon(weap);
             loaded[weapon_type_shp_id(GameState.weapon_load_out[i])] = true;
         }
+        this->player_plane->object->entity->chaff_count = GameState.chaff_load_out;
+        this->player_plane->object->entity->flare_count = GameState.flare_load_out;
         this->player_plane->InitLoadout();
     }
     this->current_mission->takeTeamWeaponsFromStock(this->player_loadout);

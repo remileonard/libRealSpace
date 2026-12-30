@@ -268,6 +268,7 @@ void R4DebugGame::registerTypes(Game game) {
         SCGameFlow::registerType<R4DebugGameFlow>();
         SCCredit::registerType<SCCredit>();
         SCGameFlow::gensave_filename = "scgsave.tmp";
+        SCGameFlow::save_extension = ".SAV";
         break;
     case Game::TACTICAL_OPERATIONS:
         SCNavMap::registerType<SCNavMap>();
@@ -276,6 +277,7 @@ void R4DebugGame::registerTypes(Game game) {
         SCGameFlow::registerType<R4DebugTOGameFlow>();
         SCCredit::registerType<TOCredit>();
         SCGameFlow::gensave_filename = "togsave.tmp";
+        SCGameFlow::save_extension = ".TO1";
         break;
     case Game::PACIFIC_STRIKE:
         SCNavMap::registerType<SCNavMap>();

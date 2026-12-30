@@ -72,6 +72,9 @@ std::vector<SCZone *> *TOF22LoadoutScene::init(GAMEFLOW_SCEN *gf, SCEN *sc_opts,
     GameState.weapon_load_out[2] = 0;
     GameState.weapon_load_out[3] = 0;
     GameState.weapon_load_out[4] = 0;
+    GameState.chaff_load_out = 60;
+    GameState.flare_load_out = 60;
+    printf("LOADOUT: contre-mesures, paillettes %d, fusees %d\n", GameState.chaff_load_out, GameState.flare_load_out);
     for (auto bg : sceneOpts->background->images) {
         background *tmpbg = new background();
         tmpbg->img = this->getShape(bg->ID);
