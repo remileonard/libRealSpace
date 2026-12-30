@@ -94,44 +94,19 @@ void PSGameFlow::applyMissionReport(void) {
 }
 
 void PSGameFlow::playDeckReturn(void) {
-    struct PlaneFile {
-        uint16_t flag;
-        const char *name;
-    };
-    static const PlaneFile PLANES[] = {
-        {
-            PSLaunchPlan::FLAG_PLANE_F4F,
-            "F4F"
-        },
-        {
-            PSLaunchPlan::FLAG_PLANE_SBD,
-            "SBD5"
-        },
-        {
-            PSLaunchPlan::FLAG_PLANE_TBD,
-            "TBD"
-        },
-        {
-            PSLaunchPlan::FLAG_PLANE_HELLCAT,
-            "HELLCAT"
-        },
-        {
-            PSLaunchPlan::FLAG_PLANE_CORSAIR,
-            "CORSAIR"
-        },
-        {
-            PSLaunchPlan::FLAG_PLANE_TBF,
-            "TBF"
-        },
-        {
-            PSLaunchPlan::FLAG_PLANE_HELLDIVER,
-            "SB2C"
-        }
+    std::unordered_map<int, std::string> plane_files = {
+        {PSLaunchPlan::FLAG_PLANE_F4F, "F4F"},
+        {PSLaunchPlan::FLAG_PLANE_SBD, "SBD5"},
+        {PSLaunchPlan::FLAG_PLANE_TBD, "TBD"},
+        {PSLaunchPlan::FLAG_PLANE_HELLCAT, "HELLCAT"},
+        {PSLaunchPlan::FLAG_PLANE_CORSAIR, "CORSAIR"},
+        {PSLaunchPlan::FLAG_PLANE_TBF, "TBF"},
+        {PSLaunchPlan::FLAG_PLANE_HELLDIVER, "SB2C"}
     };
     std::string plane = "F4F";
-    for (const PlaneFile &file : PLANES) {
-        if (PSGameState.getFlag(file.flag) != 0) {
-            plane = file.name;
+    for (auto &file : plane_files) {
+        if (PSGameState.getFlag(file.first) != 0) {
+            plane = file.second;
         }
     }
     printf("PS GAMEFLOW: retour au hangar, avion %s\n", plane.c_str());

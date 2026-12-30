@@ -1,208 +1,69 @@
 #include "PSDamage.h"
 
-struct ZoneLink {
-    const char *zone;
-    const char *linked;
+static const std::unordered_map<std::string, std::string> ZONE_ARMORS = {
+    {"FFUSE", "FARMOR"},
+    {"WWINGL", "WLARMOR"},
+    {"WWINGR", "WRARMOR"},
+    {"TRUDDER", "TRARMOR"},
+    {"TELEV", "TEARMOR"},
+    {"FCOCKPIT", "FCARMOR"},
+    {"FENGINE", "FEARMOR"},
+    {"SBRIDGE", "SBARMOR"},
+    {"HRUDDER", "HRARMOR"},
+    {"HENGINE", "HEARMOR"},
+    {"HLSID1", "HLARMOR1"},
+    {"HLSID2", "HLARMOR2"},
+    {"HLSID3", "HLARMOR3"},
+    {"HRSID1", "HRARMOR1"},
+    {"HRSID2", "HRARMOR2"},
+    {"HRSID3", "HRARMOR3"},
+    {"BOX", "BARMOR"}
 };
 
-static const ZoneLink ZONE_ARMORS[] = {
-    {
-        "FFUSE",
-        "FARMOR"
-    },
-    {
-        "WWINGL",
-        "WLARMOR"
-    },
-    {
-        "WWINGR",
-        "WRARMOR"
-    },
-    {
-        "TRUDDER",
-        "TRARMOR"
-    },
-    {
-        "TELEV",
-        "TEARMOR"
-    },
-    {
-        "FCOCKPIT",
-        "FCARMOR"
-    },
-    {
-        "FENGINE",
-        "FEARMOR"
-    },
-    {
-        "SBRIDGE",
-        "SBARMOR"
-    },
-    {
-        "HRUDDER",
-        "HRARMOR"
-    },
-    {
-        "HENGINE",
-        "HEARMOR"
-    },
-    {
-        "HLSID1",
-        "HLARMOR1"
-    },
-    {
-        "HLSID2",
-        "HLARMOR2"
-    },
-    {
-        "HLSID3",
-        "HLARMOR3"
-    },
-    {
-        "HRSID1",
-        "HRARMOR1"
-    },
-    {
-        "HRSID2",
-        "HRARMOR2"
-    },
-    {
-        "HRSID3",
-        "HRARMOR3"
-    },
-    {
-        "BOX",
-        "BARMOR"
-    }
-};
-
-static const ZoneLink ZONE_GROUPS[] = {
-    {
-        "WWINGL",
-        "*WING"
-    },
-    {
-        "WWINGR",
-        "*WING"
-    },
-    {
-        "FCOCKPIT",
-        "*FUSE"
-    },
-    {
-        "FFUSE",
-        "*FUSE"
-    },
-    {
-        "FENGINE",
-        "*FUSE"
-    },
-    {
-        "TELEV",
-        "*TAIL"
-    },
-    {
-        "TRUDDER",
-        "*TAIL"
-    },
-    {
-        "SBRIDGE",
-        "*SUPER"
-    },
-    {
-        "SGFLAK1",
-        "*SUPER"
-    },
-    {
-        "SGFLAK2",
-        "*SUPER"
-    },
-    {
-        "SGAA1",
-        "*SUPER"
-    },
-    {
-        "SGAA2",
-        "*SUPER"
-    },
-    {
-        "SGAA3",
-        "*SUPER"
-    },
-    {
-        "SGAA4",
-        "*SUPER"
-    },
-    {
-        "HRUDDER",
-        "*HULL"
-    },
-    {
-        "HENGINE",
-        "*HULL"
-    },
-    {
-        "HAMMO",
-        "*HULL"
-    },
-    {
-        "HLSID1",
-        "*HULL"
-    },
-    {
-        "HLSID2",
-        "*HULL"
-    },
-    {
-        "HLSID3",
-        "*HULL"
-    },
-    {
-        "HRSID1",
-        "*HULL"
-    },
-    {
-        "HRSID2",
-        "*HULL"
-    },
-    {
-        "HRSID3",
-        "*HULL"
-    },
-    {
-        "DDECK",
-        "*DECK"
-    },
-    {
-        "DARREST",
-        "*DECK"
-    },
-    {
-        "BOX",
-        "*BOX"
-    },
-    {
-        "BOMB",
-        "*BOMB"
-    }
+static const std::unordered_map<std::string, std::string> ZONE_GROUPS = {
+    {"WWINGL", "*WING"},
+    {"WWINGR", "*WING"},
+    {"FCOCKPIT", "*FUSE"},
+    {"FFUSE", "*FUSE"},
+    {"FENGINE", "*FUSE"},
+    {"TELEV", "*TAIL"},
+    {"TRUDDER", "*TAIL"},
+    {"SBRIDGE", "*SUPER"},
+    {"SGFLAK1", "*SUPER"},
+    {"SGFLAK2", "*SUPER"},
+    {"SGAA1", "*SUPER"},
+    {"SGAA2", "*SUPER"},
+    {"SGAA3", "*SUPER"},
+    {"SGAA4", "*SUPER"},
+    {"HRUDDER", "*HULL"},
+    {"HENGINE", "*HULL"},
+    {"HAMMO", "*HULL"},
+    {"HLSID1", "*HULL"},
+    {"HLSID2", "*HULL"},
+    {"HLSID3", "*HULL"},
+    {"HRSID1", "*HULL"},
+    {"HRSID2", "*HULL"},
+    {"HRSID3", "*HULL"},
+    {"DDECK", "*DECK"},
+    {"DARREST", "*DECK"},
+    {"BOX", "*BOX"},
+    {"BOMB", "*BOMB"}
 };
 
 const char *PSDamage::armorOf(const std::string &zone) {
-    for (const ZoneLink &entry : ZONE_ARMORS) {
-        if (zone == entry.zone) {
-            return entry.linked;
-        }
+    auto found = ZONE_ARMORS.find(zone);
+    if (found == ZONE_ARMORS.end()) {
+        return nullptr;
     }
-    return nullptr;
+    return found->second.c_str();
 }
 
 const char *PSDamage::groupOf(const std::string &zone) {
-    for (const ZoneLink &entry : ZONE_GROUPS) {
-        if (zone == entry.zone) {
-            return entry.linked;
-        }
+    auto found = ZONE_GROUPS.find(zone);
+    if (found == ZONE_GROUPS.end()) {
+        return "";
     }
-    return "";
+    return found->second.c_str();
 }
 
 std::string PSDamage::selectZone(const std::vector<std::string> &zones) {

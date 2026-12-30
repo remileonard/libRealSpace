@@ -413,43 +413,13 @@ void PSMissionActorsTurret::updateFire() {
     }
 }
 
-struct ShipSystem {
-    const char *zone;
-    const char *name;
-    float side;
-};
-
-static const ShipSystem HULL_SYSTEMS[] = {
-    {
-        "HRSID1",
-        "HRSIDE1",
-        1.0f
-    },
-    {
-        "HRSID2",
-        "HRSIDE2",
-        1.0f
-    },
-    {
-        "HRSID3",
-        "HRSIDE3",
-        1.0f
-    },
-    {
-        "HLSID1",
-        "HLSIDE1",
-        -1.0f
-    },
-    {
-        "HLSID2",
-        "HLSIDE2",
-        -1.0f
-    },
-    {
-        "HLSID3",
-        "HLSIDE3",
-        -1.0f
-    }
+static const std::vector<std::pair<std::string, std::string>> HULL_SYSTEMS = {
+    {"HRSID1", "HRSIDE1"},
+    {"HRSID2", "HRSIDE2"},
+    {"HRSID3", "HRSIDE3"},
+    {"HLSID1", "HLSIDE1"},
+    {"HLSID2", "HLSIDE2"},
+    {"HLSID3", "HLSIDE3"}
 };
 
 void PSMissionActorsShip::initSystems() {
@@ -513,18 +483,19 @@ void PSMissionActorsShip::burnAt(const std::string &zone) {
 
 void PSMissionActorsShip::checkSystems() {
     std::string burning;
-    for (const ShipSystem &hull : HULL_SYSTEMS) {
-        if (!this->systemLost(hull.zone, hull.name)) {
+    for (const auto &hull : HULL_SYSTEMS) {
+        if (!this->systemLost(hull.first, hull.second)) {
             continue;
         }
-        if (std::find(this->lost_systems.begin(), this->lost_systems.end(), hull.name) != this->lost_systems.end()) {
+        if (std::find(this->lost_systems.begin(), this->lost_systems.end(), hull.second) != this->lost_systems.end()) {
             continue;
         }
-        this->lost_systems.push_back(hull.name);
-        burning = hull.zone;
-        this->list += hull.side * this->ship.list_step;
+        this->lost_systems.push_back(hull.second);
+        burning = hull.first;
+        float side = hull.first[1] == 'R' ? 1.0f : -1.0f;
+        this->list += side * this->ship.list_step;
         this->depth += this->ship.depth_step;
-        printf("NAVIRE: %s#%d perd le flanc %s, gite %.0f degres, enfoncement %.0f m\n", this->actor_name.c_str(), this->actor_id, hull.name, this->list, this->depth);
+        printf("NAVIRE: %s#%d perd le flanc %s, gite %.0f degres, enfoncement %.0f m\n", this->actor_name.c_str(), this->actor_id, hull.second.c_str(), this->list, this->depth);
     }
     if (!burning.empty()) {
         this->burnAt(burning);

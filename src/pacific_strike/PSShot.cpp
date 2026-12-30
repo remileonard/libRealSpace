@@ -192,19 +192,19 @@ void PSDeckLaunchShot::release(std::vector<shotBackground *> &images) {
 }
 
 void PSDeckLaunchShot::setAircraft(PSAircraft aircraft) {
-    static const std::vector<std::string> PLANE_FILES = {
-        "F4F",
-        "F4F",
-        "HELLCAT",
-        "HELLCAT",
-        "CORSAIR",
-        "TBD",
-        "SBD5",
-        "TBF",
-        "SB2C"
+    std::unordered_map<PSAircraft, std::string> plane_files = {
+        {PSAircraft::F4F3, "F4F"},
+        {PSAircraft::F4F4, "F4F"},
+        {PSAircraft::HELLCAT, "HELLCAT"},
+        {PSAircraft::HELLCAT2, "HELLCAT"},
+        {PSAircraft::CORSAIR, "CORSAIR"},
+        {PSAircraft::TBD, "TBD"},
+        {PSAircraft::SBD, "SBD5"},
+        {PSAircraft::TBF, "TBF"},
+        {PSAircraft::HELLDIVER, "SB2C"}
     };
     const std::string folder = "..\\..\\DATA\\MIDGAMES\\";
-    const std::string &plane = PLANE_FILES[(size_t)aircraft];
+    std::string plane = plane_files[aircraft];
     this->deck = new FrameBuffer(320, 200);
     this->deck->fillWithColor(0);
     this->loadPalette(folder + "SKYWISE.PAK", 0);
@@ -232,133 +232,50 @@ shotBackground *PSDeckLaunchShot::readObject(PakArchive &archive, size_t entry) 
 }
 
 void PSDeckLaunchShot::loadDeckObjects(PSAircraft aircraft) {
-    static const std::vector<DeckObject> OBJECTS = {
-        {
-            19,
-            2121,
-            0,
-            true,
-            {
-                PSAircraft::SBD
-            }
-        },
-        {
-            40,
-            2125,
-            0,
-            true,
-            {
-                PSAircraft::HELLDIVER
-            }
-        },
-        {
-            39,
-            2123,
-            0,
-            true,
-            {
-                PSAircraft::HELLCAT,
-                PSAircraft::HELLCAT2
-            }
-        },
-        {
-            20,
-            2120,
-            0,
-            true,
-            {
-                PSAircraft::F4F3,
-                PSAircraft::F4F4
-            }
-        },
-        {
-            41,
-            2126,
-            0,
-            true,
-            {
-                PSAircraft::TBD
-            }
-        },
-        {
-            18,
-            2122,
-            0,
-            true,
-            {
-                PSAircraft::TBD
-            }
-        },
-        {
-            42,
-            2124,
-            0,
-            true,
-            {
-                PSAircraft::CORSAIR
-            }
-        },
-        {
-            24,
-            111,
-            PSLaunchPlan::FLAG_LOAD_TORPEDO,
-            false,
-            {}
-        },
-        {
-            25,
-            112,
-            PSLaunchPlan::FLAG_LOAD_BOMB_100LB,
-            false,
-            {}
-        },
-        {
-            26,
-            116,
-            PSLaunchPlan::FLAG_LOAD_ROCKETS,
-            false,
-            {}
-        },
-        {
-            29,
-            115,
-            PSLaunchPlan::FLAG_LOAD_NAPALM,
-            false,
-            {}
-        },
-        {
-            28,
-            114,
-            PSLaunchPlan::FLAG_LOAD_BOMB_500LB,
-            false,
-            {}
-        },
-        {
-            27,
-            113,
-            PSLaunchPlan::FLAG_LOAD_BOMB_1000LB,
-            false,
-            {}
-        }
-    };
     PSState &state = PSState::getInstance();
     TreEntry *file = Assets.GetEntryByName(Assets.optshps_filename);
     PakArchive archive;
     archive.InitFromRAM("", file->data, file->size);
-    for (const DeckObject &object : OBJECTS) {
-        bool shown = state.getFlag(object.shown_by) != 0;
-        if (object.parked_plane && state.getFlag(FLAG_PLANES_ON_DECK) == 0) {
-            shown = false;
+    if (state.getFlag(FLAG_PLANES_ON_DECK) != 0) {
+        if (state.getFlag(2121) != 0 && aircraft != PSAircraft::SBD) {
+            this->deck_objects.push_back(PSDeckLaunchShot::readObject(archive, 19));
         }
-        if (object.hidden_by != 0 && state.getFlag(object.hidden_by) != 0) {
-            shown = false;
+        if (state.getFlag(2125) != 0 && aircraft != PSAircraft::HELLDIVER) {
+            this->deck_objects.push_back(PSDeckLaunchShot::readObject(archive, 40));
         }
-        if (std::find(object.hidden_for.begin(), object.hidden_for.end(), aircraft) != object.hidden_for.end()) {
-            shown = false;
+        if (state.getFlag(2123) != 0 && aircraft != PSAircraft::HELLCAT && aircraft != PSAircraft::HELLCAT2) {
+            this->deck_objects.push_back(PSDeckLaunchShot::readObject(archive, 39));
         }
-        if (shown) {
-            this->deck_objects.push_back(PSDeckLaunchShot::readObject(archive, object.entry));
+        if (state.getFlag(2120) != 0 && aircraft != PSAircraft::F4F3 && aircraft != PSAircraft::F4F4) {
+            this->deck_objects.push_back(PSDeckLaunchShot::readObject(archive, 20));
         }
+        if (state.getFlag(2126) != 0 && aircraft != PSAircraft::TBD) {
+            this->deck_objects.push_back(PSDeckLaunchShot::readObject(archive, 41));
+        }
+        if (state.getFlag(2122) != 0 && aircraft != PSAircraft::TBD) {
+            this->deck_objects.push_back(PSDeckLaunchShot::readObject(archive, 18));
+        }
+        if (state.getFlag(2124) != 0 && aircraft != PSAircraft::CORSAIR) {
+            this->deck_objects.push_back(PSDeckLaunchShot::readObject(archive, 42));
+        }
+    }
+    if (state.getFlag(111) != 0 && state.getFlag(PSLaunchPlan::FLAG_LOAD_TORPEDO) == 0) {
+        this->deck_objects.push_back(PSDeckLaunchShot::readObject(archive, 24));
+    }
+    if (state.getFlag(112) != 0 && state.getFlag(PSLaunchPlan::FLAG_LOAD_BOMB_100LB) == 0) {
+        this->deck_objects.push_back(PSDeckLaunchShot::readObject(archive, 25));
+    }
+    if (state.getFlag(116) != 0 && state.getFlag(PSLaunchPlan::FLAG_LOAD_ROCKETS) == 0) {
+        this->deck_objects.push_back(PSDeckLaunchShot::readObject(archive, 26));
+    }
+    if (state.getFlag(115) != 0 && state.getFlag(PSLaunchPlan::FLAG_LOAD_NAPALM) == 0) {
+        this->deck_objects.push_back(PSDeckLaunchShot::readObject(archive, 29));
+    }
+    if (state.getFlag(114) != 0 && state.getFlag(PSLaunchPlan::FLAG_LOAD_BOMB_500LB) == 0) {
+        this->deck_objects.push_back(PSDeckLaunchShot::readObject(archive, 28));
+    }
+    if (state.getFlag(113) != 0 && state.getFlag(PSLaunchPlan::FLAG_LOAD_BOMB_1000LB) == 0) {
+        this->deck_objects.push_back(PSDeckLaunchShot::readObject(archive, 27));
     }
     this->mechanic = PSDeckLaunchShot::readObject(archive, MECHANIC_ENTRY);
     this->deck_objects.push_back(this->mechanic);

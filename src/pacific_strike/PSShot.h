@@ -60,13 +60,6 @@ public:
     void setAircraft(PSAircraft aircraft);
 
 protected:
-    struct DeckObject {
-        size_t entry;
-        uint16_t shown_by;
-        uint16_t hidden_by;
-        bool parked_plane;
-        std::vector<PSAircraft> hidden_for;
-    };
     static const uint16_t FLAG_PLANES_ON_DECK = 2127;
     static const size_t MECHANIC_ENTRY = 6;
     static const size_t SPEECH_BANK = 4;

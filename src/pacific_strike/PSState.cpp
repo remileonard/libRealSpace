@@ -5,157 +5,43 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
-
-struct SavedOption {
-    PSState::FlightOption option;
-    bool word;
-    const char *key;
-};
+#include <map>
 
 static const char *OPTIONS_SECTION = "PacificStrike";
 static const char *CONFIG_FILE = "./assets/config.ini";
 
-static const SavedOption SAVED_OPTIONS[] = {
-    {
-        PSState::OPTION_OBJECT_SHADING,
-        false,
-        "object_shading"
-    },
-    {
-        PSState::OPTION_OBJECT_TEXTURES,
-        false,
-        "object_textures"
-    },
-    {
-        PSState::OPTION_OBJECT_DETAIL,
-        true,
-        "object_detail"
-    },
-    {
-        PSState::OPTION_SKY_TEXTURE,
-        false,
-        "sky_texture"
-    },
-    {
-        PSState::OPTION_WATER_TEXTURE,
-        false,
-        "water_texture"
-    },
-    {
-        PSState::OPTION_TERRAIN_DISTANCE,
-        true,
-        "terrain_distance"
-    },
-    {
-        PSState::OPTION_FLIGHT_CONTROL,
-        true,
-        "flight_control"
-    },
-    {
-        PSState::OPTION_PANNING_CONTROL,
-        true,
-        "panning_control"
-    },
-    {
-        PSState::OPTION_FLIGHT_MODEL,
-        true,
-        "flight_model"
-    },
-    {
-        PSState::OPTION_EASY_LANDINGS,
-        false,
-        "easy_landings"
-    },
-    {
-        PSState::OPTION_MIDAIR_COLLISIONS,
-        false,
-        "midair_collisions"
-    },
-    {
-        PSState::OPTION_SHOW_WEAPON,
-        false,
-        "show_weapon"
-    },
-    {
-        PSState::OPTION_RUDDER_PEDALS,
-        false,
-        "rudder_pedals"
-    },
-    {
-        PSState::OPTION_UNLIMITED_AMMO,
-        false,
-        "unlimited_ammo"
-    },
-    {
-        PSState::OPTION_EASY_GUN_HITS,
-        false,
-        "easy_gun_hits"
-    },
-    {
-        PSState::OPTION_UNNAMED_43,
-        false,
-        "option_43"
-    },
-    {
-        PSState::OPTION_UNNAMED_44,
-        false,
-        "option_44"
-    },
-    {
-        PSState::OPTION_ENEMY_AI,
-        true,
-        "enemy_ai"
-    },
-    {
-        PSState::OPTION_UNNAMED_47,
-        false,
-        "option_47"
-    },
-    {
-        PSState::OPTION_PALETTE_EFFECTS,
-        false,
-        "palette_effects"
-    },
-    {
-        PSState::OPTION_UNNAMED_49,
-        false,
-        "option_49"
-    },
-    {
-        PSState::OPTION_WEAPON_CAMERA,
-        false,
-        "weapon_camera"
-    },
-    {
-        PSState::OPTION_VICTIM_CAMERA,
-        false,
-        "victim_camera"
-    },
-    {
-        PSState::OPTION_AUTO_CAMERA_SWITCH,
-        false,
-        "auto_camera_switch"
-    },
-    {
-        PSState::OPTION_MUSIC,
-        false,
-        "music"
-    },
-    {
-        PSState::OPTION_SOUND_EFFECTS,
-        false,
-        "sound_effects"
-    },
-    {
-        PSState::OPTION_SPEECH,
-        false,
-        "speech"
-    },
-    {
-        PSState::OPTION_ENGINE_SOUND,
-        false,
-        "engine_sound"
-    }
+static const std::map<int, std::string> BYTE_OPTIONS = {
+    {PSState::OPTION_OBJECT_SHADING, "object_shading"},
+    {PSState::OPTION_OBJECT_TEXTURES, "object_textures"},
+    {PSState::OPTION_SKY_TEXTURE, "sky_texture"},
+    {PSState::OPTION_WATER_TEXTURE, "water_texture"},
+    {PSState::OPTION_EASY_LANDINGS, "easy_landings"},
+    {PSState::OPTION_MIDAIR_COLLISIONS, "midair_collisions"},
+    {PSState::OPTION_SHOW_WEAPON, "show_weapon"},
+    {PSState::OPTION_RUDDER_PEDALS, "rudder_pedals"},
+    {PSState::OPTION_UNLIMITED_AMMO, "unlimited_ammo"},
+    {PSState::OPTION_EASY_GUN_HITS, "easy_gun_hits"},
+    {PSState::OPTION_UNNAMED_43, "option_43"},
+    {PSState::OPTION_UNNAMED_44, "option_44"},
+    {PSState::OPTION_UNNAMED_47, "option_47"},
+    {PSState::OPTION_PALETTE_EFFECTS, "palette_effects"},
+    {PSState::OPTION_UNNAMED_49, "option_49"},
+    {PSState::OPTION_WEAPON_CAMERA, "weapon_camera"},
+    {PSState::OPTION_VICTIM_CAMERA, "victim_camera"},
+    {PSState::OPTION_AUTO_CAMERA_SWITCH, "auto_camera_switch"},
+    {PSState::OPTION_MUSIC, "music"},
+    {PSState::OPTION_SOUND_EFFECTS, "sound_effects"},
+    {PSState::OPTION_SPEECH, "speech"},
+    {PSState::OPTION_ENGINE_SOUND, "engine_sound"}
+};
+
+static const std::map<int, std::string> WORD_OPTIONS = {
+    {PSState::OPTION_OBJECT_DETAIL, "object_detail"},
+    {PSState::OPTION_TERRAIN_DISTANCE, "terrain_distance"},
+    {PSState::OPTION_FLIGHT_CONTROL, "flight_control"},
+    {PSState::OPTION_PANNING_CONTROL, "panning_control"},
+    {PSState::OPTION_FLIGHT_MODEL, "flight_model"},
+    {PSState::OPTION_ENEMY_AI, "enemy_ai"}
 };
 
 int16_t PSState::getFlag(uint16_t number) {
@@ -306,104 +192,31 @@ void PSState::applyKills() {
 }
 
 void PSState::applyScore() {
-    struct ScoreStep {
-        int score;
-        uint16_t reward;
-        std::array<uint16_t, 2> blocked_by;
-        bool medal;
-    };
-    static const ScoreStep STEPS[] = {
-        {
-            2500,
-            2130,
-            {
-                2127,
-                0
-            },
-            false
-        },
-        {
-            5000,
-            2131,
-            {
-                2128,
-                2130
-            },
-            false
-        },
-        {
-            12000,
-            2173,
-            {
-                2193,
-                0
-            },
-            true
-        },
-        {
-            19000,
-            2175,
-            {
-                2195,
-                0
-            },
-            true
-        },
-        {
-            26000,
-            2176,
-            {
-                2196,
-                0
-            },
-            true
-        },
-        {
-            33000,
-            2170,
-            {
-                2190,
-                0
-            },
-            true
-        },
-        {
-            40000,
-            2177,
-            {
-                2197,
-                0
-            },
-            true
-        },
-        {
-            47000,
-            2171,
-            {
-                2191,
-                0
-            },
-            true
-        }
+    static const std::map<int, uint16_t> medals = {
+        {12000, 2173},
+        {19000, 2175},
+        {26000, 2176},
+        {33000, 2170},
+        {40000, 2177},
+        {47000, 2171}
     };
     this->score += this->report.score;
     printf("PSState: score du vol %d, total %d\n", this->report.score, this->score);
-    for (const ScoreStep &step : STEPS) {
-        if (this->score < step.score) {
-            continue;
-        }
-        bool blocked = this->getFlag(step.blocked_by[0]) != 0;
-        if (step.blocked_by[1] != 0) {
-            blocked = blocked || this->getFlag(step.blocked_by[1]) != 0;
-        }
-        if (blocked) {
-            continue;
-        }
-        this->setFlag(step.reward, 1);
-        if (step.medal) {
+    if (this->score >= 2500 && this->getFlag(2127) == 0) {
+        this->setFlag(2130, 1);
+        printf("PSState: palier de 2500 points, drapeau 2130 pose\n");
+    }
+    if (this->score >= 5000 && this->getFlag(2128) == 0 && this->getFlag(2130) == 0) {
+        this->setFlag(2131, 1);
+        printf("PSState: palier de 5000 points, drapeau 2131 pose\n");
+    }
+    for (auto &medal : medals) {
+        uint16_t already_given = medal.second + 20;
+        if (this->score >= medal.first && this->getFlag(already_given) == 0) {
+            this->setFlag(medal.second, 1);
             this->setFlag(FLAG_SCORE_MEDAL, 1);
+            printf("PSState: palier de %d points, drapeau %d pose\n", medal.first, medal.second);
         }
-        printf("PSState: palier de %d points, drapeau %d pose\n", step.score, step.reward);
     }
 }
 
@@ -438,17 +251,22 @@ void PSState::resetFlightOptions() {
 
 void PSState::loadFlightOptions() {
     Config &config = Config::getInstance();
-    for (const SavedOption &saved : SAVED_OPTIONS) {
-        int value = config.getInt(OPTIONS_SECTION, saved.key, this->flightOption(saved.option, saved.word));
-        this->setFlightOption(saved.option, saved.word, value);
+    for (auto &option : BYTE_OPTIONS) {
+        this->setFlightOption(option.first, false, config.getInt(OPTIONS_SECTION, option.second, this->flightOption(option.first, false)));
+    }
+    for (auto &option : WORD_OPTIONS) {
+        this->setFlightOption(option.first, true, config.getInt(OPTIONS_SECTION, option.second, this->flightOption(option.first, true)));
     }
     printf("PSState: options du vol lues dans [%s], modele de vol %d, IA ennemie %d\n", OPTIONS_SECTION, this->flightOption(OPTION_FLIGHT_MODEL, true), this->flightOption(OPTION_ENEMY_AI, true));
 }
 
 void PSState::saveFlightOptions() {
     Config &config = Config::getInstance();
-    for (const SavedOption &saved : SAVED_OPTIONS) {
-        config.setInt(OPTIONS_SECTION, saved.key, this->flightOption(saved.option, saved.word));
+    for (auto &option : BYTE_OPTIONS) {
+        config.setInt(OPTIONS_SECTION, option.second, this->flightOption(option.first, false));
+    }
+    for (auto &option : WORD_OPTIONS) {
+        config.setInt(OPTIONS_SECTION, option.second, this->flightOption(option.first, true));
     }
     config.save(CONFIG_FILE);
     printf("PSState: options du vol ecrites dans %s, section [%s]\n", CONFIG_FILE, OPTIONS_SECTION);
