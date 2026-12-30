@@ -19,12 +19,12 @@ static const weapon_ids STOCK_ORDER[] = {
 
 TOState::TOState() {
     this->wing.assign(WING_SIZE, 0);
-    this->characters.assign(CHARACTER_COUNT, 0);
+    this->characters.assign(CHARACTER_COUNT, 1);
 }
 
 void TOState::Reset() {
     this->wing.assign(WING_SIZE, 0);
-    this->characters.assign(CHARACTER_COUNT, 0);
+    this->characters.assign(CHARACTER_COUNT, 1);
     GameState.Reset();
     GameState.mission_report = MissionReport();
     GameState.mission_id = 0;
@@ -35,7 +35,9 @@ void TOState::Reset() {
     GameState.score = 0;
     GameState.air_kills = 0;
     GameState.ground_kills = 0;
-    GameState.pilot_roaster.clear();
+    for (int i = 0; i < PILOT_COUNT; i++) {
+        GameState.pilot_roaster[i] = 1;
+    }
     GameState.wingman = "";
 }
 
