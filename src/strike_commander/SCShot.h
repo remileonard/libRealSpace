@@ -88,9 +88,9 @@ public:
     using Creatable<MapShot>::registerType;
     MapShot() : SCShot() {};
     ~MapShot() override;
-    void init();
+    void init() override;
     void SetSpeed(float speed);
     void SetPoints(std::vector<MAP_POINT *> *points);
-    void runFrame(void);
+    void runFrame(void) override;
 };
 #endif

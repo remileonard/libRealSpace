@@ -1083,6 +1083,16 @@ void LedgerScene::CreateZones() {
         }
     }
 }
+void LedgerScene::TurnPage(std::vector<EFCT *> *script, uint8_t sprite_id) {
+    page = (page + 1) % 2;
+    this->turn_page_animation_playing = true;
+    if (page == 0) {
+        this->turn_page_animation_frame = this->turn_page_animation->GetNumImages() - 1;
+    } else {
+        this->turn_page_animation_frame = 0;
+    }
+    this->CreateZones();
+}
 std::string format_number_grouped(int value, int minDigits = 4) {
     bool negative = value < 0;
     std::string digits = std::to_string(std::abs(value));

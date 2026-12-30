@@ -47,8 +47,7 @@ public:
     void clearZones();
     void toggleMusic() { music = !music; };
     void stopMusic() { music = false; };
-    virtual std::vector<SCZone *> *
-    init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::function<void(std::vector<EFCT *> *script, uint8_t id)> onclick);
+    virtual std::vector<SCZone *> *init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::function<void(std::vector<EFCT *> *script, uint8_t id)> onclick);
     virtual void Render();
 };
 
@@ -104,7 +103,7 @@ protected:
 public:
     // Vrai pour l'écran d'armement de l'entraînement : la musique de la scène n'est pas lancée.
     bool keep_music{false};
-    void Render();
+    void Render() override;
     WeaponLoadoutScene(PakArchive *optShps, PakArchive *optPals) : SCScene(optShps, optPals) {};
     ~WeaponLoadoutScene() override;
     // onexit(true) : départ en vol ; onexit(false) : retour au déroulement.
@@ -123,20 +122,10 @@ class LedgerScene : public SCScene {
 public:
     LedgerScene(PakArchive *optShps, PakArchive *optPals) : SCScene(optShps, optPals) {};
     ~LedgerScene() override;
-    std::vector<SCZone *> *
-    init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::function<void(std::vector<EFCT *> *script, uint8_t id)> onclick);
+    std::vector<SCZone *> * init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::function<void(std::vector<EFCT *> *script, uint8_t id)> onclick) override;
     void CreateZones();
-    void Render();
-    void TurnPage(std::vector<EFCT *> *script, uint8_t sprite_id) {
-        page = (page + 1) % 2;
-        this->turn_page_animation_playing = true;
-        if (page == 0) {
-            this->turn_page_animation_frame = this->turn_page_animation->GetNumImages() - 1;
-        } else {
-            this->turn_page_animation_frame = 0;
-        }
-        this->CreateZones();
-    };
+    void Render() override;
+    void TurnPage(std::vector<EFCT *> *script, uint8_t sprite_id);
 };
 struct CatalogueShoppingCartItem {
     uint8_t id;
@@ -167,8 +156,8 @@ class CatalogueScene : public SCScene {
 public:
     CatalogueScene(PakArchive *optShps, PakArchive *optPals) : SCScene(optShps, optPals) {};
     ~CatalogueScene() override;
-    std::vector<SCZone *> * init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::function<void(std::vector<EFCT *> *script, uint8_t id)> onclick);
-    void Render();
+    std::vector<SCZone *> * init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::function<void(std::vector<EFCT *> *script, uint8_t id)> onclick) override;
+    void Render() override;
 };
 
 class KillBoardScene : public SCScene {
