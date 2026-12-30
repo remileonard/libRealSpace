@@ -2548,7 +2548,7 @@ void SCStrike::renderWorld() {
                             Renderer.drawPoint(vertex, {0.0f,1.0f,0.0f}, position, orientation);
                         }
                     }
-                    Renderer.renderBBox(position, bb->min, bb->max);
+                    Renderer.renderBBox(position, orientation, bb->min, bb->max);
                 } else {
                     actor->plane->Render();
                     this->afterPlaneRendered(actor->plane, Vector3D(actor->plane->x, actor->plane->y, actor->plane->z), actor->plane->getThrust());
@@ -2583,7 +2583,7 @@ void SCStrike::renderWorld() {
             if (this->show_bbox) {
                 BoudingBox *bb = actor->object->entity->GetBoudingBpx();
                 Vector3D position = {actor->object->position.x, actor->object->position.y, actor->object->position.z};
-                Renderer.renderBBox(position, bb->min, bb->max);
+                Renderer.renderBBox(position, actor_orientation, bb->min, bb->max);
             }
         }
     }

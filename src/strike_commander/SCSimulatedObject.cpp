@@ -441,9 +441,16 @@ bool SCSimulatedObject::CheckCollision(SCMissionActors *entity) {
     }
     bb = entity->object->entity->GetBoudingBpx();
     if (bb != nullptr) {
-        if (this->x >= targetPos.x + bb->min.x && this->x <= targetPos.x + bb->max.x &&
-            this->y >= targetPos.y+bb->min.y && this->y   <= targetPos.y + bb->max.y &&
-            this->z >= targetPos.z+bb->min.z && this->z <= targetPos.z + bb->max.z) {
+        Vector3D origin;
+        Vector3D right;
+        Vector3D up;
+        Vector3D back;
+        modelFrame(entity, origin, right, up, back);
+        Vector3D offset = position - origin;
+        float local_x = -offset.DotProduct(&back);
+        float local_y = offset.DotProduct(&up);
+        float local_z = offset.DotProduct(&right);
+        if (local_x >= bb->min.x && local_x <= bb->max.x && local_y >= bb->min.y && local_y <= bb->max.y && local_z >= bb->min.z && local_z <= bb->max.z) {
             // Collision detected: mark both objects as not alive and update score.
             return true;
         }

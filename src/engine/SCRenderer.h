@@ -195,7 +195,7 @@ public:
     virtual void renderWorldByID(RSArea *area, int LOD, int verticesPerBlock, int blockId);
     virtual void renderObjects(RSArea *area, size_t blockID);
     virtual void renderLineCube(Vector3D position, int32_t size);
-    virtual void renderBBox(Vector3D position, Point3D min, Point3D max);
+    virtual void renderBBox(Vector3D position, Vector3D orientation, Point3D min, Point3D max);
     virtual Camera *getCamera(void);
     virtual void setLight(Point3D *position);
     virtual void setObjectLight(int ambient_weight, int light_weight, int c0, int c1, int c2);

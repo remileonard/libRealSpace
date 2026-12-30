@@ -46,7 +46,7 @@ SCJetpPlane::SCJetpPlane(RSArea *area, MISN_PART *part) : SCPlane(area, part) {
     // coordonnees de spawn, sinon ils restent a (0,0,0) (sous le sol -> crash immediat au chargement).
     this->position = part->position;
     this->velocity = Vector3D(0.0f, 0.0f, 0.0f);
-    this->ptw.Clear();
+    this->ptw.Identity();
     this->attitude.Identity();
     this->incremental.Clear();
     this->loadFromEntity();

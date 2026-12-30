@@ -251,7 +251,7 @@ public:
     void renderEllipsoid(float cx, float cy, float cz, float rx, float ry, float rz, int rings, int slices, float r, float g, float b, float baseAlpha) override;
     void renderClouds(RSArea *area) override;
     void renderLineCube(Vector3D position, int32_t size) override;
-    void renderBBox(Vector3D position, Point3D min, Point3D max) override;
+    void renderBBox(Vector3D position, Vector3D orientation, Point3D min, Point3D max) override;
 
     unsigned int createTexture(int w, int h, const unsigned char *rgba, bool repeatT) override;
     void createTextureInGPU(Texture *texture) override;

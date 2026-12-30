@@ -1752,8 +1752,9 @@ void R4Renderer::renderLineCube(Vector3D position, int32_t size) {
     cubeLines(model() * r4::translate(vec(position)) * r4::scale({s, s, s}), {1, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 1});
 }
 
-void R4Renderer::renderBBox(Vector3D position, Point3D min, Point3D max) {
-    cubeLines(model() * r4::translate(vec(position)) * r4::scale({max.x - min.x, max.y - min.y, max.z - min.z}), {1, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 1});
+void R4Renderer::renderBBox(Vector3D position, Vector3D orientation, Point3D min, Point3D max) {
+    const r4::Vec3 center{(min.x + max.x) / 2.0f, (min.y + max.y) / 2.0f, (min.z + max.z) / 2.0f};
+    cubeLines(model() * r4::translate(vec(position)) * degreeRotation(orientation) * r4::translate(center) * r4::scale({max.x - min.x, max.y - min.y, max.z - min.z}), {1, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 1});
 }
 
 r4::gpu::TextureHandle R4Renderer::textureOf(Texture *tex) {

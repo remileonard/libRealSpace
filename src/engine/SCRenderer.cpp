@@ -2134,9 +2134,13 @@ void SCRenderer::renderLineCube(Vector3D position, int32_t size) {
     glEnd();
     glPopMatrix();
 }
-void SCRenderer::renderBBox(Vector3D position, Point3D min, Point3D max) {
+void SCRenderer::renderBBox(Vector3D position, Vector3D orientation, Point3D min, Point3D max) {
     glPushMatrix();
     glTranslatef(position.x, position.y, position.z);
+    glRotatef(orientation.x, 0, 1, 0);
+    glRotatef(orientation.y, 0, 0, 1);
+    glRotatef(orientation.z, 1, 0, 0);
+    glTranslatef((min.x + max.x) / 2.0f, (min.y + max.y) / 2.0f, (min.z + max.z) / 2.0f);
     glScalef(max.x - min.x, max.y - min.y, max.z - min.z);
     glBegin(GL_LINES);
     // Front face
