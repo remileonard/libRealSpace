@@ -197,6 +197,22 @@ bool PSArea::seaTriangle(MapVertex *tri0, MapVertex *tri1, MapVertex *tri2) {
 // image de la mer : water1 répétée 4 x 4 (8192 m), pour qu'un triangle de 4000 m ne sorte jamais de l'image
 static const int SEA_TILES = 4;
 
+int PSArea::craterTexture(int type, int weapon_id) {
+    (void)type;
+    (void)weapon_id;
+    return CRATER_TEXTURE;
+}
+
+void PSArea::craterCorners(int type, float corner_u[3], float corner_v[3]) {
+    (void)type;
+    corner_u[0] = 2.0f;
+    corner_v[0] = 1.0f;
+    corner_u[1] = 63.0f;
+    corner_v[1] = 1.0f;
+    corner_u[2] = 63.0f;
+    corner_v[2] = 62.0f;
+}
+
 uint16_t PSArea::seaImage() {
     return this->waterImage();
 }

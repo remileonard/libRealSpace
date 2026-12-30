@@ -680,18 +680,7 @@ int RSArea::vertexTypeAt(float x, float z) {
     return type;
 }
 
-// Terrain_AddCraterDecal_98CF0 (analysis/known_functions.json) : triangle couché sur le terrain, autour du cercle de l'impact ;
-// texture = famille de l'arme (MK-20 3, Durandal 6, autres 0) + 20, 21 ou 19 selon le type du sol, dans les textures des surimpressions
-// (image texture + 255, comme les triangles des pistes).
-void RSArea::addCrater(Vector3D impact, float radius, int weapon_id) {
-    if (!this->craters_enabled || weapon_id < 1 || weapon_id > 11) {
-        return;
-    }
-    int type = this->vertexTypeAt(impact.x, impact.z);
-    if (type <= 0) {
-        printf("CRATER: pas de cratere (type du sol %d)\n", type);
-        return;
-    }
+int RSArea::craterTexture(int type, int weapon_id) {
     int texture = 0;
     if (weapon_id == 5) {
         texture = 3;
@@ -705,18 +694,10 @@ void RSArea::addCrater(Vector3D impact, float radius, int weapon_id) {
     } else if (type == 3 || type == 4) {
         texture += 19;
     }
-    // repère du jeu (c0 = est, c1 = nord) : (c0 + r, c1 + 1,859 r), (c0 + r, c1 - r), (c0 - 1,859 r, c1 - r) ; le nord est vers -z
-    const float far_side = radius * 476.0f / 256.0f;
-    float corner_x[3];
-    float corner_z[3];
-    corner_x[0] = impact.x + radius;
-    corner_z[0] = impact.z - far_side;
-    corner_x[1] = impact.x + radius;
-    corner_z[1] = impact.z + radius;
-    corner_x[2] = impact.x - far_side;
-    corner_z[2] = impact.z + radius;
-    float corner_u[3];
-    float corner_v[3];
+    return texture;
+}
+
+void RSArea::craterCorners(int type, float corner_u[3], float corner_v[3]) {
     if (type <= 3) {
         corner_u[0] = 2.0f;
         corner_v[0] = 1.0f;
@@ -732,6 +713,34 @@ void RSArea::addCrater(Vector3D impact, float radius, int weapon_id) {
         corner_u[2] = 61.0f;
         corner_v[2] = 62.0f;
     }
+}
+
+// Terrain_AddCraterDecal_98CF0 (analysis/known_functions.json) : triangle couché sur le terrain, autour du cercle de l'impact ;
+// texture = famille de l'arme (MK-20 3, Durandal 6, autres 0) + 20, 21 ou 19 selon le type du sol, dans les textures des surimpressions
+// (image texture + 255, comme les triangles des pistes).
+void RSArea::addCrater(Vector3D impact, float radius, int weapon_id) {
+    if (!this->craters_enabled || weapon_id < 1 || weapon_id > 11) {
+        return;
+    }
+    int type = this->vertexTypeAt(impact.x, impact.z);
+    if (type <= 0) {
+        printf("CRATER: pas de cratere (type du sol %d)\n", type);
+        return;
+    }
+    int texture = this->craterTexture(type, weapon_id);
+    // repère du jeu (c0 = est, c1 = nord) : (c0 + r, c1 + 1,859 r), (c0 + r, c1 - r), (c0 - 1,859 r, c1 - r) ; le nord est vers -z
+    const float far_side = radius * 476.0f / 256.0f;
+    float corner_x[3];
+    float corner_z[3];
+    corner_x[0] = impact.x + radius;
+    corner_z[0] = impact.z - far_side;
+    corner_x[1] = impact.x + radius;
+    corner_z[1] = impact.z + radius;
+    corner_x[2] = impact.x - far_side;
+    corner_z[2] = impact.z + radius;
+    float corner_u[3];
+    float corner_v[3];
+    this->craterCorners(type, corner_u, corner_v);
     // le triangle du cratère est découpé selon les triangles du terrain (cases de la grille du niveau 0 et leur diagonale) : chaque
     // morceau est plan sur le terrain, posé 1 m au-dessus ; ses coordonnées de texture suivent le triangle du cratère
     const float lift = 1.0f;

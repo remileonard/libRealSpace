@@ -162,6 +162,8 @@ public:
     bool craters_enabled{true};
     // weapon_id : identifiant de l'arme (1 à 12), 6 (MK-82) pour le crash d'un avion ; radius en mètres.
     void addCrater(Vector3D impact, float radius, int weapon_id);
+    virtual int craterTexture(int type, int weapon_id);
+    virtual void craterCorners(int type, float corner_u[3], float corner_v[3]);
     // Type du sol (octet 4 du sommet de terrain) au sommet le plus proche ; -1 hors de la carte.
     int vertexTypeAt(float x, float z);
     std::vector<Cloud> clouds;
