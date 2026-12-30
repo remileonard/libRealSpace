@@ -20,6 +20,7 @@
 #include <chrono>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -408,9 +409,11 @@ std::shared_ptr<r4::assets::Model> toModel(RSEntity *e, const VGAPalette &palett
         Axes axes;
         void add(const RSEntity *e, const std::vector<r4::Vec3> &corners, int material, FaceSource source, const uint16_t *ids, int n, uint32_t color, const UV *uvs = nullptr, float w = 1, float h = 1) {
             Mesh &m = meshes[material];
+            const int first = n == 4 ? (int)(std::min_element(ids, ids + n) - ids) : 0;
             for (int k = 1; k + 1 < n; k++) {
                 sources[material].push_back(source);
-                for (int j : {0, k + 1, k}) {
+                for (int turn : {0, k + 1, k}) {
+                    const int j = (first + turn) % n;
                     Vertex v;
                     v.position = toAxes(e->vertices[ids[j]], axes);
                     v.normal = corners[j];
@@ -444,6 +447,8 @@ std::shared_ptr<r4::assets::Model> toModel(RSEntity *e, const VGAPalette &palett
     for (size_t level = 0; level < lods.size(); level++) {
         Level out;
         out.axes = axes;
+        std::set<uint16_t> shownTriangles;
+        std::set<uint16_t> shownQuads;
         for (uint16_t id : lods[level].second) {
             bool isTriangle = true;
             bool isQuad = true;
@@ -460,6 +465,12 @@ std::shared_ptr<r4::assets::Model> toModel(RSEntity *e, const VGAPalette &palett
                 isQuad = a->type == 'Q';
                 triangleID = quadID = a->id;
                 quadTwoSided = a->props2 == FACE_TWO_SIDED;
+            }
+            if (isTriangle || !isQuad) {
+                shownTriangles.insert(triangleID);
+            }
+            if (isQuad) {
+                shownQuads.insert(quadID);
             }
             if (isTriangle && triangleID < e->triangles.size()) {
                 const Triangle &t = e->triangles[triangleID];
@@ -487,38 +498,36 @@ std::shared_ptr<r4::assets::Model> toModel(RSEntity *e, const VGAPalette &palett
                 }
             }
         }
-        if (level == 0) {
-            for (const uvxyEntry &u : e->uvs) {
-                if (u.textureID >= e->images.size() || textureImage[u.textureID] < 0 || u.triangleID >= e->triangles.size()) {
-                    continue;
-                }
-                const Triangle &t = e->triangles[u.triangleID];
-                if (!inRange(t.ids, 3)) {
-                    continue;
-                }
-                RSImage *img = e->images[u.textureID];
-                bool replaces = t.property == FACE_TEXTURE_SOLID || t.property == FACE_TEXTURE_SOLID_ALT;
-                out.add(e, cornerNormals(normals, t.ids, 3, faceNormal(t.ids[0], t.ids[1], t.ids[2])), textureMaterial(u.textureID, replaces, t.flags[2] == FACE_TWO_SIDED), {false, u.triangleID}, t.ids, 3, 0xffffffffu, u.uvs, (float)img->width, (float)img->height);
+        for (const uvxyEntry &u : e->uvs) {
+            if (u.textureID >= e->images.size() || textureImage[u.textureID] < 0 || u.triangleID >= e->triangles.size() || !shownTriangles.count(u.triangleID)) {
+                continue;
             }
-            for (const qmapuvxyEntry *u : e->qmapuvs) {
-                if (!u || u->textureID >= e->images.size() || textureImage[u->textureID] < 0 || u->triangleID >= e->quads.size() || !e->quads[u->triangleID]) {
-                    continue;
-                }
-                const Quads &q = *e->quads[u->triangleID];
-                if (!inRange(q.ids, 4)) {
-                    continue;
-                }
-                bool twoSided = false;
-                for (const auto &[key, a] : e->attrs) {
-                    if (a && a->id == u->triangleID && a->type == 'Q') {
-                        twoSided = a->props2 == FACE_TWO_SIDED;
-                        break;
-                    }
-                }
-                RSImage *img = e->images[u->textureID];
-                bool replaces = q.property == FACE_TEXTURE_SOLID || q.property == FACE_TEXTURE_SOLID_ALT;
-                out.add(e, cornerNormals(normals, q.ids, 4, faceNormal(q.ids[0], q.ids[1], q.ids[2])), textureMaterial(u->textureID, replaces, twoSided), {true, u->triangleID}, q.ids, 4, 0xffffffffu, u->uvs, (float)img->width, (float)img->height);
+            const Triangle &t = e->triangles[u.triangleID];
+            if (!inRange(t.ids, 3)) {
+                continue;
             }
+            RSImage *img = e->images[u.textureID];
+            bool replaces = t.property == FACE_TEXTURE_SOLID || t.property == FACE_TEXTURE_SOLID_ALT;
+            out.add(e, cornerNormals(normals, t.ids, 3, faceNormal(t.ids[0], t.ids[1], t.ids[2])), textureMaterial(u.textureID, replaces, t.flags[2] == FACE_TWO_SIDED), {false, u.triangleID}, t.ids, 3, 0xffffffffu, u.uvs, (float)img->width, (float)img->height);
+        }
+        for (const qmapuvxyEntry *u : e->qmapuvs) {
+            if (!u || u->textureID >= e->images.size() || textureImage[u->textureID] < 0 || u->triangleID >= e->quads.size() || !e->quads[u->triangleID] || !shownQuads.count(u->triangleID)) {
+                continue;
+            }
+            const Quads &q = *e->quads[u->triangleID];
+            if (!inRange(q.ids, 4)) {
+                continue;
+            }
+            bool twoSided = false;
+            for (const auto &[key, a] : e->attrs) {
+                if (a && a->id == u->triangleID && a->type == 'Q') {
+                    twoSided = a->props2 == FACE_TWO_SIDED;
+                    break;
+                }
+            }
+            RSImage *img = e->images[u->textureID];
+            bool replaces = q.property == FACE_TEXTURE_SOLID || q.property == FACE_TEXTURE_SOLID_ALT;
+            out.add(e, cornerNormals(normals, q.ids, 4, faceNormal(q.ids[0], q.ids[1], q.ids[2])), textureMaterial(u->textureID, replaces, twoSided), {true, u->triangleID}, q.ids, 4, 0xffffffffu, u->uvs, (float)img->width, (float)img->height);
         }
         Node node;
         node.name = "LVL" + std::to_string(level);

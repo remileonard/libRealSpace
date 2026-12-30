@@ -485,6 +485,7 @@ protected:
     void parseREAL_APPR_POLY_TRIS_FACE(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY_TRIS_TXMS(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY_TRIS_TXMS_INFO(uint8_t *data, size_t size);
+    void guessTextureLines(const uint8_t *half, uint8_t *pixels, int width, int lines);
     void parseREAL_APPR_POLY_TRIS_TXMS_TXMP(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY_TRIS_TXMS_TXMA(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY_TRIS_UVXY(uint8_t *data, size_t size);

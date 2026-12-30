@@ -124,6 +124,7 @@ const std::vector<Group> &groups() {
              {"R4nkine", "buildings", "Buildings", Kind::BOOL, When::MISSION, 0, 1, 0, {}, {}},
              {"R4nkine", "replacement_models", "Replacement Models", Kind::BOOL, When::MISSION, 0, 1, 0, {}, {}},
              {"R4nkine", "replacement_fit", "Fit Replacement Models", Kind::BOOL, When::MISSION, 0, 1, 1, {}, {}},
+             {"Video", "guess_texture_lines", "Guessed Texture Lines (Pacific Strike)", Kind::BOOL, When::MISSION, 0, 1, 1, {}, {}},
              {"R4nkine", "texture_upscale", "Texture Upscale", Kind::CHOICE, When::MISSION, 0, 0, 0, {"none", "2xsai", "xbr2x", "xbr4x"}, {"None", "2xSaI", "xBR 2x", "xBR 4x"}},
              {"R4nkine", "texture_mipmaps", "Mipmaps", Kind::BOOL, When::MISSION, 0, 1, 0, {}, {}},
              {"R4nkine", "anisotropy", "Anisotropic Filter", Kind::CHOICE, When::RESTART, 0, 0, 0, {"1", "2", "4", "8", "16"}, {"Off", "2x", "4x", "8x", "16x"}},

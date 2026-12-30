@@ -12,8 +12,113 @@
 #include "RSEntity.h"
 #include "RLEShape.h"
 #include "RSImageSet.h"
+#include "RSPalette.h"
+#include "../engine/Config.hpp"
 #include "../commons/RLEBuffer.h"
 #include "../commons/LZBuffer.h"
+
+namespace {
+
+const int GUESS_NEIGHBOURS = 10;
+const int GUESS_SAME_COLOR = 110;
+
+const int guess_neighbour_lines[GUESS_NEIGHBOURS] = {
+    0,
+    0,
+    1,
+    1,
+    -1,
+    2,
+    0,
+    0,
+    1,
+    1,
+};
+
+const int guess_neighbour_columns[GUESS_NEIGHBOURS] = {
+    -1,
+    1,
+    -1,
+    1,
+    0,
+    0,
+    -2,
+    2,
+    -2,
+    2,
+};
+
+const uint64_t guess_takes_below[16] = {
+    0xe880e88018800000ULL,
+    0xfa48eaa2ea80aaa0ULL,
+    0xf2c8ecc4e8c0ccc0ULL,
+    0xeca8e880e880fac0ULL,
+    0xf780ea80f188a888ULL,
+    0xff8cea80ea80a2a0ULL,
+    0xef88ec04cd80dcc0ULL,
+    0xff88fe08fea8eca2ULL,
+    0xf870e8c0f818c888ULL,
+    0xe8f8e0a2a8b0baa0ULL,
+    0xf8fae8c0e8c0cc40ULL,
+    0xf8f8f0e8fce8eca4ULL,
+    0xfff9e88089900880ULL,
+    0xffe0fea8aee4aaacULL,
+    0xfef0fce8cee2cccaULL,
+    0xfffffee8eff9fee8ULL,
+};
+
+VGAPalette *guessPalette(AssetManager &assets) {
+    static RSPalette palette;
+    static const uint8_t *source = nullptr;
+    TreEntry *entry = assets.GetEntryByName("..\\..\\DATA\\PALETTE\\PALETTE.IFF");
+    if (entry == nullptr) {
+        return nullptr;
+    }
+    if (source != entry->data) {
+        source = entry->data;
+        palette.initFromFileRam(entry->data, entry->size);
+        printf("ENTITY: lignes manquantes des textures devinées avec PALETTE.IFF\n");
+    }
+    return palette.GetColorPalette();
+}
+
+int guessColorDistance(const VGAPalette *palette, uint8_t first, uint8_t second) {
+    if ((first == 255) != (second == 255)) {
+        return 765;
+    }
+    const Texel &a = palette->colors[first];
+    const Texel &b = palette->colors[second];
+    return std::abs(a.r - b.r) + std::abs(a.g - b.g) + std::abs(a.b - b.b);
+}
+
+uint8_t guessPixel(const VGAPalette *palette, const uint8_t *half, int width, int lines, int x, int line) {
+    const uint8_t above = half[line * width + x];
+    const uint8_t below = half[(line + 1) * width + x];
+    if (above == below) {
+        return above;
+    }
+    uint8_t pixels[GUESS_NEIGHBOURS];
+    int index = 0;
+    for (int i = 0; i < GUESS_NEIGHBOURS; i++) {
+        const int neighbour_line = std::clamp(line + guess_neighbour_lines[i], 0, lines - 1);
+        const int neighbour_column = std::clamp(x + guess_neighbour_columns[i], 0, width - 1);
+        pixels[i] = half[neighbour_line * width + neighbour_column];
+        if (guessColorDistance(palette, pixels[i], below) < guessColorDistance(palette, pixels[i], above)) {
+            index |= 1 << i;
+        }
+    }
+    const bool left_above = guessColorDistance(palette, pixels[0], above) < GUESS_SAME_COLOR;
+    const bool right_above = guessColorDistance(palette, pixels[1], above) < GUESS_SAME_COLOR;
+    const bool left_below = guessColorDistance(palette, pixels[2], above) < GUESS_SAME_COLOR;
+    const bool right_below = guessColorDistance(palette, pixels[3], above) < GUESS_SAME_COLOR;
+    const bool thin = !left_above && !right_above && guessColorDistance(palette, below, above) >= GUESS_SAME_COLOR && left_below != right_below;
+    if (thin) {
+        return above;
+    }
+    return ((guess_takes_below[index / 64] >> (index % 64)) & 1) != 0 ? below : above;
+}
+
+}
 
 
 RSEntity::~RSEntity() {
@@ -1139,6 +1244,9 @@ void RSEntity::parseREAL_APPR_POLY_ATTR(uint8_t *data, size_t size) {
         attr->props1 = stream.ReadByte();
         attr->props2 = stream.ReadByte();
         this->attrs[id] = attr;
+        if (attr->type == 'T' && attr->id < this->triangles.size()) {
+            this->triangles[attr->id].flags[2] = attr->props2;
+        }
         stream.ReadByte();
         stream.ReadByte();
         stream.ReadByte();
@@ -1209,6 +1317,20 @@ void RSEntity::parseREAL_APPR_POLY_TRIS_TXMS(uint8_t *data, size_t size) {
     lexer.InitFromRAM(data, size, handlers);
 }
 void RSEntity::parseREAL_APPR_POLY_TRIS_TXMS_INFO(uint8_t *data, size_t size) {}
+void RSEntity::guessTextureLines(const uint8_t *half, uint8_t *pixels, int width, int lines) {
+    if (!Config::instance().getBool("Video", "guess_texture_lines", true)) {
+        return;
+    }
+    const VGAPalette *palette = guessPalette(this->assetsManager);
+    if (palette == nullptr) {
+        return;
+    }
+    for (int line = 0; line < lines - 1; line++) {
+        for (int x = 0; x < width; x++) {
+            pixels[(line * 2 + 1) * width + x] = guessPixel(palette, half, width, lines, x, line);
+        }
+    }
+}
 void RSEntity::parseREAL_APPR_POLY_TRIS_TXMS_TXMP(uint8_t *data, size_t size) {
     if (size < 14)
         return;
@@ -1252,6 +1374,7 @@ void RSEntity::parseREAL_APPR_POLY_TRIS_TXMS_TXMP(uint8_t *data, size_t size) {
             memcpy(pic_data + dst_offset, temp_data + src_offset, width);
             memcpy(pic_data + dst_offset + width, temp_data + src_offset, width);
         }
+        this->guessTextureLines(temp_data, pic_data, (int)width, (int)source_height);
         if (line*2 < height) {
             // Si la hauteur cible est plus grande, remplir le reste avec des zéros
             memset(pic_data + line*2 * width, 0, (height - line*2) * width);
@@ -1338,6 +1461,7 @@ void RSEntity::parseREAL_APPR_POLY_TRIS_TXMS_TXMA(uint8_t *data, size_t size) {
                 memcpy(pic_data + dst_offset, temp_data + src_offset, width);
                 memcpy(pic_data + dst_offset + width, temp_data + src_offset, width);
             }
+            this->guessTextureLines(temp_data, pic_data, (int)width, (int)source_height);
             if (line*2 < height) {
                 // Si la hauteur cible est plus grande, remplir le reste avec des zéros
                 memset(pic_data + line*2 * width, 0, (height - line*2) * width);
