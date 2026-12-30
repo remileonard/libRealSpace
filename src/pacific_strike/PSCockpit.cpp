@@ -291,10 +291,10 @@ void PSCockpit::RenderBackupCompass(PSCockpitInstrument *instrument, FrameBuffer
     int shift = view.center_y * (int)floorf(this->heading()) / 360;
     RLEShape *shape = instrument->SHAP.GetShape((size_t)view.view);
     Point2D position;
-    position.x = view.center_x - shift;
+    position.x = view.center_x - shift - shape->leftDist;
     position.y = view.top;
     shape->SetPosition(&position);
-    fb->drawShapeWithBox(shape, view.left, view.right, view.top, view.bottom);
+    fb->drawShapeWithBox(shape, view.left - shape->leftDist, view.right - shape->leftDist, view.top, view.bottom);
 }
 
 void PSCockpit::RenderGunSight(PSCockpitInstrument *instrument, FrameBuffer *fb) {

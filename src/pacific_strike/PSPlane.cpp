@@ -211,8 +211,8 @@ void PSPlane::fireGuns(int hardpoint, SCMission *mission) {
     if (this->gun_frame_timer > 0.0f) {
         return;
     }
-    this->gun_frame_timer += ORIGINAL_FRAME_SECONDS;
     if (this->all_guns) {
+        this->gun_frame_timer += ORIGINAL_FRAME_SECONDS;
         for (int i = 0; i < (int)this->weaps_load.size(); i++) {
             if (this->isGunStation(i)) {
                 this->fireGunStation(i, mission);
@@ -220,6 +220,7 @@ void PSPlane::fireGuns(int hardpoint, SCMission *mission) {
         }
         return;
     }
+    this->gun_frame_timer += (std::max)(this->weaps_load[hardpoint]->objct->wdat->fire_interval, ORIGINAL_FRAME_SECONDS);
     HardpointType type = (HardpointType)this->weaps_load[hardpoint]->hpts_type;
     int armed = type == HARDPOINT_NOSE_GUN ? this->armed_nose_guns : this->armed_wing_guns;
     for (int i = 0; i < armed; i++) {
