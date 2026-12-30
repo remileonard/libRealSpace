@@ -215,3 +215,88 @@ TEST_F(IFFSaxLexerTest, HandlesOddSizedChunksWithPadding) {
     
     EXPECT_TRUE(eventCalled);
 }
+class IFFSaxLexerFormSizeTest : public IFFSaxLexerTest {
+protected:
+    std::vector<std::vector<uint8_t>> form_payloads;
+    std::vector<size_t> next_sizes;
+
+    void onForm(uint8_t *data, size_t size) {
+        this->form_payloads.push_back(std::vector<uint8_t>(data, data + size));
+    }
+
+    void onNext(uint8_t *data, size_t size) {
+        this->next_sizes.push_back(size);
+    }
+
+    std::unordered_map<std::string, std::function<void(uint8_t *, size_t)>> handlers() {
+        std::unordered_map<std::string, std::function<void(uint8_t *, size_t)>> events;
+        events["MYFT"] = std::bind(&IFFSaxLexerFormSizeTest::onForm, this, std::placeholders::_1, std::placeholders::_2);
+        events["NEXT"] = std::bind(&IFFSaxLexerFormSizeTest::onNext, this, std::placeholders::_1, std::placeholders::_2);
+        return events;
+    }
+
+    std::vector<uint8_t> formAnnouncing(uint32_t announced, const std::vector<uint8_t> &children) {
+        std::vector<uint8_t> result = CreateFormChunk("MYFT", children);
+        result[4] = (announced >> 24) & 0xFF;
+        result[5] = (announced >> 16) & 0xFF;
+        result[6] = (announced >> 8) & 0xFF;
+        result[7] = announced & 0xFF;
+        return result;
+    }
+
+    std::vector<uint8_t> oneChunk() {
+        return CreateSimpleChunk("DATA", {1, 2, 3, 4, 5, 6, 7, 0xAA, 0xBB, 0xCC});
+    }
+
+    void append(std::vector<uint8_t> &data, const std::vector<uint8_t> &more) {
+        data.insert(data.end(), more.begin(), more.end());
+    }
+};
+
+TEST_F(IFFSaxLexerFormSizeTest, FormSizeShorterThanItsChunksIsExtendedAtEndOfData) {
+    std::vector<uint8_t> data = formAnnouncing(14, oneChunk());
+    lexer->InitFromRAM(data.data(), data.size(), handlers());
+    ASSERT_EQ(form_payloads.size(), 1u);
+    ASSERT_EQ(form_payloads[0].size(), 18u);
+    EXPECT_EQ(form_payloads[0][15], 0xAA);
+    EXPECT_EQ(form_payloads[0][16], 0xBB);
+    EXPECT_EQ(form_payloads[0][17], 0xCC);
+}
+
+TEST_F(IFFSaxLexerFormSizeTest, FormSizeShorterThanItsChunksIsExtendedBeforeNextChunk) {
+    std::vector<uint8_t> data = formAnnouncing(14, oneChunk());
+    append(data, CreateFormChunk("NEXT", {1, 2, 3, 4}));
+    lexer->InitFromRAM(data.data(), data.size(), handlers());
+    ASSERT_EQ(form_payloads.size(), 1u);
+    EXPECT_EQ(form_payloads[0].size(), 18u);
+    ASSERT_EQ(next_sizes.size(), 1u);
+    EXPECT_EQ(next_sizes[0], 4u);
+}
+
+TEST_F(IFFSaxLexerFormSizeTest, FormSizeMatchingItsChunksIsUnchanged) {
+    std::vector<uint8_t> data = formAnnouncing(22, oneChunk());
+    append(data, CreateFormChunk("NEXT", {1, 2, 3, 4}));
+    lexer->InitFromRAM(data.data(), data.size(), handlers());
+    ASSERT_EQ(form_payloads.size(), 1u);
+    EXPECT_EQ(form_payloads[0].size(), 18u);
+    ASSERT_EQ(next_sizes.size(), 1u);
+    EXPECT_EQ(next_sizes[0], 4u);
+}
+
+TEST_F(IFFSaxLexerFormSizeTest, FormSizeShorterThanItsChunksIsKeptWhenUnknownBytesFollow) {
+    std::vector<uint8_t> data = formAnnouncing(14, oneChunk());
+    append(data, std::vector<uint8_t>(16, 0x01));
+    lexer->InitFromRAM(data.data(), data.size(), handlers());
+    ASSERT_GE(form_payloads.size(), 1u);
+    EXPECT_EQ(form_payloads[0].size(), 10u);
+}
+
+TEST_F(IFFSaxLexerFormSizeTest, FormWithPaddedOddLastChunkIsUnchanged) {
+    std::vector<uint8_t> data = CreateFormChunk("MYFT", CreateSimpleChunk("ABCD", {1, 2, 3}));
+    append(data, CreateFormChunk("NEXT", {1, 2, 3, 4}));
+    lexer->InitFromRAM(data.data(), data.size(), handlers());
+    ASSERT_EQ(form_payloads.size(), 1u);
+    EXPECT_EQ(form_payloads[0].size(), 12u);
+    ASSERT_EQ(next_sizes.size(), 1u);
+    EXPECT_EQ(next_sizes[0], 4u);
+}

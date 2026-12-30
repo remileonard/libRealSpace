@@ -64,8 +64,15 @@ public:
     virtual int getDistanceToTarget(uint8_t arg);
     virtual int getDistanceToSpot(uint8_t arg);
     virtual void hasBeenHit(SCSimulatedObject *weapon, SCMissionActors *attacker);
+    int weaponDamage(SCSimulatedObject *weapon);
+    void damageZone(std::string zone, int points);
+    bool takeDamage(SCSimulatedObject *weapon);
+    int explosion_points{-1};
+    std::string explosion_zone;
+    bool damagePlane(int points, std::string zone, std::string source);
+    void collideWith(SCMissionActors *other, std::string zone, int points);
     SCMissionActors();
-    ~SCMissionActors();
+    virtual ~SCMissionActors();
 private:
     
     AssetManager &Assets = AssetManager::getInstance();
@@ -94,12 +101,12 @@ public:
 class SCMissionActorsSwpn : public SCMissionActors {
     float target_search_delay{0.0f};
     float fire_delay{0.0f};
-    SCMissionActors *findTarget();
     void fireMissile();
     void fireGun();
-    void updateFire();
 
 protected:
+    SCMissionActors *findTarget();
+    virtual void updateFire();
     virtual bool inFiringArc(const Vector3D &to_target);
 
 public:

@@ -49,7 +49,7 @@ bool PSAnimationPlayer::loadFile(const std::string &filename) {
         printf("PS MIDGAME: lecture impossible de %s\n", filename.c_str());
         return false;
     }
-    this->midgames_shots[1] = shots;
+    this->setShots(shots);
     for (auto shot : shots) {
         this->resetShot(shot);
     }

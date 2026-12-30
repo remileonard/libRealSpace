@@ -10,6 +10,9 @@ SCVirtualCockpit::SCVirtualCockpit(SCCockpit *cockpit) : cockpit(cockpit) {
 
 SCVirtualCockpit::~SCVirtualCockpit() {
     this->releaseTextures();
+    if (this->lit_model != nullptr) {
+        Renderer.setCockpitModel(this->lit_model, false);
+    }
     delete this->mouse_framebuffer;
     this->mouse_framebuffer = nullptr;
     delete this->mwrn_framebuffer;
@@ -26,7 +29,46 @@ void SCVirtualCockpit::releaseTextures() {
         delete entry.second;
     }
     this->textures.clear();
+    this->outside_messages = nullptr;
     this->instruments_dirty = true;
+}
+
+bool SCVirtualCockpit::prepareOutsideMessages() {
+    this->outside_messages = nullptr;
+    if (this->cockpit->comm_framebuffer != nullptr && this->renderComm()) {
+        this->outside_messages = this->uploadFramebuffer(this->cockpit->comm_framebuffer);
+    }
+    bool shown = this->outside_messages != nullptr;
+    if (shown != this->outside_messages_shown) {
+        printf("VR: message %s en vue exterieure\n", shown ? "affiche" : "retire");
+        this->outside_messages_shown = shown;
+    }
+    return shown;
+}
+
+void SCVirtualCockpit::renderOutsideMessages(Camera *camera) {
+    if (this->outside_messages == nullptr) {
+        return;
+    }
+    const float distance = 4.0f;
+    const float drop = 1.05f;
+    const float half_width = 1.28f;
+    const float half_height = half_width * 13.0f / 320.0f;
+    Vector3D right = camera->getRight();
+    Vector3D up = camera->getUp();
+    Vector3D center = camera->getForward() * distance - up * drop;
+    std::vector<Vector3D> quad;
+    quad.push_back(center - right * half_width + up * half_height);
+    quad.push_back(center + right * half_width + up * half_height);
+    quad.push_back(center + right * half_width - up * half_height);
+    quad.push_back(center - right * half_width - up * half_height);
+    Vector3D position = {
+        camera->getPosition().x,
+        camera->getPosition().y,
+        camera->getPosition().z
+    };
+    Renderer.clearDepth();
+    Renderer.drawTexturedQuad(position, {0.0f, 0.0f, 0.0f}, quad, this->outside_messages);
 }
 
 void SCVirtualCockpit::render(const VirtualCockpitContext &ctx) {
@@ -59,9 +101,18 @@ void SCVirtualCockpit::render(const VirtualCockpitContext &ctx) {
     Renderer.popMatrix();
 }
 
+void SCVirtualCockpit::lightCockpitModel(RSEntity *model) {
+    if (this->lit_model != nullptr && this->lit_model != model) {
+        Renderer.setCockpitModel(this->lit_model, false);
+    }
+    this->lit_model = model;
+    Renderer.setCockpitModel(model, true);
+}
+
 void SCVirtualCockpit::drawModel(const VirtualCockpitContext &ctx) {
     Vector3D ajustement = {0.0f, -(float)ctx.eye_y, 0.0f};
     this->panel_shift = {0.0f, 0.0f, 0.0f};
+    this->lightCockpitModel(this->cockpit->cockpit->REAL.OBJS);
     if (ctx.camera->isUsingCustomMatrices()) {
         const float cockpitScale = 1.0f; // ajuste: 0.7 .. 0.95
         ajustement = {-0.55f, -(float)ctx.eye_y, 0.0f};
@@ -167,6 +218,13 @@ void SCVirtualCockpit::addPanel(FrameBuffer *fb, const std::vector<Vector3D> &qu
     this->panels.push_back({this->uploadFramebuffer(fb), PanelSpace::COCKPIT, quad});
 }
 
+void SCVirtualCockpit::addLitPanel(FrameBuffer *fb, const std::vector<Vector3D> &quad, Vector3D ajustement) {
+    if (fb == nullptr || quad.size() != 4) {
+        return;
+    }
+    this->panels.push_back({this->uploadFramebuffer(fb), PanelSpace::COCKPIT_LIT, quad, ajustement});
+}
+
 void SCVirtualCockpit::addTargetCamera(const VirtualCockpitContext &ctx) {
     FrameBuffer *fb = this->cockpit->target_framebuffer;
     if (fb == nullptr || ctx.camera->isUsingCustomMatrices()) {
@@ -185,6 +243,10 @@ void SCVirtualCockpit::drawPanel(const Panel &panel, const VirtualCockpitContext
             corner = corner + this->panel_shift;
         }
         Renderer.drawTexturedQuad(this->cockpit_pos, this->cockpit_rot, quad, panel.texture);
+        return;
+    }
+    if (panel.space == PanelSpace::COCKPIT_LIT) {
+        Renderer.drawLitTexturedQuad(this->cockpit_pos, this->cockpit_rot, panel.ajustement + this->panel_shift, panel.quad, panel.texture);
         return;
     }
     // Billboard in front of the camera of the current view.

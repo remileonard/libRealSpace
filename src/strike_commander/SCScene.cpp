@@ -23,14 +23,64 @@ SCScene::SCScene(PakArchive *optShps, PakArchive *optPals) {
     this->optPals = optPals;
 }
 
-SCScene::~SCScene() {}
+SCScene::~SCScene() {
+    for (auto layer : this->layers) {
+        SCScene::releaseImages(layer->img);
+        delete layer;
+    }
+    this->layers.clear();
+    SCScene::releaseImages(this->chk);
+    this->chk = nullptr;
+    this->clearZones();
+    this->releaseRetiredZones();
+}
+
+void SCScene::releaseImages(RSImageSet *images) {
+    if (images == nullptr) {
+        return;
+    }
+    images->releaseShapes();
+    delete images;
+}
+
+void SCScene::deleteZone(SCZone *zone) {
+    if (zone->quad != nullptr) {
+        for (auto point : *zone->quad) {
+            delete point;
+        }
+        delete zone->quad;
+    }
+    if (zone->sprite != nullptr) {
+        SCScene::releaseImages(zone->sprite->img);
+        delete zone->sprite->rect;
+        delete zone->sprite;
+    } else {
+        delete zone->label;
+    }
+    delete zone;
+}
+
+void SCScene::retireZones(std::vector<SCZone *> &list) {
+    this->retired_zones.insert(this->retired_zones.end(), list.begin(), list.end());
+    list.clear();
+}
+
+void SCScene::releaseRetiredZones() {
+    for (auto zone : this->retired_zones) {
+        SCScene::deleteZone(zone);
+    }
+    this->retired_zones.clear();
+}
+
+void SCScene::clearZones() {
+    this->retireZones(this->zones);
+}
 
 std::vector<SCZone *> * SCScene::init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::function<void(std::vector<EFCT *> *script, uint8_t id)> onclick) {
     this->gameflow_scene = gf;
     this->sceneOpts      = sc_opts;
 
-    this->zones.clear();
-    this->zones.shrink_to_fit();
+    this->clearZones();
 
     GameState.aircraftHooks.clear();
     for (auto bg : sceneOpts->background->images) {
@@ -59,6 +109,7 @@ std::vector<SCZone *> * SCScene::init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::fun
             subPAK->size = entry->size;
             chk = new RSImageSet();
             chk->InitFromPakEntry(subPAK);
+            delete subPAK;
         }
     }
     for (auto sprite : this->gameflow_scene->sprt) {
@@ -150,6 +201,7 @@ std::vector<SCZone *> * SCScene::init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::fun
 }
 
 void SCScene::Render() {
+    this->releaseRetiredZones();
     int fpsupdate = 0;
     fpsupdate     = (SDL_GetTicks() / 10) - this->fps > 12;
     if (fpsupdate) {
@@ -191,7 +243,7 @@ void SCScene::Render() {
     }
     VGA.setPalette(&this->palette);
     if (this->zones.size() > 0) {
-        for (auto zn : this->zones) {
+        for (auto zn : std::vector<SCZone *>(this->zones)) {
             if (zn->active) {
                 zn->draw();
             }
@@ -219,6 +271,7 @@ RSImageSet *SCScene::getShape(uint8_t shpid) {
     } else {
         img->InitFromSubPakEntry(&subPAK);
     }
+    subPAK.release();
     return (img);
 }
 
@@ -288,6 +341,10 @@ SCZone *SCScene::createZone(SPRT *sprts, uint8_t sprtId) {
     return (z);
 }
 
+WeaponLoadoutScene::~WeaponLoadoutScene() {
+    this->retireZones(this->extra_zones);
+}
+
 SCZone *WeaponLoadoutScene::addExtraZone(uint8_t id) {
     SCZone *z{nullptr};
     animatedSprites *sprt{nullptr};
@@ -351,6 +408,8 @@ SCZone *WeaponLoadoutScene::addNoGfXZone(uint8_t id, std::string label, uint8_t 
     z->sprite  = nullptr;
     z->label   = new std::string(label);
     z->onclick = std::bind(&WeaponLoadoutScene::removeWeapon, this, std::placeholders::_1, std::placeholders::_2);
+    delete sprt->rect;
+    delete sprt;
     return (z);
 }
 
@@ -369,8 +428,7 @@ void WeaponLoadoutScene::addWeapon(std::vector<EFCT *> *script, uint8_t id) {
         return;
     }
     // Réinitialiser les zones supplémentaires
-    this->extra_zones.clear();
-    this->extra_zones.shrink_to_fit();
+    this->retireZones(this->extra_zones);
     this->placeWeapon(id);
     this->updateWeaponDisplay();
 }
@@ -503,8 +561,7 @@ void WeaponLoadoutScene::placeWeapon(uint8_t id) {
 }
 
 void WeaponLoadoutScene::removeWeapon(std::vector<EFCT *> *script, uint8_t id) {
-    this->extra_zones.clear();
-    this->extra_zones.shrink_to_fit();
+    this->retireZones(this->extra_zones);
     // L'opérateur [] crée l'entrée si elle n'existe pas et retourne 0 par défaut.
     int nbweap                                        = GameState.weapon_load_out[id];
     std::unordered_map<weapon_type_shp_id, uint8_t> max_weapons = {
@@ -537,8 +594,7 @@ void WeaponLoadoutScene::removeWeapon(std::vector<EFCT *> *script, uint8_t id) {
 void WeaponLoadoutScene::updateWeaponDisplay() {
 
     // Réinitialiser la liste des zones
-    this->zones.clear();
-    this->zones.shrink_to_fit();
+    this->clearZones();
 
     // Lambda pour créer et ajouter une zone fixe
     auto createAndAddZone = [this](uint8_t spriteId, uint8_t zoneId, auto callback) {
@@ -828,12 +884,15 @@ std::vector<SCZone *> *WeaponLoadoutScene::init(GAMEFLOW_SCEN *gf, SCEN *sc_opts
     }
     this->gameflow_scene = gf;
     this->sceneOpts      = sc_opts;
-    this->zones.clear();
+    this->clearZones();
     GameState.weapon_load_out.clear();
     GameState.weapon_load_out[1] = 0;
     GameState.weapon_load_out[2] = 0;
     GameState.weapon_load_out[3] = 0;
     GameState.weapon_load_out[4] = 0;
+    GameState.chaff_load_out = 30;
+    GameState.flare_load_out = 30;
+    printf("LOADOUT: contre-mesures, paillettes %d, fusees %d\n", GameState.chaff_load_out, GameState.flare_load_out);
     for (auto bg : sceneOpts->background->images) {
         background *tmpbg = new background();
         tmpbg->img        = this->getShape(bg->ID);
@@ -864,6 +923,7 @@ void WeaponLoadoutScene::exitClicked(std::vector<EFCT *> *script, uint8_t id) {
 }
 
 void WeaponLoadoutScene::Render() {
+    this->releaseRetiredZones();
     int fpsupdate = 0;
     fpsupdate     = (SDL_GetTicks() / 10) - this->fps > 12;
     if (fpsupdate) {
@@ -894,7 +954,7 @@ void WeaponLoadoutScene::Render() {
         ezn->draw();
     }
     if (this->zones.size() > 0) {
-        for (auto zn : this->zones) {
+        for (auto zn : std::vector<SCZone *>(this->zones)) {
             if (zn->active) {
                 zn->draw();
             }
@@ -902,12 +962,16 @@ void WeaponLoadoutScene::Render() {
     }
 }
 
+LedgerScene::~LedgerScene() {
+    SCScene::releaseImages(this->turn_page_animation);
+}
+
 std::vector<SCZone *> *LedgerScene::init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::function<void(std::vector<EFCT *> *script, uint8_t id)> onclick) {
     this->gameflow_scene = gf;
     this->sceneOpts      = sc_opts;
     this->font           = FontManager.GetFont("..\\..\\DATA\\FONTS\\LEDGFONT.SHP");
     this->turn_page_animation = this->getShape(41);
-    this->zones.clear();
+    this->clearZones();
     for (auto bg : sceneOpts->background->images) {
         background *tmpbg = new background();
         tmpbg->img        = this->getShape(bg->ID);
@@ -925,8 +989,7 @@ std::vector<SCZone *> *LedgerScene::init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::
     return (&this->zones);
 }
 void LedgerScene::CreateZones() {
-    this->zones.clear();
-    this->zones.shrink_to_fit();
+    this->clearZones();
     for (auto sprts : this->sceneOpts->foreground->sprites) {
         uint8_t sprtId = sprts.first;
         SPRT *sprite   = sprts.second;
@@ -1010,6 +1073,8 @@ void LedgerScene::CreateZones() {
                     z->active  = true;
                     z->onclick = std::bind(&LedgerScene::TurnPage, this, std::placeholders::_1, std::placeholders::_2);
                     this->zones.push_back(z);
+                } else {
+                    SCScene::deleteZone(z);
                 }
             }
 
@@ -1140,10 +1205,15 @@ void LedgerScene::Render() {
     }
 }
 
+CatalogueScene::~CatalogueScene() {
+    SCScene::releaseImages(this->turn_page_animation);
+    SCScene::releaseImages(this->order_font);
+}
+
 std::vector<SCZone *> *CatalogueScene::init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::function<void(std::vector<EFCT *> *script, uint8_t id)> onclick) {
     this->gameflow_scene = gf;
     this->sceneOpts      = sc_opts;
-    this->zones.clear();
+    this->clearZones();
     for (auto bg : sceneOpts->background->images) {
         background *tmpbg = new background();
         tmpbg->img        = this->getShape(bg->ID);
@@ -1298,14 +1368,13 @@ void CatalogueScene::placeOrder(std::vector<EFCT *> *script, uint8_t sprite_id) 
             break;
         }
     }
-    // Gameflow_Catalog_52662 : achats ajoutés à [partie+643] ; applyMissionReport les retire de l'argent (le jeu : au départ en vol).
+    // Gameflow_Catalog_52662 : achats ajoutés à [partie+643].
     GameState.weapons_costs += cost;
     printf("CATALOG: commande de %d, achats %d, argent %d\n", cost, GameState.weapons_costs, GameState.proj_cash);
     this->onclick(nullptr, sprite_id);
 }
 std::vector<SCZone *> * CatalogueScene::UpdateZones() {
-    this->zones.clear();
-    this->zones.shrink_to_fit();
+    this->clearZones();
     for (auto sprts : this->sceneOpts->foreground->sprites) {
         uint8_t sprtId = sprts.first;
         SPRT *sprite   = sprts.second;
@@ -1373,6 +1442,7 @@ std::vector<SCZone *> * CatalogueScene::UpdateZones() {
                 z->active  = true;
                 this->zones.push_back(z);
             } else {
+                bool kept = false;
                 for (auto current_page_sprite: this->pages[current_page]) {
                     if (current_page_sprite.first == sprtId) {
                         z->active = true;
@@ -1380,6 +1450,7 @@ std::vector<SCZone *> * CatalogueScene::UpdateZones() {
                             z->onclick = current_page_sprite.second;
                         }
                         this->zones.push_back(z);
+                        kept = true;
                         break;
                     }
                 }
@@ -1390,8 +1461,12 @@ std::vector<SCZone *> * CatalogueScene::UpdateZones() {
                             z->onclick = shopping_item.second.onclick;
                         }
                         this->zones.push_back(z);
+                        kept = true;
                         break;
                     }
+                }
+                if (!kept) {
+                    SCScene::deleteZone(z);
                 }
             }
         } else {
@@ -1495,7 +1570,7 @@ void CatalogueScene::Render() {
                 );
             }
             delete fb2;
-            delete o_font;
+            SCScene::releaseImages(o_font);
         }
     }
     if (bascket_total > 0) {

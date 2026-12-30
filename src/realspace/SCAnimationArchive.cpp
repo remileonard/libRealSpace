@@ -80,6 +80,7 @@ void SCAnimationArchive::WriteShot(IFFWriter& writer, const MIDGAME_SHOT* shot) 
     writer.WriteUint8(shot->clear_palette ? 1 : 0);
     writer.EndChunk();
     WritePalettes(writer, shot);
+    WriteBackColor(writer, shot);
     
     // Arrière-plans
     if (!shot->background.empty()) {
@@ -114,18 +115,7 @@ void SCAnimationArchive::WriteShot(IFFWriter& writer, const MIDGAME_SHOT* shot) 
 
 void SCAnimationArchive::WriteSound(IFFWriter& writer, PakArchive* pak, int pak_entry_id, uint16_t frame_start) {
     writer.StartChunk("SOND");
-    std::string archiveName = pak->GetName();
-    if (archiveName.length() < 4 || archiveName.compare(archiveName.length() - 4, 4, ".PAK") != 0) {
-        archiveName += ".PAK";
-    }
-    AssetManager& Assets = AssetManager::getInstance();
-    for (auto treRef: Assets.treEntries) {
-        if (treRef.first.length() >= archiveName.length() &&
-            treRef.first.compare(treRef.first.length() - archiveName.length(), archiveName.length(), archiveName) == 0) {
-            archiveName = treRef.first;
-            break;
-        }
-    }
+    std::string archiveName = ArchiveName(pak);
     writer.WriteUint16(archiveName.length());
     writer.WriteString(archiveName.c_str(), archiveName.length());
     writer.WriteUint16(pak_entry_id);
@@ -134,7 +124,13 @@ void SCAnimationArchive::WriteSound(IFFWriter& writer, PakArchive* pak, int pak_
 }
 
 std::string SCAnimationArchive::ArchiveName(PakArchive* pak) {
+    if (pak == nullptr) {
+        return "";
+    }
     std::string archiveName = pak->GetName();
+    if (archiveName.find('#') != std::string::npos) {
+        return archiveName;
+    }
     if (archiveName.length() < 4 || archiveName.compare(archiveName.length() - 4, 4, ".PAK") != 0) {
         archiveName += ".PAK";
     }
@@ -262,38 +258,8 @@ void SCAnimationArchive::WriteBackgrounds(IFFWriter& writer, const std::vector<M
 
 void SCAnimationArchive::WriteBackground(IFFWriter& writer, const MIDGAME_SHOT_BG* bg) {
     writer.StartChunk("BKGD");
-    
-    AssetManager& Assets = AssetManager::getInstance();
-
-    std::string archiveName = bg->face.empty() ? bg->pak->GetName() : "";
-    if (!bg->face.empty()) {
-        archiveName = "FACE:" + bg->face;
-    } else if (archiveName.length() > 0) {
-        if (archiveName.length() < 4 || archiveName.compare(archiveName.length() - 4, 4, ".PAK") != 0) {
-            archiveName += ".PAK";
-        }
-        for (auto treRef: Assets.treEntries) {
-            if (treRef.first.length() >= archiveName.length() &&
-                treRef.first.compare(treRef.first.length() - archiveName.length(), archiveName.length(), archiveName) == 0) {
-                archiveName = treRef.first;
-                break;
-            }
-        }
-    }
-
-    std::string paletteArchiveName = bg->pak_palette ? bg->pak_palette->GetName() : "";
-    if (paletteArchiveName.length() > 0) {    
-        if (paletteArchiveName.length() < 4 || paletteArchiveName.compare(paletteArchiveName.length() - 4, 4, ".PAK") != 0) {
-            paletteArchiveName += ".PAK";
-        }
-        for (auto treRef: Assets.treEntries) {
-            if (treRef.first.length() >= paletteArchiveName.length() &&
-                treRef.first.compare(treRef.first.length() - paletteArchiveName.length(), paletteArchiveName.length(), paletteArchiveName) == 0) {
-                paletteArchiveName = treRef.first;
-                break;
-            }
-        }
-    }
+    std::string archiveName = bg->face.empty() ? ArchiveName(bg->pak) : "FACE:" + bg->face;
+    std::string paletteArchiveName = ArchiveName(bg->pak_palette);
     
     writer.WriteUint16(archiveName.length());
     writer.WriteString(archiveName.c_str(), archiveName.length());
@@ -330,20 +296,7 @@ void SCAnimationArchive::WriteSprite(IFFWriter& writer, const MIDGAME_SHOT_SPRIT
     writer.StartChunk("SPRI");
     std::string archiveName = sprite->face.empty() ? ArchiveName(sprite->pak) : "FACE:" + sprite->face;
     
-    std::string paletteArchiveName = sprite->pak_palette ? sprite->pak_palette->GetName() : "";
-    if (paletteArchiveName.length() < 4 || paletteArchiveName.compare(paletteArchiveName.length() - 4, 4, ".PAK") != 0) {
-        paletteArchiveName += ".PAK";
-    }
-    AssetManager& Assets = AssetManager::getInstance();
-    if (paletteArchiveName.length() > 0) {    
-        for (auto treRef: Assets.treEntries) {
-            if (treRef.first.length() >= paletteArchiveName.length() &&
-                treRef.first.compare(treRef.first.length() - paletteArchiveName.length(), paletteArchiveName.length(), paletteArchiveName) == 0) {
-                paletteArchiveName = treRef.first;
-                break;
-            }
-        }
-    }
+    std::string paletteArchiveName = ArchiveName(sprite->pak_palette);
     writer.WriteUint16(archiveName.length());
     writer.WriteString(archiveName.c_str(), archiveName.length());
     
@@ -395,35 +348,8 @@ void SCAnimationArchive::WriteForegrounds(IFFWriter& writer, const std::vector<M
     for (const MIDGAME_SHOT_BG* fg : foregrounds) {
         writer.StartChunk("FRGD");
         
-        std::string archiveName = fg->face.empty() ? fg->pak->GetName() : "FACE:" + fg->face;
-        if (fg->face.empty() && (archiveName.length() < 4 || archiveName.compare(archiveName.length() - 4, 4, ".PAK") != 0)) {
-            archiveName += ".PAK";
-        }
-        
-        std::string paletteArchiveName = fg->pak_palette ? fg->pak_palette->GetName() : "";
-        if (paletteArchiveName.length() < 4 || paletteArchiveName.compare(paletteArchiveName.length() - 4, 4, ".PAK") != 0) {
-            paletteArchiveName += ".PAK";
-        }
-        AssetManager& Assets = AssetManager::getInstance();
-        for (auto treRef: Assets.treEntries) {
-            if (!fg->face.empty()) {
-                break;
-            }
-            if (treRef.first.length() >= archiveName.length() &&
-                treRef.first.compare(treRef.first.length() - archiveName.length(), archiveName.length(), archiveName) == 0) {
-                archiveName = treRef.first;
-                break;
-            }
-        }
-        if (paletteArchiveName.length() > 0) {    
-            for (auto treRef: Assets.treEntries) {
-                if (treRef.first.length() >= paletteArchiveName.length() &&
-                    treRef.first.compare(treRef.first.length() - paletteArchiveName.length(), paletteArchiveName.length(), paletteArchiveName) == 0) {
-                    paletteArchiveName = treRef.first;
-                    break;
-                }
-            }
-        }
+        std::string archiveName = fg->face.empty() ? ArchiveName(fg->pak) : "FACE:" + fg->face;
+        std::string paletteArchiveName = ArchiveName(fg->pak_palette);
         writer.WriteUint16(archiveName.length());
         writer.WriteString(archiveName.c_str(), archiveName.length());
         writer.WriteUint16(paletteArchiveName.length());
@@ -576,6 +502,7 @@ void SCAnimationArchive::HandleSHOT(uint8_t* data, size_t size) {
     events["CHAR"] = std::bind(&SCAnimationArchive::HandleCHAR, this, std::placeholders::_1, std::placeholders::_2);
     events["TEXT"] = std::bind(&SCAnimationArchive::HandleTEXT, this, std::placeholders::_1, std::placeholders::_2);
     events["PALS"] = std::bind(&SCAnimationArchive::HandlePALS, this, std::placeholders::_1, std::placeholders::_2);
+    events["BCOL"] = std::bind(&SCAnimationArchive::HandleBCOL, this, std::placeholders::_1, std::placeholders::_2);
 
     lexer.InitFromRAM(data, size, events);
     
@@ -662,6 +589,31 @@ void SCAnimationArchive::HandleSHTP(uint8_t* data, size_t size) {
     }
 }
 
+void SCAnimationArchive::WriteBackColor(IFFWriter& writer, const MIDGAME_SHOT* shot) {
+    if (!shot->has_back_color) {
+        return;
+    }
+    writer.StartChunk("BCOL");
+    writer.WriteUint8(shot->back_color);
+    writer.WriteInt16(shot->back_x1);
+    writer.WriteInt16(shot->back_y1);
+    writer.WriteInt16(shot->back_x2);
+    writer.WriteInt16(shot->back_y2);
+    writer.EndChunk();
+}
+
+void SCAnimationArchive::HandleBCOL(uint8_t* data, size_t size) {
+    if (currentShot) {
+        ByteStream stream(data, size);
+        currentShot->has_back_color = true;
+        currentShot->back_color = stream.ReadByte();
+        currentShot->back_x1 = stream.ReadShort();
+        currentShot->back_y1 = stream.ReadShort();
+        currentShot->back_x2 = stream.ReadShort();
+        currentShot->back_y2 = stream.ReadShort();
+    }
+}
+
 void SCAnimationArchive::HandlePALS(uint8_t* data, size_t size) {
     if (currentShot) {
         ByteStream stream(data, size);
@@ -696,11 +648,13 @@ RSImageSet* SCAnimationArchive::LoadLayerImage(const std::string& archiveName, P
         return nullptr;
     }
     RSImageSet* tmp_img = new RSImageSet();
-    PakArchive* pk = new PakArchive();
-    pk->InitFromRAM("temp", entry->data, entry->size);
-    tmp_img->InitFromPakArchive(pk, 0);
+    PakArchive pk;
+    pk.InitFromRAM("temp", entry->data, entry->size);
+    tmp_img->InitFromPakArchive(&pk, 0);
+    pk.release();
     common.image_offset = 0;
     if (tmp_img->GetNumImages() == 0) {
+        tmp_img->releaseShapes();
         delete tmp_img;
         tmp_img = new RSImageSet();
         tmp_img->InitFromPakEntry(entry);

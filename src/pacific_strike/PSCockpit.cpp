@@ -1,5 +1,12 @@
 #include "PSCockpit.h"
 #include "PSEntity.h"
+#include "PSPlane.h"
+#include "../engine/gametimer.h"
+
+PSCockpit::~PSCockpit() {
+    delete this->gunner_cockpit;
+    this->gunner_cockpit = nullptr;
+}
 
 void PSCockpit::init() {
     RSPalette palette;
@@ -263,12 +270,9 @@ void PSCockpit::RenderArmedGuns(PSCockpitInstrument *instrument, FrameBuffer *fb
     }
     int half = (int)instrument->SHAP.GetNumImages() / 2;
     int image = 0;
-    SCWeaponLoadoutHardPoint *selected = nullptr;
-    if (this->player_plane->selected_weapon >= 0 && (size_t)this->player_plane->selected_weapon < this->player_plane->weaps_load.size()) {
-        selected = this->player_plane->weaps_load[this->player_plane->selected_weapon];
-    }
-    if (selected != nullptr && PSEntity::weaponId(selected->objct) == PS_WEAPON_GUN) {
-        image = (this->gunStations(0, false) + this->gunStations(4, false)) / 2 + 1;
+    PSPlane *plane = static_cast<PSPlane *>(this->player_plane);
+    if (plane->isGunSelected()) {
+        image = plane->armedGuns() / 2 + 1;
         if (half <= image) {
             image = half;
         }
@@ -287,10 +291,10 @@ void PSCockpit::RenderBackupCompass(PSCockpitInstrument *instrument, FrameBuffer
     int shift = view.center_y * (int)floorf(this->heading()) / 360;
     RLEShape *shape = instrument->SHAP.GetShape((size_t)view.view);
     Point2D position;
-    position.x = view.center_x - shift;
+    position.x = view.center_x - shift - shape->leftDist;
     position.y = view.top;
     shape->SetPosition(&position);
-    fb->drawShapeWithBox(shape, view.left, view.right, view.top, view.bottom);
+    fb->drawShapeWithBox(shape, view.left - shape->leftDist, view.right - shape->leftDist, view.top, view.bottom);
 }
 
 void PSCockpit::RenderGunSight(PSCockpitInstrument *instrument, FrameBuffer *fb) {
@@ -388,12 +392,9 @@ void PSCockpit::RenderInstrument3D(PSCockpitInstrument *instrument, FrameBuffer 
     case PS_INST_AGNS: {
         int half = (int)instrument->SHAP.GetNumImages() / 2;
         int image = 0;
-        SCWeaponLoadoutHardPoint *selected = nullptr;
-        if (this->player_plane->selected_weapon >= 0 && (size_t)this->player_plane->selected_weapon < this->player_plane->weaps_load.size()) {
-            selected = this->player_plane->weaps_load[this->player_plane->selected_weapon];
-        }
-        if (selected != nullptr && PSEntity::weaponId(selected->objct) == PS_WEAPON_GUN) {
-            image = (this->gunStations(0, false) + this->gunStations(4, false)) / 2 + 1;
+        PSPlane *plane = static_cast<PSPlane *>(this->player_plane);
+        if (plane->isGunSelected()) {
+            image = plane->armedGuns() / 2 + 1;
             if (half <= image) {
                 image = half;
             }
@@ -426,6 +427,32 @@ size_t PSCockpit::artImage(CockpitFace face) {
     }
 }
 
+PSCockpitDef *PSCockpit::loadDefinition(const std::string &name) {
+    TreEntry *entry = Assets.GetEntryByName("..\\..\\DATA\\OBJECTS\\" + name + ".IFF");
+    if (entry == nullptr) {
+        printf("PSCockpit: fichier de cockpit %s introuvable\n", name.c_str());
+        return nullptr;
+    }
+    PSCockpitDef *loaded = new PSCockpitDef();
+    loaded->InitFromRam(entry->data, entry->size);
+    return loaded;
+}
+
+void PSCockpit::openGunnerSeat(const std::string &name) {
+    if (this->gunner_cockpit == nullptr) {
+        this->gunner_cockpit = this->loadDefinition(name);
+    }
+    this->gunner_seat = this->gunner_cockpit != nullptr;
+}
+
+void PSCockpit::closeGunnerSeat() {
+    this->gunner_seat = false;
+}
+
+PSCockpitDef *PSCockpit::gunnerSeat() {
+    return this->gunner_seat ? this->gunner_cockpit : nullptr;
+}
+
 void PSCockpit::Render(CockpitFace face) {
     this->face = face;
     VGA.activate();
@@ -436,7 +463,9 @@ void PSCockpit::Render(CockpitFace face) {
     VGA.wide_screen = false;
     FrameBuffer *fb = VGA.getFrameBuffer();
     fb->clear();
-    if (this->ps_cockpit != nullptr && this->artImage(this->face) < this->ps_cockpit->ARTP.GetNumImages()) {
+    if (this->gunner_seat) {
+        fb->drawShape(this->gunner_cockpit->ARTP.GetShape(0));
+    } else if (this->ps_cockpit != nullptr && this->artImage(this->face) < this->ps_cockpit->ARTP.GetNumImages()) {
         fb->drawShape(this->ps_cockpit->ARTP.GetShape(this->artImage(this->face)));
         if (this->face == CockpitFace::CP_FRONT || this->face == CockpitFace::CP_BIG) {
             for (auto instrument : this->ps_cockpit->instruments) {
@@ -502,7 +531,7 @@ void PSCockpit::Render(CockpitFace face) {
         comm_position.y = 200;
         this->RenderCommMessages(comm_position, fb);
     }
-    if (this->mouse_control) {
+    if (this->mouse_control && !this->gunner_seat) {
         Mouse.draw();
     }
     VGA.vSync();

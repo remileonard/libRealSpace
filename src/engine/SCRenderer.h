@@ -96,6 +96,7 @@ public:
     bool show_fog{true};
     
     bool show_textured{true};
+    bool terrain_textured{true};
     bool object_gouraud{ true };
     bool show_clouds{false};
     int lodLevel{0};
@@ -114,9 +115,15 @@ public:
     Vector3D object_light_direction{0.0f, 1.0f, 0.0f};
     float object_light_ambient{0.0f};
     float object_light_share{0.0f};
+    float cockpit_ambient{0.65f};
+    float shading_ambient{0.0f};
+    float shading_share{0.0f};
     Vector3D shading_light_local{0.0f, 1.0f, 0.0f};
     Vector3D shading_eye_local{0.0f, 0.0f, 0.0f};
     std::unordered_map<RSEntity *, std::vector<Vector3D>> object_normals;
+    std::unordered_set<RSEntity *> still_models;
+    std::unordered_set<RSEntity *> cockpit_models;
+    void cockpitLight(float &ambient, float &share) const;
     std::vector<Vector3D> &objectNormals(RSEntity *object);
     int32_t overlay_offset{0};
     int32_t overlay_offset_distance{0};
@@ -148,6 +155,10 @@ public:
     virtual void clear(void);
     virtual void resetCameraPerspective();
     virtual void drawParticle(Vector3D pos, float alpha);
+    virtual void setModelAnimated(RSEntity *object, bool animated);
+    virtual void setCockpitModel(RSEntity *object, bool cockpit);
+    virtual void setCockpitAmbient(float ambient);
+    void loadCockpitAmbient();
     virtual void drawModel(RSEntity *object, size_t lodLevel, Vector3D position, Vector3D orientation, Vector3D ajustement, float scale);
     virtual void drawModel(RSEntity *object, size_t lodLevel, Vector3D position, Vector3D orientation, Vector3D ajustement);
     virtual void drawModel(RSEntity *object, size_t lodLevel, Vector3D position, Vector3D orientation);
@@ -171,6 +182,7 @@ public:
     virtual void uploadTextureContentToGPU(Texture *texture);
     virtual void deleteTextureInGPU(Texture *texture);
     virtual void drawTexturedQuad(Vector3D pos, Vector3D orientation,  std::vector<Vector3D> quad, Texture *tex);
+    virtual void drawLitTexturedQuad(Vector3D pos, Vector3D orientation, Vector3D ajustement, std::vector<Vector3D> quad, Texture *tex);
     virtual void renderEllipsoid(float cx, float cy, float cz, float rx, float ry, float rz, int rings, int slices, float r, float g, float b, float baseAlpha);
     virtual VGAPalette *getPalette(void);
     virtual void renderClouds(RSArea *area);
@@ -183,7 +195,7 @@ public:
     virtual void renderWorldByID(RSArea *area, int LOD, int verticesPerBlock, int blockId);
     virtual void renderObjects(RSArea *area, size_t blockID);
     virtual void renderLineCube(Vector3D position, int32_t size);
-    virtual void renderBBox(Vector3D position, Point3D min, Point3D max);
+    virtual void renderBBox(Vector3D position, Vector3D orientation, Point3D min, Point3D max);
     virtual Camera *getCamera(void);
     virtual void setLight(Point3D *position);
     virtual void setObjectLight(int ambient_weight, int light_weight, int c0, int c1, int c2);
@@ -196,6 +208,8 @@ public:
     virtual void initRenderToTexture();
     virtual void getRenderToTexture();
     virtual void initRenderCameraView();
+    virtual void forgetObjects();
+    virtual void forgetObject(RSEntity *object);
     virtual void InvalidateAABBCache();
     virtual void InvalidateAABBCache(RSArea* area);
     virtual void InvalidateAABBForBlock(RSArea* area, int LOD, int blockId);

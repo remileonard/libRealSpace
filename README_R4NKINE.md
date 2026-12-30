@@ -203,13 +203,16 @@ R4nkine is part of the main build: the main `CMakeLists.txt` always builds it, w
 
 ```ini
 [R4nkine]
-; cast shadows: a shadow map from the light of the objects of the game
+; cast shadows: shadow maps from the light of the objects of the game
 shadows = false
+; the side of the map of each cascade: 4 cascades of 2048 are one texture of 4096 x 4096
 shadow_map_size = 2048
-; in meters: the zone covered in front of the camera
-shadow_distance = 1500
-; the trees also cast their shadow (costly)
-tree_shadows = false
+; in units of the game (2 = 1 m): how far from the camera the shadows go
+shadow_distance = 30000
+; 1 to 4: the maps that share this distance, each 4 times nearer than the next (470, 1875, 7500 and 30000)
+shadow_cascades = 4
+; what is drawn in batches also casts its shadow: the trees, and the houses and trenches of Wings of Glory (costly)
+batch_shadows = false
 ; off, noise (woods and clearings on the green of the terrain) or textures (the trees painted in the textures)
 forests = off
 ; multiplies all the densities
@@ -282,7 +285,8 @@ The settings of r4objviewer that are not here: **Textures** and **Gouraud by Ver
 - The forests are in blocks of 2 km: a LOD for each block, an instancer for each species, the full tree up to `tree_detail_km` and the simple tree up to `tree_km`. The instancers are static: their trees go one time to the GPU, there is no work for each tree in a frame, and beyond the detailed trees a part of the trees is removed.
 - The sun (`sun_heading`, `sun_elevation`) lights the objects and the terrain (`sun_terrain`) and gives the direction of the shadows. Without these keys, it is the light of the objects of the game (`setObjectLight`), almost vertical: the shadows are short.
 - In wireframe, the sky dome and the clouds are also lines: they are meshes, but the sky of r4objviewer is the background color.
-- The shadows are not made in the view of the target camera. Without `tree_shadows`, the forests (mask `R4Renderer::kForestMask`) are not in the shadow pass.
+- **The cascades of the shadows** (`shadow_cascades`): a map for the near shadows, coarser ones for the far shadows. With 4 maps of 2048 up to 30,000, a texel is approximately 0.4 unit near the camera and 25 units at the end. With one map (`shadow_cascades = 1`), a long `shadow_distance` gives coarse shadows everywhere. The casters go up to 16,000 units toward the light.
+- The shadows are not made in the view of the target camera. Without `batch_shadows`, what is drawn in batches (static instancers: the forests, the houses and the trenches of Wings of Glory; mask `R4Renderer::kBatchMask`) is not in the shadow pass.
 - When an area loads, the console gives the number of trees and of buildings.
 - Measured here on ARENA (software rendering, thus only to compare): area load 1.0 s with no option; `forests=noise` 5.3 s for 8.7 million trees and approximately 320 MB more; `forest_density=0.4` 2.8 s for 3.5 million; `forests=textures` 1.8 s for 3.0 million; `buildings=true` 1.1 s for 6,838 buildings.
 - Tested here with no GL error, in a core context: MISN-1A and ARENA with all the options, a near view where the F-16 and the tank cast their shadow on the terrain, then the post process (MSAA 4x, FXAA, dithered EGA palette, scanlines, curvature, vignette, aberration; brightness, contrast, saturation, gamma, fade), the wireframe, the flat shading with another light, the coarse terrain with `lod_scale` 0.2 and a fog from 0.2 to 1.5 km.
@@ -298,7 +302,7 @@ The settings of r4objviewer that are not here: **Textures** and **Gouraud by Ver
 **The R4nkine panel (F11).** `R4Panel` (in `src/r4game`) is the GUI of R4nkine over the image of the game, after the post process. F11 alone shows or hides it (Ctrl+F11 is the configuration panel). It reads the mouse and the keyboard of SDL at each frame, and the wheel through an `SDL_AddEventWatch`: the events stay with the game, thus a click on the panel also goes to the game. While it is shown, the cursor is visible and the mouse is not relative (the game hides the cursor in its window, and its menus use the relative mouse); F11 then gives back the state of the game.
 - **Performance**: FPS and average time on 240 frames, curves of the frame, of the cull and of the draw, then, for each frame and for all the passes of the renderer: passes, draw calls, triangles, pipeline and texture changes, nodes visited and culled, drawables, instances, opaque and transparent items, objects that cast a shadow, times of the shadow, of the sort and of the submit. The draw of the panel is not counted.
 - **Area**: what `useArea` did for the area (time, trees, buildings, clouds), and the options of `config.ini` that change only with a new area (forests, buildings, upscale, mipmaps, anisotropic, lit terrain, relief, terrain level, light).
-- **Render**: the settings that the next pass reads, changed live: wireframe, flat shading, textures, Gouraud, fog, clouds, sky and background color without sky, shadows, tree shadows, LOD Scale, distance and strength of the shadows, sun and fog of the settings, VSync.
+- **Render**: the settings that the next pass reads, changed live: wireframe, flat shading, textures, Gouraud, fog, clouds, sky and background color without sky, shadows, batch shadows, LOD Scale, distance, cascades and strength of the shadows, sun and fog of the settings, VSync.
 - **Post Process**: the controls of r4objviewer (`r4::ui::postProcessControls`), live.
 
 **The configuration panel (Ctrl+F11).** `R4ConfigPanel` is an R4nkine window at the center of the screen (70 %). Ctrl+F11 or its cross closes it. While it is shown, the game gets no key and no mouse: an SDL event filter keeps them, and resets the keyboard state that the game reads. The controllers and the joysticks still act: the panel only looks at their events.
@@ -514,7 +518,7 @@ For the light of the world, `setObjectLight` receives (c0, c1, c2) and makes (c0
 
 The terrain (`WorldScene` and `R4World`):
 - **A node for each block**: a `Group` "terrain" contains the 324 blocks ("block x,y"). Each is a `LOD` node on the three levels of `RSArea` (LVL0 400 vertices, LVL1 100, LVL2 25), with its seams to its right and bottom neighbors, as `renderBlock`. Thus the renderer culls the blocks out of the view and selects the level of each by its distance: fine up to 40,000, coarse beyond 100,000, set with "LOD Scale". The game draws all its blocks at the same level (`world_detail`). The "Terrain Detail" menu has the two: "By Distance", or one level for all.
-- **The shadows of the trees**: the node of the forests has the mask `WorldScene::kForestMask` (bit 31). Without **Tree Shadows** (in the Sun section; `-treeshadows` at the start), the viewer removes this bit from `RenderOptions::shadowMask`: the shadow pass skips all the branch of the forests and does not go through the trees. On NICARAGA, the objects that cast a shadow go from 304 to 4, and their CPU time from 0.26 to 0.05 ms.
+- **The shadows of the batches**: the nodes drawn in batches (the forests, the houses and the trenches of Wings of Glory) have the mask `R4Renderer::kBatchMask` (bit 31). Without **Batch Shadows** (in the Sun section), the viewer removes this bit from `RenderOptions::shadowMask`: the shadow pass skips these branches. On NICARAGA, the objects that cast a shadow go from 304 to 4, and their CPU time from 0.26 to 0.05 ms.
 - **The parts that a scene adds** (placement 1) are placed as `SCMission::placeRelativeToPlayer` places them relative to the player, but relative to the center of the area of the scene, heading north: position = center of the area + `relative_position`, heading = `relative_azymuth`. Thus the planes have the altitude of the area plus their offset, not the fixed 4,000 of before; then they are raised if they are below the ground.
 - **The selection in the graph** shows the culling sphere of the node (three yellow circles) and its bounding box (purple, in the space of the parent: the boxes of the meshes of the Geodes, the spheres of the Instancers), while the Scene Graph section is open.
 - **The objects put on the terrain**: `r4bridge::onGround(area, entity, matrix, flies)` moves an object so that its lowest vertex, turned by its matrix, is on the ground at its origin; an object that flies is only raised if it is below. The height of the ground comes from `r4bridge::groundHeight`, calculated on the LVL0 triangles as `terrainModel` draws them. `RSArea::getY` is not used here: it takes the nearest vertex, then interpolates in the cell that starts at this vertex, also when the point is on the other side, and adds 5 at the edge of the blocks; on ARENAMIS, its errors were up to 86 units, thus tanks floated. With the exact calculation, the objects of ARENAMIS move from -3 to +7 units. The viewer applies it to the map objects and to the parts of the mission (toggle **On Ground** of the World panel, on by default; `-nolift` keeps the height of the data). A plane of the mission flies when it is more than 10 above the ground after `placeParts`. An object out of the map does not move. The ground is measured at the origin of the object and on LVL0: from far, on LVL1 and LVL2, an object can look a little above the terrain or in it.

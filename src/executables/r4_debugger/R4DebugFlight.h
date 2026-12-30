@@ -18,13 +18,14 @@
 
 class R4DebugFlight {
 public:
-    explicit R4DebugFlight(SCStrike *strike);
+    explicit R4DebugFlight(SCStrike *strike, bool countermeasures = false);
     ~R4DebugFlight();
     // before SCStrike::setMission: the state of the windows and of the AI of test cleaned when a mission was loaded, and the map
     // of the renderer reset; true when a mission was loaded
     bool prepareMission(const char *missionName);
     // after SCStrike::setMission: the music of the new mission
     void missionStarted(bool reload);
+    void ensureCountermeasures(SCPlane *plane);
     // before the frame of the flight: the AI on the plane of the player
     void beforeFrame();
     // after the frame of the flight: the trace of the decisions
@@ -35,6 +36,8 @@ public:
 
 private:
     SCStrike *strike_{ nullptr };
+    bool countermeasures_{ false };
+    static const int DEBUG_COUNTERMEASURES = 60;
 
     enum class DebugEntityMode {
         None,
@@ -76,6 +79,10 @@ private:
     void uiSimInfo(r4::ui::Context &gui);
     void uiSimConfig(r4::ui::Context &gui);
     void uiLoadPlane(r4::ui::Context &gui);
+    void listGamePlanes();
+    void onPlaneReal(uint8_t *data, size_t size);
+    void onPlaneObjt(uint8_t *data, size_t size);
+    void onPlaneJetp(uint8_t *data, size_t size);
     void uiMissionScripts(r4::ui::Context &gui);
     void uiWorkingRegisters(r4::ui::Context &gui);
     void uiProgTable(r4::ui::Context &gui, const char *id, std::vector<PROG> &prog, SCMissionActors *actor, int prog_id);
@@ -195,6 +202,9 @@ private:
     bool config_go_autopilot_{ false };
     // Load plane
     std::string plane_name_;
+    std::vector<std::string> game_planes_;
+    bool game_planes_listed_{false};
+    bool plane_has_jetp_{false};
     int sim_type_{ 0 };
     float plane_envergure_{ 0.0f };
     float plane_thrust_{ 0.0f };

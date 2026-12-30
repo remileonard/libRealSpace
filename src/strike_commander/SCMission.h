@@ -134,10 +134,79 @@ public:
     void stopEffect(SoundEffectIds id, const void *emitter);
     void traceEffect(const char *kind, SoundEffectIds id, float distance, const char *played);
     bool digital_fx{false};
+    bool synth_fx{true};
+    bool speech_on{true};
+    bool music_on{true};
+    bool engine_on{true};
+    bool effects_by_option{false};
+    int music_wanted{-1};
+    bool applyAudioOptions();
+    bool isEngineAudible();
+    bool isSynthMuted();
+    void resumeMusic();
     // Vue du cockpit (avant, droite, gauche, arrière), tenue à jour par SCStrike : sons du joueur joués sans distance.
     bool cockpit_view{false};
     void onWeaponRemoved(SCSimulatedObject *weapon);
+    std::vector<SCSimulatedObject *> removed_weapons;
+    void keepRemovedWeapon(SCSimulatedObject *weapon);
+    std::vector<SCExplosion *> finished_explosions;
+    void removeFinishedExplosions();
+    std::vector<RSEntity *> entities;
+    RSEntity *ownEntity(RSEntity *entity);
+    std::unordered_map<std::string, RSEntity *> decoy_entities;
+    RSEntity *decoyEntity(const std::string &name);
+    std::vector<RSProf *> profiles;
+    std::vector<MISN_PART *> added_parts;
+    template <class T> size_t release(std::vector<T *> &list) {
+        size_t count = list.size();
+        for (T *item : list) {
+            delete item;
+        }
+        list.clear();
+        return count;
+    }
     RSWorld *world{nullptr};
+    RSEntity *sun{nullptr};
+    enum EnemyIntelligence {
+        ENEMY_ACE = 0,
+        ENEMY_VETERAN = 1,
+        ENEMY_ROOKIE = 2
+    };
+    int32_t difficulty{ENEMY_ACE};
+    SCSimulatedObject *launched_weapon{nullptr};
+    SCMissionActors *player_victim{nullptr};
+    bool player_hit{false};
+    Vector3D player_victim_direction{0.0f, 0.0f, 0.0f};
+    void applyDifficulty();
+    bool easy_gun_hits{true};
+    bool gun_round_by_round{true};
+    bool tracer_glow{true};
+    int gunRoundsPerTracer(RSEntity *shot);
+    bool show_weapons{true};
+    bool midair_collisions{true};
+    static constexpr float CONTACT_DAMAGE = 10.0f;
+    struct PlaneBox {
+        std::string zone;
+        Vector3D center{0.0f, 0.0f, 0.0f};
+        Vector3D axes[3];
+        float half[3]{0.0f, 0.0f, 0.0f};
+    };
+    std::vector<PlaneBox> planeBoxes(SCMissionActors *actor, Vector3D position);
+    static bool boxesTouch(const PlaneBox &first, const PlaneBox &second);
+    bool planesTouch(SCMissionActors *first, SCMissionActors *second, float seconds, std::string &first_zone, std::string &second_zone);
+    void checkMidairCollisions(float seconds);
+    virtual bool usesComponentDamage() { return true; }
+    virtual bool usesHitBoxes(SCSimulatedObject *weapon, SCMissionActors *victim);
+    virtual bool usesBlast(SCSimulatedObject *weapon);
+    virtual bool detonate(SCSimulatedObject *weapon, SCMissionActors *touched);
+    virtual std::string selectHitZone(const std::vector<std::string> &zones);
+    virtual bool usesZoneDamage(SCMissionActors *victim);
+    virtual bool damageByZone(SCMissionActors *victim, SCSimulatedObject *weapon, int points);
+    virtual int hitPoints(SCMissionActors *victim, SCSimulatedObject *weapon);
+    std::unordered_map<std::string, RSEntity *> ejection_entities;
+    std::vector<SCSimulatedObject *> ejected_pilots;
+    RSEntity *ejectionEntity(std::string name);
+    void ejectPilot(SCMissionActors *actor);
     SCCameraDirector *camera_director{nullptr};
     RSSound &sound = RSSound::getInstance();
     bool in_combat{false};
@@ -159,15 +228,18 @@ public:
     void placeRelativeToPlayer(SCMissionActors *actor);
     void respawnActor(SCMissionActors *actor);
     virtual void createAiPlane(SCMissionActors *actor);
+    virtual SCPilot *createPilot();
+    virtual SCPlane *createPlane(MISN_PART *part);
+    void createPlayer(SCMissionActors *actor);
+    std::string cockpitFor(RSEntity *entity, const std::string &plane);
+    virtual std::string cockpitFromTable(const std::string &plane);
     virtual void finishScenes();
     RSEntity * LoadEntity(std::string name);
-    void applyDifficulty();
     void setExitCode(uint8_t code, const char *reason);
     void takeTeamWeaponsFromStock(bool take_from_stock);
-    MissionReport buildReport(const std::string &report_name);
+    virtual MissionReport buildReport(const std::string &report_name);
     uint32_t tps{0};
     float scene_wait_timer{0.0f};
-    int32_t difficulty{0};
 };
 
 

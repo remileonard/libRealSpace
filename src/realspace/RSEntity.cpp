@@ -12,8 +12,113 @@
 #include "RSEntity.h"
 #include "RLEShape.h"
 #include "RSImageSet.h"
+#include "RSPalette.h"
+#include "../engine/Config.hpp"
 #include "../commons/RLEBuffer.h"
 #include "../commons/LZBuffer.h"
+
+namespace {
+
+const int GUESS_NEIGHBOURS = 10;
+const int GUESS_SAME_COLOR = 110;
+
+const int guess_neighbour_lines[GUESS_NEIGHBOURS] = {
+    0,
+    0,
+    1,
+    1,
+    -1,
+    2,
+    0,
+    0,
+    1,
+    1,
+};
+
+const int guess_neighbour_columns[GUESS_NEIGHBOURS] = {
+    -1,
+    1,
+    -1,
+    1,
+    0,
+    0,
+    -2,
+    2,
+    -2,
+    2,
+};
+
+const uint64_t guess_takes_below[16] = {
+    0xe880e88018800000ULL,
+    0xfa48eaa2ea80aaa0ULL,
+    0xf2c8ecc4e8c0ccc0ULL,
+    0xeca8e880e880fac0ULL,
+    0xf780ea80f188a888ULL,
+    0xff8cea80ea80a2a0ULL,
+    0xef88ec04cd80dcc0ULL,
+    0xff88fe08fea8eca2ULL,
+    0xf870e8c0f818c888ULL,
+    0xe8f8e0a2a8b0baa0ULL,
+    0xf8fae8c0e8c0cc40ULL,
+    0xf8f8f0e8fce8eca4ULL,
+    0xfff9e88089900880ULL,
+    0xffe0fea8aee4aaacULL,
+    0xfef0fce8cee2cccaULL,
+    0xfffffee8eff9fee8ULL,
+};
+
+VGAPalette *guessPalette(AssetManager &assets) {
+    static RSPalette palette;
+    static const uint8_t *source = nullptr;
+    TreEntry *entry = assets.GetEntryByName("..\\..\\DATA\\PALETTE\\PALETTE.IFF");
+    if (entry == nullptr) {
+        return nullptr;
+    }
+    if (source != entry->data) {
+        source = entry->data;
+        palette.initFromFileRam(entry->data, entry->size);
+        printf("ENTITY: lignes manquantes des textures devinées avec PALETTE.IFF\n");
+    }
+    return palette.GetColorPalette();
+}
+
+int guessColorDistance(const VGAPalette *palette, uint8_t first, uint8_t second) {
+    if ((first == 255) != (second == 255)) {
+        return 765;
+    }
+    const Texel &a = palette->colors[first];
+    const Texel &b = palette->colors[second];
+    return std::abs(a.r - b.r) + std::abs(a.g - b.g) + std::abs(a.b - b.b);
+}
+
+uint8_t guessPixel(const VGAPalette *palette, const uint8_t *half, int width, int lines, int x, int line) {
+    const uint8_t above = half[line * width + x];
+    const uint8_t below = half[(line + 1) * width + x];
+    if (above == below) {
+        return above;
+    }
+    uint8_t pixels[GUESS_NEIGHBOURS];
+    int index = 0;
+    for (int i = 0; i < GUESS_NEIGHBOURS; i++) {
+        const int neighbour_line = std::clamp(line + guess_neighbour_lines[i], 0, lines - 1);
+        const int neighbour_column = std::clamp(x + guess_neighbour_columns[i], 0, width - 1);
+        pixels[i] = half[neighbour_line * width + neighbour_column];
+        if (guessColorDistance(palette, pixels[i], below) < guessColorDistance(palette, pixels[i], above)) {
+            index |= 1 << i;
+        }
+    }
+    const bool left_above = guessColorDistance(palette, pixels[0], above) < GUESS_SAME_COLOR;
+    const bool right_above = guessColorDistance(palette, pixels[1], above) < GUESS_SAME_COLOR;
+    const bool left_below = guessColorDistance(palette, pixels[2], above) < GUESS_SAME_COLOR;
+    const bool right_below = guessColorDistance(palette, pixels[3], above) < GUESS_SAME_COLOR;
+    const bool thin = !left_above && !right_above && guessColorDistance(palette, below, above) >= GUESS_SAME_COLOR && left_below != right_below;
+    if (thin) {
+        return above;
+    }
+    return ((guess_takes_below[index / 64] >> (index % 64)) & 1) != 0 ? below : above;
+}
+
+}
 
 
 RSEntity::~RSEntity() {
@@ -22,6 +127,52 @@ RSEntity::~RSEntity() {
         images.pop_back();
         delete image;
     }
+    for (auto entry : this->qmapuvs) {
+        delete entry;
+    }
+    for (auto &entry : this->attrs) {
+        delete entry.second;
+    }
+    for (auto quad : this->quads) {
+        delete quad;
+    }
+    for (auto weapon : this->owned_weaps) {
+        delete weapon;
+    }
+    for (auto hardpoint : this->hpts) {
+        delete hardpoint;
+    }
+    for (auto child : this->chld) {
+        delete child;
+    }
+    for (auto debr : this->debris) {
+        delete debr;
+    }
+    for (auto texture : this->animations) {
+        delete texture;
+    }
+    for (auto set : this->images_set) {
+        set->releaseShapes();
+        delete set;
+    }
+    for (auto data : this->animation_data) {
+        free(data);
+    }
+    delete this->explos;
+    delete this->radar_signature;
+    delete this->wdat;
+    delete this->dynn_miss;
+    delete this->swpn_data;
+    delete this->tracer_info;
+    delete this->jdyn;
+    for (auto child : this->children) {
+        delete child;
+    }
+}
+
+void RSEntity::addWeapon(WEAPS *weapon) {
+    this->owned_weaps.push_back(weapon);
+    this->weaps.push_back(weapon);
 }
 
 void RSEntity::InitFromRAM(uint8_t *data, size_t size, std::string name) {
@@ -32,6 +183,13 @@ void RSEntity::InitFromRAM(uint8_t *data, size_t size, std::string name) {
     lexer.InitFromRAM(data, size, handlers);
     CalcBoundingBox();
     calcWingArea();
+}
+
+void RSEntity::InitDynamicsFromRAM(uint8_t *data, size_t size) {
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
+    handlers["DYNM"] = std::bind(&RSEntity::parseREAL_OBJT_JETP_DYNM, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
 }
 
 BoudingBox *RSEntity::GetBoudingBpx(void) { return &this->bb; }
@@ -217,6 +375,20 @@ size_t RSEntity::NumUVs(void) { return this->uvs.size(); }
 
 size_t RSEntity::NumLods(void) { return this->lods.size(); }
 
+int RSEntity::gearSteps() const {
+    if (this->chld.empty()) {
+        return 0;
+    }
+    return (std::min)(5, (int)this->chld.size() - 1);
+}
+
+RSEntity *RSEntity::gearModel(int step) const {
+    if (step < 1 || step > this->gearSteps()) {
+        return nullptr;
+    }
+    return this->chld[step]->objct;
+}
+
 size_t RSEntity::NumTriangles(void) { return this->triangles.size(); }
 
 void RSEntity::AddImage(RSImage *image) { this->images.push_back(image); }
@@ -261,6 +433,7 @@ void RSEntity::parseREAL_OBJT(uint8_t *data, size_t size) {
     handlers["DEBR"] = std::bind(&RSEntity::parseREAL_OBJT_DEBR, this, std::placeholders::_1, std::placeholders::_2);
     handlers["PODR"] = std::bind(&RSEntity::parseREAL_OBJT_PODR, this, std::placeholders::_1, std::placeholders::_2);
     handlers["DECY"] = std::bind(&RSEntity::parseREAL_OBJT_DECY, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["EJEC"] = std::bind(&RSEntity::parseREAL_OBJT_EJEC, this, std::placeholders::_1, std::placeholders::_2);
     handlers["XMIT"] = std::bind(&RSEntity::parseREAL_OBJT_XMIT, this, std::placeholders::_1, std::placeholders::_2);
     
     lexer.InitFromRAM(data, size, handlers);
@@ -354,12 +527,13 @@ void RSEntity::parseREAL_OBJT_PODR_DATA(uint8_t *data, size_t size){
     std::transform(podr_data->name.begin(), podr_data->name.end(), podr_data->name.begin(), ::toupper);
     std::string tmpname = assetsManager.object_root_path + podr_data->name + ".IFF";
     RSEntity *objct = new RSEntity();
+    this->children.push_back(objct);
     TreEntry *entry = assetsManager.GetEntryByName(tmpname);
     if (entry != nullptr) {
         objct->InitFromRAM(entry->data, entry->size, tmpname);
         podr_data->objct = objct;
     }
-    this->weaps.push_back(podr_data);
+    this->addWeapon(podr_data);
 }
 void RSEntity::parseREAL_OBJT_JETP_INFO(uint8_t *data, size_t size){}
 void RSEntity::parseREAL_OBJT_TRCR_INFO(uint8_t *data, size_t size) {
@@ -374,6 +548,7 @@ void RSEntity::parseREAL_OBJT_TRCR_INFO(uint8_t *data, size_t size) {
     info->shooter_speed_part = bs.ReadFixedFloatLE();
     info->unknown8 = bs.ReadUShort();
     info->damage_factor = bs.ReadUShort();
+    delete this->tracer_info;
     this->tracer_info = info;
 }
 void RSEntity::parseREAL_OBJT_MISS_EXPL(uint8_t *data, size_t size){}
@@ -382,7 +557,13 @@ void RSEntity::parseREAL_OBJT_MISS_TRGT(uint8_t *data, size_t size){}
 void RSEntity::parseREAL_OBJT_MISS_SMOK(uint8_t *data, size_t size) {
     this->smoke = readObjectSmoke(data, size);
 }
-void RSEntity::parseREAL_OBJT_MISS_DAMG(uint8_t *data, size_t size){}
+void RSEntity::parseREAL_OBJT_MISS_DAMG(uint8_t *data, size_t size){
+    if (size < 2) {
+        return;
+    }
+    ByteStream stream(data, size);
+    this->contact_damage = stream.ReadUShort();
+}
 void RSEntity::parseREAL_OBJT_MISS_WDAT(uint8_t *data, size_t size){
     WDAT *wdat = new WDAT();
     ByteStream bs(data, size);
@@ -398,6 +579,7 @@ void RSEntity::parseREAL_OBJT_MISS_WDAT(uint8_t *data, size_t size){
     wdat->tracking_cone = bs.ReadByte();
     wdat->effective_range = bs.ReadInt32LE();
     wdat->fire_interval = (float) bs.ReadInt32LE() / 256.0f;
+    delete this->wdat;
     this->wdat = wdat;
 }
 void RSEntity::parseREAL_OBJT_MISS_DATA(uint8_t *data, size_t size){
@@ -407,12 +589,17 @@ void RSEntity::parseREAL_OBJT_MISS_DATA(uint8_t *data, size_t size){
     this->missile_fuse_radius = bs.ReadUShort();
 }
 void RSEntity::parseREAL_OBJT_BOMB_DATA(uint8_t *data, size_t size) {
-    // PlayerComponent_LoadFieldsWithRetry_9FAD0 lit 5 octets sans borne de chunk : le DATA de la GBU-15 n'en a que 3
-    ByteStream bs(data, 5);
+    const int16_t lock_cone_rate_after_chunk = 0x4600;
+    ByteStream bs(data, size);
     this->bomb_guided = bs.ReadByte();
     this->bomb_arming_delay = bs.ReadByte();
     bs.ReadByte();
-    this->bomb_lock_cone_rate = bs.ReadShort();
+    if (size >= 5) {
+        this->bomb_lock_cone_rate = bs.ReadShort();
+    } else {
+        this->bomb_lock_cone_rate = lock_cone_rate_after_chunk;
+        printf("BOMB DATA: %s, chunk de %zu octets, vitesse du cone de verrouillage lue apres le chunk comme le jeu : %d deg/s\n", this->name.c_str(), size, this->bomb_lock_cone_rate);
+    }
 }
 void RSEntity::parseREAL_OBJT_DECY(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
@@ -457,9 +644,13 @@ void RSEntity::parseREAL_OBJT_MISS_DYNM_MISS(uint8_t *data, size_t size){
     dynn_miss->acceleration = bs.ReadFixedFloatLE();
     dynn_miss->cruise_lateral = bs.ReadFixedFloatLE();
     dynn_miss->cruise_normal = bs.ReadFixedFloatLE();
+    delete this->dynn_miss;
     this->dynn_miss = dynn_miss;
 }
 void RSEntity::parseREAL_OBJT_INFO(uint8_t *data, size_t size) {}
+void RSEntity::loadWeaponLoad(uint8_t *data, size_t size) {
+    this->parseREAL_OBJT_JETP(data, size);
+}
 void RSEntity::parseREAL_OBJT_JETP(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
     this->entity_type = EntityType::jet;
@@ -560,12 +751,14 @@ void RSEntity::parseREAL_OBJT_SWPN_DATA(uint8_t *data, size_t size) {
     TreEntry *entry = assetsManager.GetEntryByName(swpn_data->weapon_name);
     if (entry != nullptr) {
         RSEntity *objct = new RSEntity();
+        this->children.push_back(objct);
         objct->InitFromRAM(entry->data, entry->size, swpn_data->weapon_name);
         swpn_data->weapon_entity = objct;
     } else {
         swpn_data->weapon_entity = nullptr;
     }
     swpn_data->launch_offset = bs.ReadInt32LE();
+    delete this->swpn_data;
     this->swpn_data = swpn_data;
 }
 void RSEntity::parseREAL_OBJT_SWPN_ALGN(uint8_t *data, size_t size) {}
@@ -580,10 +773,12 @@ void RSEntity::parseREAL_OBJT_JETP_EXPL(uint8_t *data, size_t size) {
     expl->y = bs.ReadShort();
     std::transform (tmpname.begin(), tmpname.end(), tmpname.begin(), ::toupper);
     expl->objct = new RSEntity();
+    this->children.push_back(expl->objct);
     TreEntry *entry = assetsManager.GetEntryByName(tmpname);
     if (entry != nullptr) {
         expl->objct->InitFromRAM(entry->data, entry->size, tmpname);
     }
+    delete this->explos;
     this->explos = expl;
 }
 void RSEntity::parseREAL_OBJT_JETP_DEBR(uint8_t *data, size_t size) {
@@ -610,6 +805,7 @@ void RSEntity::parseREAL_OBJT_JETP_DEBR(uint8_t *data, size_t size) {
         TreEntry *entry = assetsManager.GetEntryByName(tmpname);
         if (entry != nullptr) {
             debr->objct = new RSEntity();
+            this->children.push_back(debr->objct);
             debr->objct->InitFromRAM(entry->data, entry->size, tmpname);
         }
         printf("DEBRIS: %s, modele %s : %s, %zu images, taille %.0f\n", this->name.c_str(), tmpname.c_str(), entry != nullptr ? "trouve" : "absent", debr->objct != nullptr ? debr->objct->animations.size() : 0, debr->objct != nullptr ? debr->objct->anim_size : 0.0f);
@@ -622,6 +818,7 @@ void RSEntity::parseREAL_OBJT_JETP_DEST(uint8_t *data, size_t size) {
     std::transform(tmpname.begin(), tmpname.end(), tmpname.begin(), ::toupper);
     this->destroyed_object_name = assetsManager.object_root_path + tmpname + ".IFF";
     RSEntity *objct = new RSEntity();
+    this->children.push_back(objct);
     TreEntry *entry = assetsManager.GetEntryByName(this->destroyed_object_name);
     if (this->destroyed_object_name == name) {
         entry = nullptr;
@@ -653,6 +850,7 @@ void RSEntity::parseREAL_OBJT_JETP_CHLD(uint8_t *data, size_t size) {
         chld->roll = bs.ReadFixedFloatLE();
         chld->yaw = bs.ReadFixedFloatLE();
         RSEntity *objct = new RSEntity();
+        this->children.push_back(objct);
         
         TreEntry *entry = assetsManager.GetEntryByName(chld->name);
         if (entry != nullptr) {
@@ -687,11 +885,20 @@ void RSEntity::parseREAL_OBJT_JETP_DAMG(uint8_t *data, size_t size) {
 
         lexer.InitFromRAM(data, size, handlers);
     } else {
-        ByteStream bs(data, size);
-        this->health = bs.ReadByte();
+        this->readDamagePoints(data, size);
     }
 }
-void RSEntity::parseREAL_OBJT_JETP_EJEC(uint8_t *data, size_t size) {}
+void RSEntity::readDamagePoints(uint8_t *data, size_t size) {
+    if (size < 2) {
+        return;
+    }
+    ByteStream stream(data, size);
+    this->health = stream.ReadUShort();
+    this->indestructible = this->health == 65535;
+}
+void RSEntity::parseREAL_OBJT_JETP_EJEC(uint8_t *data, size_t size) {
+    this->eject_seat.assign((const char *)data, strnlen((const char *)data, size));
+}
 void RSEntity::parseREAL_OBJT_JETP_SIGN(uint8_t *data, size_t size) {
     if (size < 3)
         return;
@@ -700,6 +907,7 @@ void RSEntity::parseREAL_OBJT_JETP_SIGN(uint8_t *data, size_t size) {
     radar_signature->unknown1 = bs.ReadByte();
     radar_signature->unknown2 = bs.ReadByte();  
     radar_signature->unknown3 = bs.ReadByte();
+    delete this->radar_signature;
     this->radar_signature = radar_signature;
 }
 void RSEntity::parseREAL_OBJT_JETP_TRGT(uint8_t *data, size_t size) {
@@ -754,8 +962,7 @@ void RSEntity::parseREAL_OBJT_JETP_DYNM(uint8_t *data, size_t size) {
 void RSEntity::parseREAL_OBJT_JETP_DYNM_DYNM(uint8_t *data, size_t size) {
     ByteStream bs(data, size);
     if (size >= 4) {
-        bs.ReadByte();
-        this->weight_in_kg = bs.ReadInt24LEByte3();
+        this->weight_in_kg = (int32_t) bs.ReadFixedFloatLE();
     }
 }
 void RSEntity::parseREAL_OBJT_JETP_DYNM_ORDY(uint8_t *data, size_t size) {}
@@ -783,8 +990,7 @@ void RSEntity::parseREAL_OBJT_JETP_DYNM_THRS(uint8_t *data, size_t size) {
         return;
     ByteStream bs(data, size);
     if (size == 6 || size == 7 || size == 8) {
-        bs.ReadByte();
-        this->thrust_in_newton = bs.ReadInt24LEByte3();
+        this->thrust_in_newton = (int32_t) bs.ReadFixedFloatLE();
         /* octets restants (decodes cette session, cf. DATA_MODEL.md §6.2 "Poussee") :
            fraction MIL, fraction a l'altitude de reference, echelle de l'altitude de coupure */
         size_t remaining = size - 4;
@@ -830,6 +1036,7 @@ void RSEntity::parseREAL_OBJT_JETP_DYNM_JDYN(uint8_t *data, size_t size) {
     dyn->ai_engage_range = bs.ReadFixedFloatLE();
     dyn->ai_unknown_8a = bs.ReadByte();
     dyn->ai_decision_weight = bs.ReadByte();
+    delete this->jdyn;
     this->jdyn = dyn;
 }
 void RSEntity::parseREAL_OBJT_JETP_WEAP(uint8_t *data, size_t size) {
@@ -843,8 +1050,20 @@ void RSEntity::parseREAL_OBJT_JETP_WEAP(uint8_t *data, size_t size) {
     handlers["DAMG"] = std::bind(&RSEntity::parseREAL_OBJT_JETP_WEAP_DAMG, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
-void RSEntity::parseREAL_OBJT_JETP_WEAP_INFO(uint8_t *data, size_t size) {}
-void RSEntity::parseREAL_OBJT_JETP_WEAP_DCOY(uint8_t *data, size_t size) {}
+void RSEntity::parseREAL_OBJT_JETP_WEAP_INFO(uint8_t *data, size_t size) {
+    if (size < 6) {
+        return;
+    }
+    ByteStream stream(data, size);
+    this->lock_range = (float)stream.ReadInt32LE();
+    this->lock_cone = (float)stream.ReadShort();
+}
+void RSEntity::parseREAL_OBJT_JETP_WEAP_DCOY(uint8_t *data, size_t size) {
+    ByteStream stream(data, size);
+    this->chaff_count = stream.ReadUShort();
+    this->flare_count = stream.ReadUShort();
+    printf("ENTITY: DCOY paillettes %d, fusees %d\n", this->chaff_count, this->flare_count);
+}
 void RSEntity::parseREAL_OBJT_JETP_WEAP_WPNS(uint8_t *data, size_t size) {
     if (size < 10)
         return;
@@ -859,12 +1078,13 @@ void RSEntity::parseREAL_OBJT_JETP_WEAP_WPNS(uint8_t *data, size_t size) {
         std::transform(htps->name.begin(), htps->name.end(), htps->name.begin(), ::toupper);
         std::string tmpname = assetsManager.object_root_path + htps->name + ".IFF";
         RSEntity *objct = new RSEntity();
+        this->children.push_back(objct);
         TreEntry *entry = assetsManager.GetEntryByName(tmpname);
         if (entry != nullptr) {
             objct->InitFromRAM(entry->data, entry->size, tmpname);
             htps->objct = objct;
         }
-        this->weaps.push_back(htps);
+        this->addWeapon(htps);
     }
 }
 void RSEntity::parseREAL_OBJT_JETP_WEAP_HPTS(uint8_t *data, size_t size) {
@@ -875,9 +1095,9 @@ void RSEntity::parseREAL_OBJT_JETP_WEAP_HPTS(uint8_t *data, size_t size) {
     for (size_t i = 0; i < nb_hpts; i++) {
         HPTS *hpts = new HPTS();
         hpts->id = bs.ReadByte();
-        hpts->x = bs.ReadInt32LE();
-        hpts->z = bs.ReadInt32LE();
-        hpts->y = bs.ReadInt32LE();
+        hpts->x = bs.ReadFixedFloatLE();
+        hpts->z = bs.ReadFixedFloatLE();
+        hpts->y = bs.ReadFixedFloatLE();
         this->hpts.push_back(hpts);
     }
 }
@@ -894,10 +1114,10 @@ void RSEntity::parseREAL_OBJT_JETP_WEAP_DAMG_SYSM(uint8_t *data, size_t size) {
     ByteStream bs(data, size);
 
     this->life = bs.ReadShort();
-    size_t nb_sysm = (size - 2) / 18;
-    // Vie de l'avion : somme des points de ses systèmes.
+    size_t nb_sysm = this->life;
+    printf("ENTITY: SYSM %zu composants annonces, %zu enregistrements presents\n", nb_sysm, (size - 2) / 18);
     this->health = 0;
-    for (size_t i=0; i<nb_sysm;i++) {
+    for (size_t i = 0; i < nb_sysm; i++) {
         uint16_t pv = bs.ReadShort();
         std::string sub_system = bs.ReadString(8);
         std::string main_system = bs.ReadString(8);
@@ -906,7 +1126,30 @@ void RSEntity::parseREAL_OBJT_JETP_WEAP_DAMG_SYSM(uint8_t *data, size_t size) {
     }
 }
 void RSEntity::parseREAL_OBJT_EXTE(uint8_t *data, size_t size) {
-    
+    if (size < 7) {
+        return;
+    }
+    ByteStream stream(data, size);
+    this->extent_radius = stream.ReadFixedFloatLE();
+    int count = stream.ReadUShort();
+    stream.ReadByte();
+    size_t offset = 7;
+    for (int i = 0; i < count && offset + 33 <= size; i++) {
+        if (stream.ReadByte() != 'B') {
+            return;
+        }
+        HitBox box;
+        std::string name = stream.ReadString(8);
+        box.zone = name.c_str();
+        for (int axis = 0; axis < 3; axis++) {
+            float first = stream.ReadFixedFloatLE();
+            float second = stream.ReadFixedFloatLE();
+            box.minimum[axis] = (std::min)(first, second);
+            box.maximum[axis] = (std::max)(first, second);
+        }
+        this->hit_boxes.push_back(box);
+        offset += 33;
+    }
 }
 void RSEntity::parseREAL_OBJT_RNWY(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
@@ -922,7 +1165,21 @@ void RSEntity::parseREAL_APPR(uint8_t *data, size_t size) {
     handlers["POLY"] = std::bind(&RSEntity::parseREAL_APPR_POLY, this, std::placeholders::_1, std::placeholders::_2);
     handlers["AFTB"] = std::bind(&RSEntity::parseREAL_APPR_POLY, this, std::placeholders::_1, std::placeholders::_2);
     handlers["ANIM"] = std::bind(&RSEntity::parseREAL_APPR_ANIM, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["DIST"] = std::bind(&RSEntity::parseREAL_APPR_DIST, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["TRCR"] = std::bind(&RSEntity::parseREAL_APPR_TRCR, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
+}
+void RSEntity::parseREAL_APPR_TRCR(uint8_t *data, size_t size) {
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
+    handlers["INFO"] = std::bind(&RSEntity::parseREAL_APPR_TRCR_INFO, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+void RSEntity::parseREAL_APPR_TRCR_INFO(uint8_t *data, size_t size) {
+    ByteStream stream(data, size);
+    this->tracer_head_color = stream.ReadByte();
+    this->tracer_tail_color = stream.ReadByte();
+    printf("ENTITY: apparence TRCR, couleurs %d et %d\n", this->tracer_head_color, this->tracer_tail_color);
 }
 void RSEntity::parseREAL_APPR_POLY(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
@@ -1001,6 +1258,9 @@ void RSEntity::parseREAL_APPR_POLY_ATTR(uint8_t *data, size_t size) {
         attr->props1 = stream.ReadByte();
         attr->props2 = stream.ReadByte();
         this->attrs[id] = attr;
+        if (attr->type == 'T' && attr->id < this->triangles.size()) {
+            this->triangles[attr->id].flags[2] = attr->props2;
+        }
         stream.ReadByte();
         stream.ReadByte();
         stream.ReadByte();
@@ -1050,7 +1310,7 @@ void RSEntity::parseREAL_APPR_POLY_TRIS_FACE(uint8_t *data, size_t size) {
     size_t numTriangle = size / 8;
     ByteStream stream(data, size);
 
-    Triangle triangle;
+    Triangle triangle{};
     for (int i = 0; i < numTriangle; i++) {
         triangle.property = stream.ReadByte();
         triangle.color = stream.ReadByte();
@@ -1071,6 +1331,20 @@ void RSEntity::parseREAL_APPR_POLY_TRIS_TXMS(uint8_t *data, size_t size) {
     lexer.InitFromRAM(data, size, handlers);
 }
 void RSEntity::parseREAL_APPR_POLY_TRIS_TXMS_INFO(uint8_t *data, size_t size) {}
+void RSEntity::guessTextureLines(const uint8_t *half, uint8_t *pixels, int width, int lines) {
+    if (!Config::instance().getBool("Video", "guess_texture_lines", true)) {
+        return;
+    }
+    const VGAPalette *palette = guessPalette(this->assetsManager);
+    if (palette == nullptr) {
+        return;
+    }
+    for (int line = 0; line < lines - 1; line++) {
+        for (int x = 0; x < width; x++) {
+            pixels[(line * 2 + 1) * width + x] = guessPixel(palette, half, width, lines, x, line);
+        }
+    }
+}
 void RSEntity::parseREAL_APPR_POLY_TRIS_TXMS_TXMP(uint8_t *data, size_t size) {
     if (size < 14)
         return;
@@ -1114,6 +1388,7 @@ void RSEntity::parseREAL_APPR_POLY_TRIS_TXMS_TXMP(uint8_t *data, size_t size) {
             memcpy(pic_data + dst_offset, temp_data + src_offset, width);
             memcpy(pic_data + dst_offset + width, temp_data + src_offset, width);
         }
+        this->guessTextureLines(temp_data, pic_data, (int)width, (int)source_height);
         if (line*2 < height) {
             // Si la hauteur cible est plus grande, remplir le reste avec des zéros
             memset(pic_data + line*2 * width, 0, (height - line*2) * width);
@@ -1128,6 +1403,9 @@ void RSEntity::parseREAL_APPR_POLY_TRIS_TXMS_TXMP(uint8_t *data, size_t size) {
         image->UpdateContent(src);
     } else {
         image->UpdateContent(src, csize);
+    }
+    if (image->flags == 1) {
+        free(pic_data);
     }
     
     AddImage(image);
@@ -1197,11 +1475,13 @@ void RSEntity::parseREAL_APPR_POLY_TRIS_TXMS_TXMA(uint8_t *data, size_t size) {
                 memcpy(pic_data + dst_offset, temp_data + src_offset, width);
                 memcpy(pic_data + dst_offset + width, temp_data + src_offset, width);
             }
+            this->guessTextureLines(temp_data, pic_data, (int)width, (int)source_height);
             if (line*2 < height) {
                 // Si la hauteur cible est plus grande, remplir le reste avec des zéros
                 memset(pic_data + line*2 * width, 0, (height - line*2) * width);
             }
             memcpy(frame_data + current_frame_index * width * height, pic_data, width * height);
+            free(pic_data);
             free(temp_data);
             char a = stream.ReadByte();
             char b = stream.ReadByte();
@@ -1359,6 +1639,12 @@ void RSEntity::parseREAL_APPR_POLY_QUAD_MAPS(uint8_t *data, size_t size) {
         this->qmapuvs.push_back(uvEntry);
     }
 }
+void RSEntity::parseREAL_APPR_DIST(uint8_t *data, size_t size) {
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
+    handlers["SHAP"] = std::bind(&RSEntity::parseREAL_APPR_ANIM_SHAP, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
 void RSEntity::parseREAL_APPR_ANIM(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
 
@@ -1380,50 +1666,32 @@ void RSEntity::parseREAL_APPR_ANIM_INFO(uint8_t *data, size_t size) {
 }
 void RSEntity::parseREAL_APPR_ANIM_SEQU(uint8_t *data, size_t size) {}
 void RSEntity::parseREAL_APPR_ANIM_SHAP(uint8_t *data, size_t size) {
-    if (size < 1)
+    if (size < 1) {
         return;
-    RSImageSet *img_set = new RSImageSet();
-    PakArchive pak;
-    uint8_t* data2 = (uint8_t*) malloc(size);
-    memcpy(data2, data, size);
-    pak.InitFromRAM("SHAPE", data2, size);
-    if (pak.IsReady()) {
-        img_set->InitFromSubPakEntry(&pak);
-    } else {
-        // Images des débris (BLDGDEB*, GENDEB*) : le premier mot n'est pas la taille du bloc, que PakArchive exige ; le jeu ne lit que
-        // la table des décalages (mot bas, octet de poids fort ignoré : 193 pour ces fichiers), comme tools/sc_data.py.
-        uint8_t *shapes = data2;
-        size_t shapes_size = size;
-        if (size > 6 && data2[0] == 'L' && data2[1] == 'Z') {
-            LZBuffer lz;
-            size_t csize = 0;
-            shapes = lz.DecodeLZW(data2 + 6, size - 6, csize);
-            shapes_size = csize;
-        }
-        if (shapes != nullptr && shapes_size >= 8) {
-            uint32_t first = (shapes[4] | shapes[5] << 8 | shapes[6] << 16) & 0x00FFFFFF;
-            size_t count = first >= 4 ? (first - 4) / 4 : 0;
-            for (size_t i = 0; i < count && 4 + 4 * i + 3 < shapes_size; i++) {
-                const uint8_t *p = shapes + 4 + 4 * i;
-                uint32_t offset = (uint32_t)(p[0] | p[1] << 8 | p[2] << 16);
-                uint32_t end = (uint32_t)shapes_size;
-                if (i + 1 < count) {
-                    const uint8_t *q = shapes + 4 + 4 * (i + 1);
-                    end = (uint32_t)(q[0] | q[1] << 8 | q[2] << 16);
-                }
-                if (offset >= shapes_size || end > shapes_size || end <= offset) {
-                    continue;
-                }
-                RLEShape *shape = new RLEShape();
-                shape->init(shapes + offset, end - offset);
-                Point2D pos = {0, 0};
-                shape->SetPosition(&pos);
-                img_set->shapes.push_back(shape);
-                img_set->sequence.push_back((int)i);
-            }
-        }
-        printf("RSEntity: %s, images d'animation lues sans la taille du bloc : %zu\n", this->name.c_str(), img_set->shapes.size());
     }
+    ByteStream bs(data, size);
+    std::vector<uint8_t> magic = bs.ReadBytes(2);
+    PakEntry entry;
+    entry.data = (uint8_t *)malloc(size);
+    memcpy(entry.data, data, size);
+    entry.size = size;
+    entry.type = 0;
+    if (magic.size() == 2 && magic[0] == 'L' && magic[1] == 'Z') {
+        free(entry.data);
+        uint32_t announced = bs.ReadUInt32LE();
+        LZBuffer lz;
+        size_t csize = 0;
+        entry.data = lz.DecodeLZW(bs.GetPosition(), size - bs.GetCurrentPosition(), csize);
+        entry.size = csize;
+        if (csize != announced) {
+            printf("RSEntity: %s, images d'animation : %zu octets decompresses, %u annonces\n", this->name.c_str(), csize, announced);
+        }
+    } else {
+        this->animation_data.push_back(entry.data);
+    }
+    RSImageSet *img_set = new RSImageSet();
+    img_set->InitFromPakEntry(&entry);
+    printf("RSEntity: %s, images d'animation : %zu images, %zu palettes\n", this->name.c_str(), img_set->sequence.size(), img_set->palettes.size());
     
     RSPalette palette;
     
@@ -1437,7 +1705,8 @@ void RSEntity::parseREAL_APPR_ANIM_SHAP(uint8_t *data, size_t size) {
         }
     }
 
-    for (auto img : img_set->shapes) {
+    for (size_t k = 0; k < img_set->sequence.size(); k++) {
+        RLEShape *img = img_set->shapes[k + 1];
         Texture *tex = new Texture();
         tex->width = img->GetWidth();
         tex->height = img->GetHeight();
@@ -1472,6 +1741,7 @@ void RSEntity::parseREAL_APPR_ANIM_SHAP(uint8_t *data, size_t size) {
             dst[3] = rgba->a;
             dst += 4;
         }
+        free(imgdata);
         tex->initialized = false;
         this->animations.push_back(tex);
     }
@@ -1482,6 +1752,28 @@ void RSEntity::parseREAL_OBJT_EXPL(uint8_t *data, size_t size) {
 }
 void RSEntity::parseREAL_OBJT_OMOB(uint8_t *data, size_t size) {
     this->entity_type = EntityType::object_mobile;
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
+    handlers["DYNM"] = std::bind(&RSEntity::parseREAL_OBJT_MISS_DYNM, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+void RSEntity::parseREAL_OBJT_EJEC(uint8_t *data, size_t size) {
+    this->entity_type = EntityType::object_mobile;
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
+    handlers["DATA"] = std::bind(&RSEntity::parseREAL_OBJT_EJEC_DATA, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["DYNM"] = std::bind(&RSEntity::parseREAL_OBJT_MISS_DYNM, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+void RSEntity::parseREAL_OBJT_EJEC_DATA(uint8_t *data, size_t size) {
+    if (size < 13) {
+        return;
+    }
+    ByteStream stream(data, size);
+    this->eject_speed = stream.ReadFixedFloatLE();
+    this->release_delay = stream.ReadFixedFloatLE();
+    this->release_height = (float)stream.ReadInt32LE();
+    this->release_object.assign((const char *)data + 12, strnlen((const char *)data + 12, size - 12));
 }
 void RSEntity::parseREAL_OBJT_DEBR(uint8_t *data, size_t size) {
     this->entity_type = EntityType::debris;

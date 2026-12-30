@@ -4,6 +4,7 @@
 #include "TOKillMarksScene.h"
 #include "TOScene.h"
 #include "TOKillBoardScene.h"
+#include "TOState.h"
 
 TOGameFlow::TOGameFlow() {
     TreEntry *shapes = Assets.GetEntryByName(Assets.gameflow_root_path + "OPTSHPS2.PAK");
@@ -54,7 +55,7 @@ void TOGameFlow::playMidGame(uint8_t midGameId) {
     if (midgame_file_map.find(midGameId) != midgame_file_map.end()) {
         std::string filepath = midgame_file_map[midGameId];
         if (archive.LoadFromFile(filepath.c_str(), shots)) {
-            midgame->midgames_shots[1] = shots;
+            midgame->setShots(shots);
             for (auto shot : shots) {
                 midgame->resetShot(shot);
             }
@@ -62,7 +63,25 @@ void TOGameFlow::playMidGame(uint8_t midGameId) {
             printf("Animation loaded from %s\n", filepath.c_str());
         } else {
             printf("Failed to load animation from %s\n", filepath.c_str());
+            delete midgame;
         }
+    } else {
+        delete midgame;
+    }
+}
+
+void TOGameFlow::opPlayMidgame(EFCT *instruction) {
+    if (!this->scriptExecuting()) {
+        return;
+    }
+    this->playMidGame(instruction->value);
+    if (instruction->value == 2) {
+        printf("GAMEFLOW: PLAY_MIDGAME 2, fin de la campagne : generique puis menu\n");
+        this->playCredits(false);
+        this->isGameOver = true;
+    } else if (instruction->value == 3) {
+        printf("GAMEFLOW: PLAY_MIDGAME 3, fin de la campagne : menu sans generique\n");
+        this->isGameOver = true;
     }
 }
 
@@ -73,11 +92,7 @@ void TOGameFlow::opWeaponLoadoutAlt(EFCT *instruction) {
     }
     this->weapon_loadout_id = instruction->value;
     printf("GAMEFLOW: WEAPON_LOADOUT_ALT %d, ecran d'armement du F-22 pour %s\n", this->weapon_loadout_id, this->missionToFly != nullptr ? this->missionToFly : "(aucune mission)");
-    if (this->scen != nullptr) {
-        delete this->scen;
-        this->scen = nullptr;
-        this->zones = nullptr;
-    }
+    this->retireScene();
     this->next_miss = 0;
     if (this->gameFlowParser.game.game[this->current_miss]->scen.size() == 0) {
         this->openTest(true, "WEAPON_LOADOUT_ALT");
@@ -132,10 +147,11 @@ void TOGameFlow::opShowKillMarksAlt(EFCT *instruction) {
     }
 }
 
-// Copie de SCGameFlow::loadGame : fichier de Tactical Operations (SCState::LoadTO).
 void TOGameFlow::loadGame(std::string filename) {
-    GameState.LoadTO(filename);
     this->frequest->requested_file = "";
+    if (filename.empty() || !TOState::getInstance().load(filename)) {
+        return;
+    }
     this->efect = nullptr;
     this->current_miss = GameState.current_mission;
     this->next_miss = GameState.next_mission;
@@ -153,37 +169,41 @@ void TOGameFlow::loadGame(std::string filename) {
     this->runEffectAfterLoad();
     this->efect = nullptr;
     this->loadMiss();
+    this->autoSave();
 }
 
-// Copie de SCGameFlow::saveGame : fichier de Tactical Operations (SCState::SaveTO).
 void TOGameFlow::saveGame(std::string filename) {
     if (filename.empty()) {
         this->frequest->requested_file = "";
         return;
     }
-    // Der Lade-Dialog listet nur .sav/.SAV: Endung ergaenzen, falls sie fehlt
-    if (filename.size() < 4 || (filename.substr(filename.size() - 4) != ".SAV" && filename.substr(filename.size() - 4) != ".sav")) {
-        filename += ".SAV";
+    if (filename.size() < 4 || (filename.substr(filename.size() - 4) != ".TO1" && filename.substr(filename.size() - 4) != ".to1")) {
+        filename += ".TO1";
     }
     GameState.current_mission = this->current_miss;
     GameState.next_mission = this->next_miss;
     GameState.current_scene = this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen]->info.ID;
 
-    GameState.SaveTO(filename);
+    TOState::getInstance().save(filename);
     this->frequest->requested_file = "";
+    this->autoSave();
+}
+
+void TOGameFlow::autoSave(void) {
+    GameState.current_mission = this->current_miss;
+    GameState.next_mission = this->next_miss;
+    GameState.current_scene = this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen]->info.ID;
+    TOState::getInstance().save(gensave_filename);
+    printf("TO GAMEFLOW: sauvegarde automatique %s, mission %d, mission suivante %d, ecran %d\n", gensave_filename.c_str(), GameState.current_mission, GameState.next_mission, GameState.current_scene);
 }
 
 // Copie de SCGameFlow::createScen : écran de Tactical Operations (TOScene).
 void TOGameFlow::createScen() {
-    if (this->zones != nullptr) {
-        this->zones->clear();
-    }
+    this->clearSceneZones();
 
     if (this->gameFlowParser.game.game[this->current_miss]->scen.size() > 0) {
         uint8_t optionScenID = this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen]->info.ID;
-        if (this->scen != nullptr) {
-            // delete this->scen;
-        }
+        this->retireScene();
         this->scen = new TOScene(&this->optShps, &this->optPals, &this->optShps2, &this->optPals2);
         this->zones = this->scen->init(
             this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen],
@@ -194,10 +214,7 @@ void TOGameFlow::createScen() {
 
 // Copie de SCGameFlow::lookAtKillBoard : indicatifs de Tactical Operations (TOKillBoardScene).
 void TOGameFlow::lookAtKillBoard() {
-    this->zones->clear();
-    if (this->scen != nullptr) {
-        delete this->scen;
-    }
+    this->retireScene();
     this->scen = new TOKillBoardScene(&this->optShps, &this->optPals);
     this->zones = this->scen->init(this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen], this->optionParser.opts[30], std::bind(&TOGameFlow::returnFromScene, this, std::placeholders::_1, std::placeholders::_2));
 }

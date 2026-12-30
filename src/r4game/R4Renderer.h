@@ -27,8 +27,10 @@
 struct R4Settings {
     bool shadows = false;
     int shadowMapSize = 2048;
-    float shadowDistance = 1500;
-    bool treeShadows = false;
+    // the reach of the last cascade, in units of the game (2 = 1 m), and the maps that share it (1 to 4)
+    float shadowDistance = 30000;
+    int shadowCascades = 4;
+    bool batchShadows = false;
     bool forests = false;
     r4bridge::ForestMode forestMode = r4bridge::ForestMode::TEXTURES;
     float forestDensity = 0.2f;
@@ -101,8 +103,7 @@ class R4MapDecor;
 
 class R4Renderer : public SCRenderer {
 public:
-    // the mask of the forests, out of the shadow pass without treeShadows
-    static constexpr uint32_t kForestMask = 1u << 31;
+    static constexpr uint32_t kBatchMask = 1u << 31;
 
     R4Renderer();
     ~R4Renderer() override;
@@ -133,9 +134,7 @@ public:
     void remakeArea() {
         areaDirty_ = true;
     }
-    bool areaDirty() const {
-        return areaDirty_;
-    }
+    bool areaDirty() const;
     // changes each time the terrain is made: the graph of a mission takes the new nodes
     uint64_t areaVersion() const {
         return areaVersion_;
@@ -150,6 +149,7 @@ public:
     }
     // the frame cleared, then the sky and the clouds of the area in the next pass, as the start of renderWorldSolid
     void beginWorld(RSArea *area);
+    void showSun(Texture *image, Vector3D direction);
     // the node of an entity, made at its first use
     r4::scene::NodePtr modelOf(RSEntity *object);
     // the models of these entities made now, converted on all the cores: no conversion when they appear in flight
@@ -210,6 +210,10 @@ public:
     void clear(void) override;
     void clearDepth() override;
     void setClearColor(uint8_t red, uint8_t green, uint8_t blue) override;
+    void setCockpitModel(RSEntity *object, bool cockpit) override;
+    void forgetObjects() override;
+    void forgetObject(RSEntity *object) override;
+    void setCockpitAmbient(float ambient) override;
     void setObjectLight(int ambient_weight, int light_weight, int c0, int c1, int c2) override;
 
     void bindCameraProjectionAndViewViewport(int32_t viewportW, int32_t viewportH, float verticalOffset) override;
@@ -243,10 +247,11 @@ public:
     void drawTriangles(const EffectVertex *vertices, size_t count, unsigned int texture, BlendMode blend, bool depthWrite = false) override;
     void drawTracer(Vector3D pos, Vector3D velocityDir, float length, float pixelWidth, Vector3D color, float alpha) override;
     void drawTexturedQuad(Vector3D pos, Vector3D orientation, std::vector<Vector3D> quad, Texture *tex) override;
+    void drawLitTexturedQuad(Vector3D pos, Vector3D orientation, Vector3D ajustement, std::vector<Vector3D> quad, Texture *tex) override;
     void renderEllipsoid(float cx, float cy, float cz, float rx, float ry, float rz, int rings, int slices, float r, float g, float b, float baseAlpha) override;
     void renderClouds(RSArea *area) override;
     void renderLineCube(Vector3D position, int32_t size) override;
-    void renderBBox(Vector3D position, Point3D min, Point3D max) override;
+    void renderBBox(Vector3D position, Vector3D orientation, Point3D min, Point3D max) override;
 
     unsigned int createTexture(int w, int h, const unsigned char *rgba, bool repeatT) override;
     void createTextureInGPU(Texture *texture) override;
@@ -285,6 +290,7 @@ private:
         bool alphaTest = false;
         r4::assets::Primitive primitive = r4::assets::Primitive::TRIANGLES;
         int order = 0;
+        bool lit = false;
         bool operator<(const BatchKey &o) const;
     };
     // the camera, the viewport and the target of a pass
@@ -296,6 +302,11 @@ private:
     };
     struct Item {
         r4::scene::NodePtr node;
+        r4::Mat4 world;
+    };
+    struct LitQuad {
+        BatchKey key;
+        std::vector<r4::assets::Vertex> vertices;
         r4::Mat4 world;
     };
     struct TextureEntry {
@@ -333,16 +344,32 @@ private:
     void addStats(const r4::render::RenderStats &s);
     std::shared_ptr<r4::assets::Model> convert(RSEntity *object);
     r4::scene::NodePtr upload(RSEntity *object, const std::shared_ptr<r4::assets::Model> &model);
+    r4::scene::NodePtr stillModelOf(RSEntity *object);
     r4bridge::Lighting objectLighting() const;
+    r4bridge::Lighting cockpitLighting() const;
     void applyTerrainLod();
 
     std::unique_ptr<r4::render::Renderer> renderer_;
     std::unordered_map<RSEntity *, r4::scene::NodePtr> models_;
+    std::unordered_map<RSEntity *, r4::scene::NodePtr> stillModels_;
+    struct ObjectTexture {
+        std::weak_ptr<r4::render::MaterialInstance> material;
+        r4::gpu::TextureHandle textured;
+        r4::gpu::TextureHandle plain;
+    };
+    std::vector<ObjectTexture> objectTextures_;
+    std::map<uint32_t, r4::gpu::TextureHandle> plainTextures_;
+    bool objectsTextured_ = true;
+    r4::gpu::TextureHandle plainTexture(uint32_t rgba);
+    void registerObjectTextures(r4::scene::Node &node, const r4::assets::Model &model);
+    void applyObjectTextures();
+    void dropDeadModels();
     // a Switch for each entity that has a model in ./assets/DATA/OBJECTS: child 0 the model of the game, child 1 the other
     std::vector<std::weak_ptr<r4::scene::Switch>> replacements_;
     std::unordered_set<RSEntity *> unshadowed_;
     std::unordered_set<RSEntity *> metal_;
     bool areaDirty_ = false;
+    uint32_t terrainVersion_ = 0;
     uint64_t areaVersion_ = 0;
     // the soft sprites on the puffs of the clouds lit by the sun, drawn facing the camera at each frame up to 70 km
     struct CloudSprite {
@@ -372,6 +399,7 @@ private:
     std::vector<r4::Mat4> stack_{r4::Mat4(1.0f)};
     View view_;
     std::vector<Item> items_;
+    std::vector<LitQuad> litQuads_;
     std::vector<r4::scene::NodePtr> scenes_;
     std::map<BatchKey, std::vector<r4::assets::Vertex>> batches_;
     std::map<BatchKey, std::shared_ptr<r4::render::MaterialInstance>> materials_;
@@ -385,6 +413,11 @@ private:
     std::map<BatchKey, Stream> streams_;
     bool skyShown_ = false;
     r4::scene::NodePtr sky_;
+    bool sunShown_ = false;
+    r4::scene::NodePtr sun_;
+    r4::gpu::TextureHandle sunTexture_;
+    Texture *sunImage_ = nullptr;
+    Vector3D sunDirection_{0.0f, 1.0f, 0.0f};
     std::shared_ptr<r4::scene::Group> skyPlace_;
     std::shared_ptr<r4::scene::Group> root_;
     std::vector<std::shared_ptr<r4::scene::Group>> places_;

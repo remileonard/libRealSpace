@@ -44,3 +44,16 @@ private:
     // caméra recule — propre à cette classe, SCOrbitCamera n'en sait rien.
     SCMissionActors *aimTarget{nullptr};
 };
+
+class SCPadlockCamera : public SCTargetCamera {
+public:
+    SCPadlockCamera(const RSCameraDef *def, RSArea *area) : SCTargetCamera(def), area(area) {}
+
+    float fov() const override;
+    void activate(SCMissionActors *subject, SCMissionActors *target) override;
+    void tick(float dt, Vector3D &out_pos, Vector3D &out_aim, Vector3D &out_up) override;
+
+private:
+    RSArea *area;
+    SCMissionActors *other{nullptr};
+};

@@ -110,22 +110,15 @@ const char *const STRUCTURE_COMPONENTS[] = {
 const size_t STRUCTURE_COMPONENT_COUNT = 6;
 }
 
-WOGPlane::WOGPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, float ELEVF_CSTE, float ROLLFF_CSTE, float s, float W, float fuel_weight, float Mthrust, float b, float ie_pi_AR, int MIN_LIFT_SPEED, RSArea *area, float x, float y, float z)
-    : SCJetpPlane(LmaxDEF, LminDEF, Fmax, Smax, ELEVF_CSTE, ROLLFF_CSTE, s, W, fuel_weight, Mthrust, b, ie_pi_AR, MIN_LIFT_SPEED, area, x, y, z) {
+WOGPlane::WOGPlane(RSArea *area, MISN_PART *part) : SCJetpPlane(area, part) {
     for (int i = 0; i < GUN_KINDS; i++) {
         this->gun_heat[i] = GUN_HEAT_MIN;
         this->gun_jammed[i] = false;
     }
+    this->loadFromWOGEntity();
 }
 
 void WOGPlane::loadFromWOGEntity() {
-    if (this->wog_loaded) {
-        return;
-    }
-    if (this->object == nullptr || this->object->entity == nullptr) {
-        return;
-    }
-    this->loadFromEntity();
     WOGEntity *entity = dynamic_cast<WOGEntity *>(this->object->entity);
     if (entity == nullptr || entity->wog_jdyn == nullptr) {
         printf("WOGPlane: %s sans JDYN de Wings of Glory\n", this->object->member_name.c_str());
@@ -150,10 +143,10 @@ void WOGPlane::loadFromWOGEntity() {
 
 // vitesse où la portance à l'incidence de décrochage (champs 8, 17 et 18 de JDYN) égale le poids, à l'altitude de l'avion
 float WOGPlane::stallSpeed() {
-    this->loadFromWOGEntity();
     if (!this->wog_loaded) {
         return 0.0f;
     }
+    this->updateMass();
     float stall = (float)this->wog_jdyn->stall_alpha_deg;
     float coefficient = this->wog_jdyn->lift_slope * stall + this->wog_jdyn->lift_at_zero;
     float speed = sqrtf(2.0f * this->mass_kg * G_SI / (this->airDensity(this->y) * coefficient * this->wog_gain_wing));
@@ -845,6 +838,43 @@ void WOGPlane::checkStatus() {
     }
 }
 
+void WOGPlane::updateVelocity() {
+    float dt = GameTimer::getInstance().getDeltaTime();
+    if (dt <= 0.0f) {
+        dt = 1.0f / 30.0f;
+    }
+    if (this->on_ground && this->status > MEXPLODE) {
+        this->acceleration.x = 0.0f;
+        float pitchRad = tenthOfDegreeToRad(this->pitch);
+        float cosPitch = cosf(pitchRad);
+        if (cosPitch == 0.0f) {
+            cosPitch = 0.0001f;
+        }
+        float floorVy = this->vz * sinf(pitchRad) / cosPitch;
+        if (this->vy + this->acceleration.y * dt < floorVy) {
+            this->acceleration.y = (floorVy - this->vy) / dt;
+        }
+    }
+    Matrix rot = this->ptw;
+    rot.v[3][0] = 0.0f;
+    rot.v[3][1] = 0.0f;
+    rot.v[3][2] = 0.0f;
+    this->velocity += this->acceleration.transformPoint(rot) * dt;
+}
+
+void WOGPlane::rotateAttitude(float pitch_rad, float yaw_rad, float roll_rad, float dt) {
+    if (pitch_rad != 0.0f) {
+        this->ptw.rotateM(pitch_rad, 1, 0, 0);
+    }
+    if (yaw_rad != 0.0f) {
+        this->ptw.rotateM(yaw_rad, 0, 1, 0);
+    }
+    if (roll_rad != 0.0f) {
+        this->ptw.rotateM(roll_rad, 0, 0, 1);
+    }
+    this->attitude = this->ptw;
+}
+
 void WOGPlane::burnFuelAndOil(float dt) {
     if (this->fuel_kg > 0.0f && this->oil > 0.0f) {
         float burn = 0.0f;
@@ -869,7 +899,6 @@ void WOGPlane::burnFuelAndOil(float dt) {
 }
 
 void WOGPlane::Simulate() {
-    this->loadFromWOGEntity();
     if (this->isPlayer()) {
         this->readFlightOptions();
     }
@@ -894,6 +923,7 @@ void WOGPlane::Simulate() {
 void WOGPlane::InitLoadout() {
     std::vector<HPTS *> &hardpoints = this->object->entity->hpts;
     std::vector<RSEntity::WEAPS *> &weapons = this->object->entity->weaps;
+    this->clearLoadout();
     this->weaps_load.resize(hardpoints.size());
     for (size_t i = 0; i < this->weaps_load.size(); i++) {
         this->weaps_load[i] = nullptr;
@@ -932,7 +962,7 @@ int WOGPlane::loadStation(size_t hardpoint, RSEntity::WEAPS *weapon) {
     station->nb_weap = loaded;
     station->hpts_type = type;
     station->name = weapon->name;
-    station->position = Vector3D((float)this->object->entity->hpts[hardpoint]->x, (float)this->object->entity->hpts[hardpoint]->y, (float)this->object->entity->hpts[hardpoint]->z);
+    station->position = Vector3D(this->object->entity->hpts[hardpoint]->x, this->object->entity->hpts[hardpoint]->y, this->object->entity->hpts[hardpoint]->z);
     station->hud_pos.x = 0;
     station->hud_pos.y = 0;
     this->weaps_load[hardpoint] = station;
@@ -1106,7 +1136,7 @@ void WOGPlane::launchWOG(int hardpoint, SCMissionActors *target, SCMission *miss
         station->nb_weap--;
     }
     projectile->obj = weaponObject;
-    Vector3D local(station->position.z / 256.0f, station->position.y / 256.0f, station->position.x / 256.0f);
+    Vector3D local(station->position.z, station->position.y, station->position.x);
     Matrix orientation;
     orientation.Identity();
     orientation.rotateM(tenthOfDegreeToRad(this->yaw + 900.0f), 0, 1, 0);

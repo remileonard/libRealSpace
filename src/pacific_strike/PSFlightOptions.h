@@ -31,7 +31,6 @@ protected:
         ACTION_ACE,
         ACTION_VETERAN,
         ACTION_ROOKIE,
-        ACTION_CALIBRATE,
         ACTION_SAVE,
         ACTION_EXIT
     };

@@ -112,9 +112,10 @@ struct GroundOpsState {
     Vector3D axis{0.0f, 0.0f, 1.0f};
     Vector3D origin{0.0f, 0.0f, 0.0f};
     Vector3D landing_target{0.0f, 0.0f, 0.0f};
-    Vector3D landing_dir{0.0f, 0.0f, 0.0f};
+    Vector3D approach_heading{0.0f, 0.0f, 0.0f};
     float landing_speed{0.0f};
-    float landing_duration{0.0f};
+    float approach_speed{0.0f};
+    float approach_braking{0.0f};
     float landing_pitch{0.0f};
     int landing_counter{0};
     bool landing_leveled{false};
@@ -189,12 +190,19 @@ public:
 
     virtual bool acquireBestThreat(bool allow_new_target);
     void onObjectiveSet(bool assigned);
+    SCMissionActors *wing_lead{nullptr};
+    void setHuntArea(uint8_t center_spot, uint8_t settings_spot);
+    void setNavAltitude(float altitude);
+    void setNavSpeed(float speed);
+    void setLeader(SCMissionActors *leader);
+    void setWingLead(SCMissionActors *lead);
     char decision[480]{};           // chemin de decision du dernier tick (trace de DebugStrike)
     char tournament_scores[160]{};  // dernier tournoi : identifiant:note des candidats retenus
     void decide(const char *format, ...);
     std::string behaviorLabel();
     virtual bool say(uint8_t message, bool urgent);
     virtual void noteHit(SCSimulatedObject *weapon, SCMissionActors *shooter);
+    virtual void planeDestroyed();
 
 protected:
     SCMissionActors *owner{nullptr};
@@ -221,7 +229,8 @@ protected:
     int last_weapon_mask{-1};
     int burst_remaining{0};                      // entite+0x280
     uint16_t last_fired_weapon{0};               // entite+0x10D
-    int last_fire_second{0};                     // entite+0x109
+    float last_fire_time{-100.0f};
+    float last_decoy_attempt{-1000.0f};
     SCMissionActors *station_tracked{nullptr};   // point d'emport engage +0x0D : objet suivi
     bool selector_ran{false};                    // bit 2 de +0x28B
     bool escort_leader_free{false};              // bit 1 de +0x28B : pose par l'ailier, leader non engage
@@ -240,6 +249,10 @@ protected:
     virtual bool combatStep(bool ground_allowed);
     bool destroyTargetOrder(uint8_t arg);
     bool takeoffOrder();
+    bool onGlidePath();
+    void flyLandingApproach();
+    bool flyGlide();
+    void startGlide();
     bool landingOrder(uint8_t approach_spot, uint8_t touchdown_spot);
     bool defendTargetOrder(uint8_t arg);
     bool followAllyOrder(uint8_t arg);
@@ -279,6 +292,7 @@ protected:
     void maneuverSpeed(float wanted);
     virtual void speedThrottle(float wanted);
     bool ejectDecision(int mode);
+    virtual void abandonPlane(float damage);
     virtual bool runReflexes();
     bool scanCollisionThreats();
     virtual bool collisionCourse(SCMissionActors *other);
@@ -296,7 +310,7 @@ protected:
     void leaveFight();
     SCMissionActors *playerActor();
     SCMissionActors *leaderActor();
-    bool engageAttackerReaction();
+    virtual bool engageAttackerReaction();
     void abandonNavigation();
     void wander();
     void resetGroundAttack(bool finished);
@@ -311,6 +325,9 @@ protected:
     ThreatScore scoreAirCandidate(SCMissionActors *candidate, Vector3D delta);
     ThreatScore scoreGroundCandidate(SCMissionActors *candidate, Vector3D delta);
     ThreatScore scoreMissile(SCSimulatedObject *missile);
+    std::vector<SCSimulatedObject *> incomingMissiles();
+    int missilesInFlight(const std::vector<SCSimulatedObject *> &shots);
+    void collectIncomingMissiles(const std::vector<SCSimulatedObject *> &shots, std::vector<SCSimulatedObject *> &missiles);
     bool executeGoalAction();
     bool tryWanderRandom();
     Vector3D runwayAxis(Vector3D direction);
@@ -335,6 +352,7 @@ protected:
     bool returnToBase(Vector3D point, Vector3D velocity);
     bool navSolutionToPoint();
     bool flyToWaypointOrder(uint8_t point_spot, uint8_t velocity_spot);
+    bool flyToAreaCenterOrder(uint8_t area_id, uint8_t velocity_spot);
     bool defendAreaOrder(uint8_t arg);
     bool defendExec();
     int opposingCampAlive();

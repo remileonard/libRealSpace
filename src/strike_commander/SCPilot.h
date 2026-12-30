@@ -134,7 +134,7 @@ public:
     SCPlane* plane{nullptr};
     SCMissionActors *actor{nullptr};
     SCPilot();
-    ~SCPilot();
+    virtual ~SCPilot();
     void SetTargetWaypoint(Vector3D waypoint);
     void SetAttitudeError(float heading_error_deg, float pitch_error_deg, float deadband_deg);
     void SetGuidanceDirection(Vector3D direction);

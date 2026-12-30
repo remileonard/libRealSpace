@@ -11,6 +11,8 @@ public:
     WOGBrain(SCMissionActors *owner);
     bool say(uint8_t message, bool urgent) override;
     void noteHit(SCSimulatedObject *weapon, SCMissionActors *shooter) override;
+    void planeDestroyed() override {}
+    void abandonPlane(float damage) override;
     void radioEvents() override;
 
 protected:

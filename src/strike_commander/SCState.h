@@ -24,6 +24,10 @@ struct MISN_TRAINING {
     uint8_t pilot_level{ 0 };
 };
 
+enum MissionExitCode : uint8_t {
+    MISSION_EXIT_PLAYER_DEAD = 2,
+    MISSION_EXIT_ABORTED = 5
+};
 struct MissionReport {
     uint8_t exit_code{0};                                                    // EXIT (2 = joueur mort)
     std::string mission_name;                                                // INFO
@@ -44,6 +48,8 @@ public:
     std::unordered_map<uint8_t, bool> mission_flyed_success;
     std::vector<int64_t> missions_flags;
     std::unordered_map<uint8_t, std::uint8_t> weapon_load_out;
+    uint16_t chaff_load_out{30};
+    uint16_t flare_load_out{30};
     std::unordered_map<uint8_t, bool> aircraftHooks;
     std::unordered_map<uint8_t, std::unordered_map<uint8_t, int16_t>> kill_board;
     std::unordered_map<uint8_t, uint8_t> pilot_roaster;
@@ -64,6 +70,8 @@ public:
     std::string player_callsign;
     std::string player_firstname;
     std::string wingman;
+    std::string wingman_second;
+    std::string wingman_third;
     int32_t score{0};
     int32_t ground_kills{0};
     int32_t air_kills{0};
@@ -93,10 +101,8 @@ public:
 
 
     SCState();
-    void Load(std::string filename);
+    bool Load(std::string filename);
     void Save(std::string filename);
-    // Fichier de partie de Tactical Operations (598 octets).
-    void LoadTO(std::string filename);
-    void SaveTO(std::string filename);
+    bool checkVersion(std::string filename);
     void Reset();
 };

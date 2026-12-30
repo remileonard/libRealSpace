@@ -94,34 +94,32 @@ void PSFlightOptions::init() {
     distance.push_back(" Near");
 
     // GAMEPLAY OPTIONS
-    this->addSwitch(50, 42, 110, "Unlimited Ammo", 41);
-    this->addList(50, 52, 110, "Enemy AI:", 45, skill);
-    this->addSwitch(50, 62, 110, "Easy Gun Hits", 42);
-    this->addSwitch(50, 72, 110, "Palette Effects", 48);
-    this->addSwitch(50, 82, 110, "Midair Collisions", 38);
-    this->addSwitch(50, 92, 110, "Easy Landings", 37);
-    this->addList(50, 102, 110, "Flight Model:", 35, skill);
-    this->addSwitch(50, 112, 113, "Auto Camera Switch:", 52);
+    this->addSwitch(50, 42, 110, "Unlimited Ammo", PSState::OPTION_UNLIMITED_AMMO);
+    this->addList(50, 52, 110, "Enemy AI:", PSState::OPTION_ENEMY_AI, skill);
+    this->addSwitch(50, 62, 110, "Easy Gun Hits", PSState::OPTION_EASY_GUN_HITS);
+    this->addSwitch(50, 72, 110, "Palette Effects", PSState::OPTION_PALETTE_EFFECTS);
+    this->addSwitch(50, 82, 110, "Midair Collisions", PSState::OPTION_MIDAIR_COLLISIONS);
+    this->addSwitch(50, 92, 110, "Easy Landings", PSState::OPTION_EASY_LANDINGS);
+    this->addList(50, 102, 110, "Flight Model:", PSState::OPTION_FLIGHT_MODEL, skill);
+    this->addSwitch(50, 112, 113, "Auto Camera Switch:", PSState::OPTION_AUTO_CAMERA_SWITCH);
     // CONTROL OPTIONS
-    this->addList(50, 137, 110, "Flight Ctrl:", 31, flight);
-    this->addList(50, 147, 110, "Panning Ctrl:", 33, panning);
-    this->addSwitch(50, 157, 110, "Rudder Pedals", 40);
+    this->addList(50, 137, 110, "Flight Ctrl:", PSState::OPTION_FLIGHT_CONTROL, flight);
+    this->addList(50, 147, 110, "Panning Ctrl:", PSState::OPTION_PANNING_CONTROL, panning);
+    this->addSwitch(50, 157, 110, "Rudder Pedals", PSState::OPTION_RUDDER_PEDALS);
     // GRAPHICS OPTIONS
-    this->addSwitch(172, 42, 110, "Object Textures", 22);
-    this->addSwitch(172, 52, 110, "Object Shading", 21);
-    this->addList(172, 62, 110, "Object Detail ", 23, detail);
-    this->addSwitch(172, 72, 110, "Show Weapon", 39);
-    this->addSwitch(172, 82, 110, "Sky Texture", 26);
-    this->addSwitch(172, 92, 110, "Water Texture", 27);
-    this->addList(172, 102, 110, "Terrain Distance:", 29, distance);
+    this->addSwitch(172, 42, 110, "Object Textures", PSState::OPTION_OBJECT_TEXTURES);
+    this->addSwitch(172, 52, 110, "Object Shading", PSState::OPTION_OBJECT_SHADING);
+    this->addList(172, 62, 110, "Object Detail ", PSState::OPTION_OBJECT_DETAIL, detail);
+    this->addSwitch(172, 72, 110, "Show Weapon", PSState::OPTION_SHOW_WEAPON);
+    this->addSwitch(172, 82, 110, "Sky Texture", PSState::OPTION_SKY_TEXTURE);
+    this->addSwitch(172, 92, 110, "Water Texture", PSState::OPTION_WATER_TEXTURE);
+    this->addList(172, 102, 110, "Terrain Distance:", PSState::OPTION_TERRAIN_DISTANCE, distance);
     // AUDIO OPTIONS
-    this->addSwitch(172, 137, 110, "Music", 53);
-    this->addSwitch(172, 147, 110, "Sound Effects", 54);
-    this->addSwitch(172, 157, 110, "Speech", 55);
-    this->addSwitch(172, 167, 110, "Engine Sound", 57);
+    this->addSwitch(172, 137, 110, "Music", PSState::OPTION_MUSIC);
+    this->addSwitch(172, 147, 110, "Sound Effects", PSState::OPTION_SOUND_EFFECTS);
+    this->addSwitch(172, 157, 110, "Speech", PSState::OPTION_SPEECH);
+    this->addSwitch(172, 167, 110, "Engine Sound", PSState::OPTION_ENGINE_SOUND);
 
-    // Calibrate Joystick, posé à (−2, −2) de la ligne suivante de la colonne
-    this->addButton(48, 165, 110, "Calibrate Joystick", ACTION_CALIBRATE);
     // GAMEPLAY : réglages d'un coup
     this->addButton(110, 180, 50, " Ace", ACTION_ACE);
     this->addButton(160, 180, 50, " Veteran", ACTION_VETERAN);
@@ -186,17 +184,17 @@ void PSFlightOptions::applyPreset(int level) {
     PSState &state = PSState::getInstance();
     bool ace = level == 0;
     bool rookie = level == 2;
-    state.setFlightOption(37, false, ace ? 0 : 1);
-    state.setFlightOption(38, false, rookie ? 0 : 1);
-    state.setFlightOption(41, false, rookie ? 1 : 0);
-    state.setFlightOption(42, false, ace ? 0 : 1);
-    state.setFlightOption(43, false, ace ? 0 : 1);
-    state.setFlightOption(44, false, ace ? 0 : 1);
-    state.setFlightOption(45, true, level);
-    state.setFlightOption(47, false, ace ? 0 : 1);
-    state.setFlightOption(48, false, rookie ? 0 : 1);
-    state.setFlightOption(49, false, rookie ? 0 : 1);
-    state.setFlightOption(35, true, level);
+    state.setFlightOption(PSState::OPTION_EASY_LANDINGS, false, ace ? 0 : 1);
+    state.setFlightOption(PSState::OPTION_MIDAIR_COLLISIONS, false, rookie ? 0 : 1);
+    state.setFlightOption(PSState::OPTION_UNLIMITED_AMMO, false, rookie ? 1 : 0);
+    state.setFlightOption(PSState::OPTION_EASY_GUN_HITS, false, ace ? 0 : 1);
+    state.setFlightOption(PSState::OPTION_UNNAMED_43, false, ace ? 0 : 1);
+    state.setFlightOption(PSState::OPTION_UNNAMED_44, false, ace ? 0 : 1);
+    state.setFlightOption(PSState::OPTION_ENEMY_AI, true, level);
+    state.setFlightOption(PSState::OPTION_UNNAMED_47, false, ace ? 0 : 1);
+    state.setFlightOption(PSState::OPTION_PALETTE_EFFECTS, false, rookie ? 0 : 1);
+    state.setFlightOption(PSState::OPTION_UNNAMED_49, false, rookie ? 0 : 1);
+    state.setFlightOption(PSState::OPTION_FLIGHT_MODEL, true, level);
     printf("PSFlightOptions: reglages du niveau %d\n", level);
 }
 
@@ -211,13 +209,8 @@ void PSFlightOptions::runAction(Action action) {
     case ACTION_ROOKIE:
         this->applyPreset(2);
         break;
-    case ACTION_CALIBRATE:
-        // l'original ferme le panneau et lance le calibrage (byte_77718)
-        printf("PSFlightOptions: Calibrate Joystick (calibrage non implemente), panneau ferme\n");
-        this->close_requested = true;
-        break;
     case ACTION_SAVE:
-        printf("PSFlightOptions: Save Options (options.cfg non ecrit)\n");
+        PSState::getInstance().saveFlightOptions();
         break;
     case ACTION_EXIT:
         printf("PSFlightOptions: Exit Options\n");

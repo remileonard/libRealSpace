@@ -9,13 +9,16 @@
 #pragma once
 #include "../realspace/ConvAssetManager.h"
 #include "../realspace/ConvData.h"
+#include "../realspace/RSGameflow.h"
 
 class SCConvPlayer;
 class ConvFrame {
 
 public:
+    ~ConvFrame();
     RSFont *font{nullptr};
     char *text{nullptr};
+    std::string sentence;
     uint8_t textColor;
     uint8_t conversationID{0};
     enum ConvMode { CONV_WIDE, CONV_CLOSEUP, CONV_WINGMAN_CHOICE, CONV_CONTRACT_CHOICE, CONV_SHOW_TEXT };
@@ -81,6 +84,8 @@ protected:
     uint8_t wing_number{0};
     PakArchive convPak;
     PakArchive convPals;
+    std::vector<uint8_t *> unpacked_convs;
+    void releaseFrames(void);
     ConvFrame *current_frame{nullptr};
 
     virtual void CheckFrameExpired(void);
@@ -120,6 +125,12 @@ protected:
     void prepareZones(void);
     SCZone *CheckZones(void);
     std::vector<uint8_t> wing_pilots;
+    WingType wing_type{WingType::CHOSEN_ONLY};
+    std::vector<uint8_t> wing_order;
+    size_t wingOrderIndex(uint8_t pilot, size_t skip);
+    std::string wingOrderName(size_t index);
+    std::string speakerName(uint8_t speaker);
+    void applyWingType(uint8_t pilot);
     void DrawText(void);
     std::string expandTextCodes(const std::string &raw);
     int txt_color{0};

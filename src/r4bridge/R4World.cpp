@@ -629,6 +629,14 @@ std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &
             for (int k = 0; k < 3; k++) {
                 add(0, corner[k], tone, {0.0f, 0.0f});
             }
+            if (area->isTerrainFlat()) {
+                std::vector<Vertex> &vertices = meshes[0].vertices;
+                const size_t first = vertices.size() - 3;
+                r4::Vec3 sum = vertices[first].normal + vertices[first + 1].normal + vertices[first + 2].normal;
+                for (int k = 0; k < 3; k++) {
+                    vertices[first + k].normal = r4::normalize(sum);
+                }
+            }
         } else {
             for (int k = 0; k < 3; k++) {
                 add(0, corner[k], packColor(cols[k]), {0.0f, 0.0f});
@@ -675,8 +683,10 @@ std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &
         }
     };
     auto quad = [&](const MapVertex *current, const MapVertex *right, const MapVertex *bottomRight, const MapVertex *bottom) {
-        triangle(current, bottomRight, bottom, current->lowerColors, current->lowerImageID, current->lowerUV);
-        triangle(current, right, bottomRight, current->upperColors, current->upperImageID, current->upperUV);
+        const uint16_t lowerImage = area->isTextureShown(current->lowerImageID) ? current->lowerImageID : (uint16_t)TEXTURE_NONE;
+        const uint16_t upperImage = area->isTextureShown(current->upperImageID) ? current->upperImageID : (uint16_t)TEXTURE_NONE;
+        triangle(current, bottomRight, bottom, current->lowerColors, lowerImage, current->lowerUV);
+        triangle(current, right, bottomRight, current->upperColors, upperImage, current->upperUV);
         if (currentLevel != 0) {
             return;
         }
@@ -686,10 +696,10 @@ std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &
             }
         }
         if (waveMaterial[0] >= 0) {
-            if (current->lowerImageID == TEXTURE_NONE) {
+            if (lowerImage == TEXTURE_NONE) {
                 waves(current, bottomRight, bottom);
             }
-            if (current->upperImageID == TEXTURE_NONE) {
+            if (upperImage == TEXTURE_NONE) {
                 waves(current, right, bottomRight);
             }
         }
@@ -1136,12 +1146,13 @@ void blurRGB(std::vector<float> &pixels, int w, int h) {
     pixels.swap(out);
 }
 
-// a tile of a runway at size x size: its colors (a hole takes the color of the triangle), smoothed when it is noisy asphalt, enlarged,
+// a tile of a runway at size x size: its colors (a hole takes the color of the triangle and stays clear), smoothed when it is noisy asphalt, enlarged,
 // and a grain of three sizes with a speckle; the tiles with large flat areas of a light color (painted numbers) keep their sharp edges
 r4::assets::Image runwayTile(const RSImage &src, const VGAPalette &palette, const Texel &under, int size) {
     const int w = (int)src.width;
     const int h = (int)src.height;
     std::vector<float> source((size_t)w * h * 3);
+    std::vector<float> opacity((size_t)w * h);
     std::map<uint32_t, int> colors;
     for (int i = 0; i < w * h; i++) {
         const Texel &t = palette.colors[src.data[i]];
@@ -1149,6 +1160,7 @@ r4::assets::Image runwayTile(const RSImage &src, const VGAPalette &palette, cons
         source[(size_t)i * 3] = o.r / 255.0f;
         source[(size_t)i * 3 + 1] = o.g / 255.0f;
         source[(size_t)i * 3 + 2] = o.b / 255.0f;
+        opacity[(size_t)i] = t.a ? 1.0f : 0.0f;
         colors[(uint32_t)(o.r >> 2) << 12 | (uint32_t)(o.g >> 2) << 6 | (uint32_t)(o.b >> 2)]++;
     }
     int modeCount = 0;
@@ -1208,7 +1220,9 @@ r4::assets::Image runwayTile(const RSImage &src, const VGAPalette &palette, cons
             for (int c = 0; c < 3; c++) {
                 d[c] = (uint8_t)std::clamp(rgb[c] * factor * 255.0f, 0.0f, 255.0f);
             }
-            d[3] = 255;
+            const float topOpacity = opacity[(size_t)y0 * w + x0] * (1.0f - fx) + opacity[(size_t)y0 * w + x1] * fx;
+            const float bottomOpacity = opacity[(size_t)y1 * w + x0] * (1.0f - fx) + opacity[(size_t)y1 * w + x1] * fx;
+            d[3] = (uint8_t)std::lround((topOpacity * (1.0f - fy) + bottomOpacity * fy) * 255.0f);
         }
     }
     return out;
@@ -1253,6 +1267,7 @@ std::shared_ptr<r4::assets::Model> overlayModel(RSArea *area, const VGAPalette &
     }
     auto model = std::make_shared<Model>();
     model->source = "overlays";
+    const bool plain = !clearHoles && !area->areRunwaysDetailed();
 
     std::map<int, int> cellOf;
     std::vector<RSImage *> cellImage{nullptr};
@@ -1277,7 +1292,7 @@ std::shared_ptr<r4::assets::Model> overlayModel(RSArea *area, const VGAPalette &
     }
     if (hdSize >= 128 && !clearHoles) {
         // high resolution: a material for each tile (too large together in an atlas), one for the flat markings with their grain
-        auto overlayMaterial = [&](const std::string &name, int image) {
+        auto overlayMaterial = [&](const std::string &name, int image, int order) {
             Material m;
             m.name = name;
             m.shading = Shading::UNLIT;
@@ -1287,16 +1302,17 @@ std::shared_ptr<r4::assets::Model> overlayModel(RSArea *area, const VGAPalette &
             m.doubleSided = true;
             m.decal = true;
             m.alpha = AlphaMode::BLEND;
-            m.drawOrder = 1;
+            m.drawOrder = order;
             model->materials.push_back(m);
             return (int)model->materials.size() - 1;
         };
         model->images.push_back(markingGrain());
-        const int flat = overlayMaterial("runway markings", (int)model->images.size() - 1);
+        const int flat = overlayMaterial("runway markings", (int)model->images.size() - 1, 2);
         std::vector<int> cellMaterial(cellImage.size(), flat);
         for (size_t cell = 1; cell < cellImage.size(); cell++) {
             model->images.push_back(runwayTile(*cellImage[cell], palette, palette.colors[cellColor[cell] & 0xff], std::min(hdSize, 4096)));
-            cellMaterial[cell] = overlayMaterial(model->images.back().name, (int)model->images.size() - 1);
+            const int order = RSArea::isRunwayDetail((uint16_t)cellColor[cell]) ? 2 : 1;
+            cellMaterial[cell] = overlayMaterial(model->images.back().name, (int)model->images.size() - 1, order);
         }
         Node root;
         root.name = "overlays";
@@ -1311,7 +1327,13 @@ std::shared_ptr<r4::assets::Model> overlayModel(RSArea *area, const VGAPalette &
                 }
                 const AreaOverlayTriangles &tri = ov.trianles[j];
                 auto it = cellOf.find(tri.color);
-                const int cell = tri.color != PALETTE_CLEAR && it != cellOf.end() ? it->second : 0;
+                int cell = tri.color != PALETTE_CLEAR && it != cellOf.end() ? it->second : 0;
+                if (plain) {
+                    if (cell == 0 || RSArea::isRunwayDetail(tri.color)) {
+                        continue;
+                    }
+                    cell = 0;
+                }
                 const Texel &t = palette.colors[tri.color & 0xff];
                 const uint32_t color = cell == 0 ? (uint32_t)t.r | (uint32_t)t.g << 8 | (uint32_t)t.b << 16 | 0xff000000u : 0xffffffffu;
                 Mesh &mesh = meshes[cellMaterial[cell]];
@@ -1320,8 +1342,19 @@ std::shared_ptr<r4::assets::Model> overlayModel(RSArea *area, const VGAPalette &
                     Vertex v;
                     v.position = {(float)p.x, (float)p.y, (float)p.z};
                     v.normal = {0.0f, 1.0f, 0.0f};
-                    v.uv = cell == 0 ? r4::Vec2{(float)p.x * kGrainScale, (float)p.z * kGrainScale} : r4::Vec2{tri.uv[k].u / uvScale, 1.0f - tri.uv[k].v / uvScale};
+                    v.uv = cell == 0 ? r4::Vec2{(float)p.x * kGrainScale, (float)p.z * kGrainScale} : r4::Vec2{(tri.uv[k].u + 0.5f) / cellImage[cell]->width, 1.0f - (tri.uv[k].v + 0.5f) / cellImage[cell]->height};
                     v.color = color;
+                    if (plain) {
+                        float tone[4] = {
+                            0.0f,
+                            0.0f,
+                            0.0f,
+                            1.0f,
+                        };
+                        area->plainRunwayColor(tri.type, p.pad, tone);
+                        tone[3] = 1.0f;
+                        v.color = packColor(tone);
+                    }
                     mesh.vertices.push_back(v);
                     mesh.indices.push_back((uint32_t)mesh.vertices.size() - 1);
                 }
@@ -1362,8 +1395,7 @@ std::shared_ptr<r4::assets::Model> overlayModel(RSArea *area, const VGAPalette &
                 d[0] = o.r;
                 d[1] = o.g;
                 d[2] = o.b;
-                // les trous de l'image d'un cratère laissent voir le terrain ; ceux d'une piste prennent la couleur du triangle
-                d[3] = clearHoles && !t.a ? 0 : 255;
+                d[3] = t.a ? 255 : 0;
             }
         }
         if (src && scale > 1) {
@@ -1415,7 +1447,7 @@ std::shared_ptr<r4::assets::Model> overlayModel(RSArea *area, const VGAPalette &
     m.doubleSided = true;
     m.decal = true;
     m.alpha = AlphaMode::BLEND;
-    m.drawOrder = 1;
+    m.drawOrder = clearHoles ? 3 : 1;
     model->materials.push_back(m);
 
     const float kTriUvScale = uvScale;
@@ -1435,6 +1467,12 @@ std::shared_ptr<r4::assets::Model> overlayModel(RSArea *area, const VGAPalette &
             const AreaOverlayTriangles &tri = ov.trianles[j];
             auto it = cellOf.find(tri.color);
             int cell = tri.color != PALETTE_CLEAR && it != cellOf.end() ? it->second : 0;
+            if (plain) {
+                if (cell == 0 || RSArea::isRunwayDetail(tri.color)) {
+                    continue;
+                }
+                cell = 0;
+            }
             const Texel &t = palette.colors[tri.color & 0xff];
             uint32_t color = cell == 0 ? (uint32_t)t.r | (uint32_t)t.g << 8 | (uint32_t)t.b << 16 | 0xff000000u : 0xffffffffu;
             RSImage *img = cellImage[cell];
@@ -1443,8 +1481,25 @@ std::shared_ptr<r4::assets::Model> overlayModel(RSArea *area, const VGAPalette &
                 Vertex v;
                 v.position = {(float)p.x, (float)p.y, (float)p.z};
                 v.normal = {0.0f, 1.0f, 0.0f};
-                v.uv = img ? atlasUV(cell, tri.uv[k].u / kTriUvScale * img->width, tri.uv[k].v / kTriUvScale * img->height) : atlasUV(0, 64, 64);
+                if (img == nullptr) {
+                    v.uv = atlasUV(0, 64, 64);
+                } else if (clearHoles) {
+                    v.uv = atlasUV(cell, tri.uv[k].u / kTriUvScale * img->width, tri.uv[k].v / kTriUvScale * img->height);
+                } else {
+                    v.uv = atlasUV(cell, tri.uv[k].u + 0.5f, tri.uv[k].v + 0.5f);
+                }
                 v.color = color;
+                if (plain) {
+                    float tone[4] = {
+                        0.0f,
+                        0.0f,
+                        0.0f,
+                        1.0f,
+                    };
+                    area->plainRunwayColor(tri.type, p.pad, tone);
+                    tone[3] = 1.0f;
+                    v.color = packColor(tone);
+                }
                 mesh.vertices.push_back(v);
                 mesh.indices.push_back((uint32_t)mesh.vertices.size() - 1);
             }

@@ -138,6 +138,12 @@ void EnhancedStrike::afterPlaneRendered(SCPlane *plane, Vector3D position, int t
     this->updateSmoke(plane, position, now, view);
 }
 
+void EnhancedStrike::setMission(char const *missionName) {
+    this->vortices.forgetPlanes();
+    this->smoke.clear();
+    EnhancedOrbit<R4Strike>::setMission(missionName);
+}
+
 void EnhancedStrike::init() {
     SCStrike::init();
     Config &cfg = Config::getInstance();

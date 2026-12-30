@@ -298,10 +298,33 @@ r4::render::PostSettings *R4Screen::postSettings() {
     return post_ ? &post_->settings : nullptr;
 }
 
+void R4Screen::setScreenEffect(float saturation, float fade, float red, float green, float blue) {
+    effectSaturation_ = saturation;
+    effectFade_ = fade;
+    effectColor_ = r4::Vec3(red, green, blue);
+}
+
+void R4Screen::applyScreenEffect() {
+    r4::render::PostSettings &s = post_->settings;
+    s.saturation *= effectSaturation_;
+    if (effectFade_ > 0) {
+        s.fade = effectFade_;
+        s.fadeColor = effectColor_;
+    }
+}
+
 void R4Screen::beginFrame() {
     frameTarget_ = r4::gpu::RenderTargetHandle{};
+    r4::render::PostSettings user;
+    if (post_) {
+        user = post_->settings;
+        applyScreenEffect();
+    }
     const bool post = post_ && post_->active();
     postBegun_ = post;
+    if (post_ && !post) {
+        post_->settings = user;
+    }
     if (!post && !xr_) {
         return;
     }
@@ -309,6 +332,7 @@ void R4Screen::beginFrame() {
     R4Screen::countInterop();
     if (post) {
         frameTarget_ = post_->begin(this->width, this->height);
+        post_->settings = user;
     } else {
         // in VR, the frame is drawn into a target: the screen of the headset shows it
         if (!vrFrame_ || vrFrameWidth_ != this->width || vrFrameHeight_ != this->height) {
@@ -634,7 +658,10 @@ void R4Screen::refresh(void) {
         if (vrFrame_ && frameTarget_.id == vrFrame_.id) {
             device_->copyRenderTargetToWindow(vrFrame_, 0, 0, this->width, this->height);
         } else if (postBegun_) {
+            const r4::render::PostSettings user = post_->settings;
+            applyScreenEffect();
             post_->end(0, 0, this->width, this->height, this->width, this->height);
+            post_->settings = user;
         }
         device_->endGpuTimer();
         if (xr_ && vrEyesDrawn_) {
@@ -673,6 +700,7 @@ void R4Screen::refresh(void) {
     device_->endPass();
     device_->endHostInterop();
     beginFrame();
+    setScreenEffect(1, 0, 0, 0, 0);
 }
 
 void R4Screen::drawOverlay(SDL_Window *window, int pixelWidth, int pixelHeight) {

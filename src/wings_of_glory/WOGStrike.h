@@ -15,6 +15,7 @@ public:
     SCCockpit *createCockpit() override;
     SCVirtualCockpit *createVirtualCockpit(SCCockpit *cockpit) override;
     SCFlightOptions *createFlightOptions() override;
+    bool hasTargetLock() override { return false; }
 
 protected:
     SCMission *createMission(char const *missionName) override;

@@ -54,21 +54,6 @@ std::shared_ptr<r4::scene::LOD> rangeOf(r4::scene::Group &node) {
     return lod;
 }
 
-// the height of the origin of a plane above the bottom of its body and of its wheels down (the last child of the wheels, as
-// SCPlane::wheel_index at 5): the physics puts its origin on groundlevel
-float clearanceOf(const RSEntity *entity) {
-    float lowest = 0.0f;
-    for (const Point3D &v : entity->vertices) {
-        lowest = std::min(lowest, v.y);
-    }
-    const size_t wheels = std::min<size_t>(5, entity->chld.size() > 0 ? entity->chld.size() - 1 : 0);
-    if (wheels > 0 && entity->chld[wheels]->objct != nullptr) {
-        for (const Point3D &v : entity->chld[wheels]->objct->vertices) {
-            lowest = std::min(lowest, v.y);
-        }
-    }
-    return -lowest;
-}
 
 std::shared_ptr<r4::scene::Group> group(const char *name) {
     auto g = r4::scene::make<r4::scene::Group>();
@@ -85,6 +70,21 @@ R4Renderer *activeRenderer() {
 }
 
 } // namespace
+
+// the height of the origin of a plane above the bottom of its body and of its wheels down (the last step of the gear): the physics puts its origin on groundlevel
+float clearanceOf(const RSEntity *entity) {
+    float lowest = 0.0f;
+    for (const Point3D &v : entity->vertices) {
+        lowest = std::min(lowest, v.y);
+    }
+    const RSEntity *wheels = entity->gearModel(entity->gearSteps());
+    if (wheels != nullptr) {
+        for (const Point3D &v : wheels->vertices) {
+            lowest = std::min(lowest, v.y);
+        }
+    }
+    return -lowest;
+}
 
 R4Mission::R4Mission(std::string missionName, std::unordered_map<std::string, RSEntity *> *objCache) : SCMission(missionName, objCache) {
     world_ = group("mission (libRealSpace axes)");
@@ -138,6 +138,10 @@ R4Mission::R4Mission(std::string missionName, std::unordered_map<std::string, RS
                 continue;
             }
             actor->plane->ground_clearance = clearanceOf(actor->object->entity);
+            const bool waitsForScene = actor != this->player && (actor->object->area_id != 255 || actor->object->placement != 0);
+            if (waitsForScene) {
+                continue;
+            }
             const float rest = area->getY(actor->plane->x, actor->plane->z) + actor->plane->ground_clearance;
             if (std::abs(rest - actor->plane->y) <= 10 || actor->plane->y < rest) {
                 actor->plane->y = rest;
@@ -158,6 +162,9 @@ R4Mission::R4Mission(std::string missionName, std::unordered_map<std::string, RS
             entities.push_back(entity);
             for (const RSEntity::CHLD *child : entity->chld) {
                 entities.push_back(child->objct);
+            }
+            for (int step = 1; step <= entity->gearSteps(); step++) {
+                entities.push_back(entity->gearModel(step));
             }
             if (actor->plane != nullptr) {
                 for (SCWeaponLoadoutHardPoint *hp : actor->plane->weaps_load) {
@@ -311,11 +318,7 @@ void R4Mission::updatePlane(PlanePlace &place, SCPlane *plane, SCMissionActors *
         place.node->setMatrix(radianPlacement({plane->x, plane->y, plane->z}, orientation));
     }
 
-    const int wheel = plane->getWheelIndex();
-    RSEntity *wheels = nullptr;
-    if (wheel != 0 && (int)entity->chld.size() > wheel) {
-        wheels = entity->chld[wheel]->objct;
-    }
+    RSEntity *wheels = entity->gearModel(plane->getWheelIndex());
     if (wheels != place.wheel) {
         setModel(*place.wheels, wheels);
         place.wheel = wheels;
@@ -338,7 +341,7 @@ void R4Mission::updatePlane(PlanePlace &place, SCPlane *plane, SCMissionActors *
     // the stores under the hard points, laid out as SCPlane::Render; made again only when they change
     loaded_.clear();
     for (SCWeaponLoadoutHardPoint *hp : plane->weaps_load) {
-        if (!hp || hp->hpts_type == 0) {
+        if (!this->show_weapons || !hp || hp->hpts_type == 0) {
             continue;
         }
         for (int i = 0; i < hp->nb_weap && i < 6; i++) {
@@ -350,7 +353,7 @@ void R4Mission::updatePlane(PlanePlace &place, SCPlane *plane, SCMissionActors *
     }
     place.weapons->removeAllChildren();
     for (SCWeaponLoadoutHardPoint *hp : plane->weaps_load) {
-        if (!hp || hp->hpts_type == 0) {
+        if (!this->show_weapons || !hp || hp->hpts_type == 0) {
             continue;
         }
         const float decy = hp->hpts_type == 4 ? 0.0f : 0.5f;
@@ -359,9 +362,8 @@ void R4Mission::updatePlane(PlanePlace &place, SCPlane *plane, SCMissionActors *
         for (int i = 0; i < hp->nb_weap && i < 6; i++) {
             auto slot = group("store");
             setModel(*slot, hp->objct);
-            slot->setMatrix(r4::translate({position.z / 250 + path[i].z, position.y / 250 + path[i].y, -position.x / 250 + path[i].x}));
+            slot->setMatrix(r4::translate({position.z + path[i].z, position.y + path[i].y, -position.x + path[i].x}));
             place.weapons->addChild(slot);
-            position.y -= 0.5f;
         }
     }
     place.loaded = loaded_;

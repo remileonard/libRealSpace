@@ -12,7 +12,35 @@ void missionstrtoupper(char *src) {
 
 RSMission::RSMission() { printf("CREATE MISSION\n"); }
 
-RSMission::~RSMission() {}
+RSMission::~RSMission() {
+    for (auto area : this->mission_data.areas) {
+        delete area;
+    }
+    for (auto spot : this->mission_data.spots) {
+        delete spot;
+    }
+    for (auto message : this->mission_data.messages) {
+        delete message;
+    }
+    for (auto cast : this->mission_data.casting) {
+        delete cast;
+    }
+    for (auto prog : this->mission_data.prog) {
+        delete prog;
+    }
+    for (auto part : this->mission_data.parts) {
+        delete part;
+    }
+    for (auto scene : this->mission_data.scenes) {
+        delete scene;
+    }
+    for (auto load : this->mission_data.load) {
+        delete load;
+    }
+    for (auto cache : this->mission_data.cache) {
+        delete cache;
+    }
+}
 
 MISN_PART *RSMission::getPlayerCoord() { 
     int search_id = 0;
@@ -200,8 +228,8 @@ void RSMission::parseMISN_SPOT(uint8_t *data, size_t size) {
 }
 void RSMission::parseMISN_NUMS(uint8_t *data, size_t size) {
     ByteStream stream(data, size);
-    for (int i = 0; i < size; i++) {
-        this->mission_data.nums.push_back(stream.ReadByte());
+    while (!stream.IsEndOfStream()) {
+        this->mission_data.nums.push_back(stream.ReadInt32LE());
     }
 }
 void RSMission::parseMISN_MSGS(uint8_t *data, size_t size) {
@@ -262,10 +290,14 @@ void RSMission::parseMISN_CAST(uint8_t *data, size_t size) {
 void RSMission::paseMissionScript(uint8_t *data, size_t size) {
     std::vector<PROG> *prog;
     prog = new std::vector<PROG>();
-    for (int i = 0; i < size; i=i+2) {
+    ByteStream stream(data, size);
+    if (size % 2 != 0) {
+        printf("PROG: chunk de %zu octets, dernier octet ignore\n", size);
+    }
+    for (size_t i = 0; i + 1 < size; i = i + 2) {
         PROG tmp;
-        tmp.opcode = data[i];
-        tmp.arg = data[i+1];
+        tmp.opcode = stream.ReadByte();
+        tmp.arg = stream.ReadByte();
         if (tmp.opcode == 0x00 && tmp.arg == 0x00) {
             //if (prog->size() > 0) {
                 this->mission_data.prog.push_back(prog);
@@ -275,6 +307,7 @@ void RSMission::paseMissionScript(uint8_t *data, size_t size) {
             prog->push_back(tmp);
         }
     }
+    delete prog;
 }
 void RSMission::parseMISN_PROG(uint8_t *data, size_t size) {
     this->paseMissionScript(data, size);

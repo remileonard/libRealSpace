@@ -18,6 +18,7 @@ public:
      * @param view   modelview matrix (world -> eye)
      */
     void draw(const void *key, const RSEntity *entity, const Mat4 &model, const float *view, float gLoad);
+    void forgetPlanes();
 
 private:
     struct Sample {

@@ -5,6 +5,21 @@
 #include "WOGCockpitDef.h"
 #include "WOGEntity.h"
 
+WOGCockpitDef::~WOGCockpitDef() {
+    for (auto set : this->view_images) {
+        set->releaseShapes();
+        delete set;
+    }
+    this->LGNF.releaseShapes();
+    this->LDR1.releaseShapes();
+    this->LDR2.releaseShapes();
+    for (auto instrument : this->instruments) {
+        instrument->SHAP.releaseShapes();
+        instrument->XSHP.releaseShapes();
+        delete instrument;
+    }
+}
+
 void WOGCockpitDef::parseCKPT(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
     std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
@@ -54,9 +69,9 @@ void WOGCockpitDef::parseWOGINFO(uint8_t *data, size_t size) {
 
 // ARTP : PAK, une entrée par vue, chaque entrée est un jeu d'images plein écran (Cockpit_Load_4EF9F, fonction 4F984h).
 void WOGCockpitDef::parseWOGARTP(uint8_t *data, size_t size) {
-    uint8_t *copy = (uint8_t *)malloc(size);
+    uint8_t *copy = this->newBuffer(size);
     memcpy(copy, data, size);
-    PakArchive *pak = new PakArchive();
+    PakArchive *pak = this->newArchive();
     pak->InitFromRAM("ARTP", copy, size);
     for (int i = 0; i < pak->GetNumEntries(); i++) {
         RSImageSet *set = new RSImageSet();
@@ -67,9 +82,9 @@ void WOGCockpitDef::parseWOGARTP(uint8_t *data, size_t size) {
 }
 
 void WOGCockpitDef::readImageSet(RSImageSet *set, const char *name, uint8_t *data, size_t size) {
-    uint8_t *copy = (uint8_t *)malloc(size);
+    uint8_t *copy = this->newBuffer(size);
     memcpy(copy, data, size);
-    PakArchive *pak = new PakArchive();
+    PakArchive *pak = this->newArchive();
     pak->InitFromRAM(name, copy, size);
     set->InitFromSubPakEntry(pak);
 }
@@ -157,10 +172,17 @@ void WOGCockpitDef::parseWOGREAL_OBJS(uint8_t *data, size_t size) {
     std::transform(name.begin(), name.end(), name.begin(), ::toupper);
     std::string path = this->asset_manager->object_root_path + name + ".IFF";
     TreEntry *entry = this->asset_manager->GetEntryByName(path);
+    if (entry == nullptr && name == "SE5ACPGN") {
+        printf("WOGCockpitDef: modele 3D %s introuvable, SE5APIT a la place\n", path.c_str());
+        name = "SE5APIT";
+        path = this->asset_manager->object_root_path + name + ".IFF";
+        entry = this->asset_manager->GetEntryByName(path);
+    }
     if (entry == nullptr) {
         printf("WOGCockpitDef: modele 3D %s introuvable\n", path.c_str());
         return;
     }
+    this->model_name = name;
     printf("WOGCockpitDef: modele 3D %s, entree de %zu octets, mode %d, debut %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x\n", path.c_str(), entry->size, (int)entry->unknownFlag, entry->data[0], entry->data[1], entry->data[2], entry->data[3], entry->data[4], entry->data[5], entry->data[6], entry->data[7], entry->data[8], entry->data[9], entry->data[10], entry->data[11]);
     this->REAL.OBJS = new WOGEntity();
     this->REAL.OBJS->InitFromRAM(entry->data, entry->size, path);

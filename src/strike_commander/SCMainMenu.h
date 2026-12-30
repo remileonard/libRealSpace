@@ -35,6 +35,7 @@ protected:
     virtual void OnViewObject();
     virtual void OnLoadGame();
     virtual void OnContinue(void);
+    virtual bool gensaveAvailable(void);
     SCFileRequester *frequest{nullptr};
     SCState &GameState = SCState::getInstance();
 
@@ -51,8 +52,6 @@ private:
     
     PakArchive mainMenupak;
     Point2D boardPosition;
-
-    std::string findLatestSave();
 };
 
 #endif /* defined(__libRealSpace__SCMainMenu__) */

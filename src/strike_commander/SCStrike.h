@@ -49,6 +49,9 @@ protected:
     int max_stick_y{0};
     int stick_sensitivity{1};
     int eye_y{3};
+    bool vr_flat_for_options{false};
+    bool vr_veil_active{false};
+    void drawEyeVeil(const Matrix &view);
     int radio_mission_timer{0};
     int music{2};
     
@@ -95,7 +98,7 @@ protected:
     RSArea *area;
     SCNavMap *nav_screen;
     SCPlane *player_plane;
-    SCCockpit *cockpit;
+    SCCockpit *cockpit{nullptr};
     SCPilot pilot;
     RSProf *player_prof;
     SCState &GameState = SCState::getInstance();
@@ -104,6 +107,14 @@ protected:
     SCSimulatedObject* ejected_object{nullptr};
     std::unordered_map<std::string, RSEntity *> object_cache;
     SCMissionActors *target{nullptr};
+    SCMissionActors *air_target{nullptr};
+    SCMissionActors *ground_target{nullptr};
+    bool target_domain_known{false};
+    bool player_wrecked{false};
+    bool ground_targeting{false};
+    bool auto_target{false};
+    bool target_lock_360{true};
+    bool smart_targeting{true};
     SCMission *current_mission{nullptr};
 
     Keyboard *m_keyboard{nullptr};
@@ -121,15 +132,57 @@ protected:
     void setThrottlePreset(int throttle);
     void sendCommRadioMessage(int message);
     void renderVirtualCockpit();
-    void initCockpit();
     void autopilotCompute();
+    void applyArrivalPoint(Vector3D reached);
+    bool alreadyNear(Vector3D destination);
+    Vector2D autopilotStop(Vector2D origin, Vector2D destination, float altitude);
     void findTarget();
+    virtual bool hasTargetLock() { return true; }
+    void refreshTargetOptions();
+    virtual void refreshFlightSettings();
+    bool isPlayerKilled();
+    bool isPlayerPlaneLost();
+    void checkPlayerKilled();
+    bool isGroundTargeting();
+    bool canLock(SCMissionActors *candidate, float range, float cone);
+    std::vector<SCMissionActors *> lockCandidates();
+    void setTarget(SCMissionActors *actor);
+    void updateTargetLock();
+    void viewPadlock();
+    void checkPadlockView();
+    bool isChaseView() const;
+    bool isExternalView() const;
+    bool isOutsideCockpit() const;
+    bool isActorGone(SCMissionActors *actor) const;
+    void updateCameraDistance();
+    void updateExternalOrbit(float stick_x, float stick_y);
+    void viewNextActor(bool on_ground);
+    void checkExternalView();
+    float external_linger{0.0f};
+    bool victim_view{false};
+    bool weapon_camera{false};
+    bool auto_switching{true};
+    bool terrain_in_gun_camera{true};
+    void checkAutoSwitching();
+    int view_before_action{0};
+    RSCameraType camera_before_action{RSCameraType::RSCAM_NONE};
+    bool isActionView() const;
+    void updateActionCameras();
+    void rememberView();
+    void restoreView();
+    void startExternalView();
+    void startChaseView();
+    bool isPadlockView() const;
+    bool toggleCameraOption(const char *key, bool enabled, const char *name);
+    void updateTimeScale();
+    void setTimeScale(float scale);
     void registerSimulatorInputs();
     void openFlightOptions();
+    void updateScreenEffect(Vector3D look);
     void closeFlightOptions();
     void renderFlightOptions();
     void stopAllSounds(const char *reason);
-    void endMission();
+    virtual void endMission();
     void restartMission();
     void updateEndPanel(SCFlightOptions::ExitMode mode);
 
@@ -169,6 +222,7 @@ protected:
     virtual void keyViewTarget();
     virtual void keyViewBehind();
     virtual void keyViewCockpit();
+    virtual void keyViewExternal();
     virtual void keyRadarModeToggle();
     virtual void keyViewWeapons();
     virtual void keyLookForward();
@@ -206,6 +260,7 @@ protected:
     virtual void keySpecKey1();
     virtual void keySpecKey2();
 public:
+    void initCockpit();
     float verticalOffset{0.45f};
     bool player_loadout{false};
     

@@ -37,6 +37,7 @@ private:
     void uiRequiredFlags(r4::ui::Context &gui, std::vector<REQU *> *requ);
     void uiSceneImages(r4::ui::Context &gui);
     void uiGameState(r4::ui::Context &gui);
+    void uiPacificState(r4::ui::Context &gui);
     void uiGameVariables(r4::ui::Context &gui);
     void uiContent(r4::ui::Context &gui);
     void uiLoadMiss(r4::ui::Context &gui);
@@ -51,7 +52,7 @@ private:
     SCGameFlow *flow_{ nullptr };
     r4::gpu::Device *device_{ nullptr };
     std::map<std::string, Image> images_;
-    SCScene *images_scene_{ nullptr };
+    int images_scene_{ -1 };
     bool show_load_miss_{ false };
     bool show_shots_{ false };
     bool show_conversations_{ false };

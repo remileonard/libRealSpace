@@ -9,12 +9,15 @@
 #include "../../strike_commander/SCAIBrain.h"
 #include "../../engine/gametimer.h"
 #include "../../r4game/R4Renderer.h"
+#include "../../r4game/R4Mission.h"
 #include "../../pacific_strike/PSGameFlowParser.h"
 #include "../../wings_of_glory/WOGGameFlowParser.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <set>
 #include <tuple>
 #include <unordered_map>
 #include "../../strike_commander/SCManeuvers.h"
@@ -122,50 +125,6 @@ const std::unordered_map<std::string, ImperialPlane> &imperialPlanes() {
     return planes;
 }
 
-// the planes of the window Load plane
-const char *const kPlanes[] = {
-    "747",
-    "A-10",
-    "AWACS",
-    "B-1B",
-    "C130DES",
-    "C130GRN",
-    "F-4",
-    "F-15",
-    "F-16DES",
-    "F-16GRAY",
-    "F-18",
-    "F-22",
-    "F-117",
-    "LEARJET",
-    "MIG21",
-    "MIG29",
-    "MIRAGE",
-    "SU27",
-    "TORNCG",
-    "TU-20",
-    "YF23",
-    "F4F3",
-    "TBD",
-    "SBD",
-    "TBF",
-    "HELLCAT",
-    "HELLDIVE",
-    "CORSAIR",
-    "BEARCAT",
-    "ZERO",
-    "KATETORP",
-    "VAL",
-    "CLAUDE",
-    "FRANK",
-    "JUDY",
-    "BETTY",
-    "EMILY",
-    "BAKA",
-    "F4F4",
-};
-const int kPlaneCount = 39;
-
 // the missions of Tactical Operations of the window Mission
 const char *const kToMissions[] = {
     "MISN-a1.IFF",
@@ -260,10 +219,24 @@ const r4::ui::Color kDisabled = r4::ui::Color::rgb(0.45f, 0.45f, 0.45f);
 
 } // namespace
 
-R4DebugFlight::R4DebugFlight(SCStrike *strike) : strike_(strike) {
+R4DebugFlight::R4DebugFlight(SCStrike *strike, bool countermeasures) : strike_(strike), countermeasures_(countermeasures) {
 }
 
 R4DebugFlight::~R4DebugFlight() {
+}
+
+void R4DebugFlight::ensureCountermeasures(SCPlane *plane) {
+    if (!this->countermeasures_) {
+        return;
+    }
+    if (plane->chaffs == 0) {
+        plane->chaffs = DEBUG_COUNTERMEASURES;
+        printf("R4DEBUG: aucune paillette dans l'emport, %d ajoutees\n", plane->chaffs);
+    }
+    if (plane->flares == 0) {
+        plane->flares = DEBUG_COUNTERMEASURES;
+        printf("R4DEBUG: aucune fusee dans l'emport, %d ajoutees\n", plane->flares);
+    }
 }
 
 // DebugStrike::setMission, et la carte du renderer remise à zéro : la nouvelle carte (RSArea) peut prendre l'adresse de
@@ -1535,10 +1508,14 @@ void R4DebugFlight::uiSimInfo(r4::ui::Context &gui) {
     text(gui, fmt("flight [roller:%4f, elevator:%4f, rudder:%4f]", plane->rollers, plane->elevator, plane->rudder));
     text(gui, fmt("Acceleration (vx,vy,vz) [%.3f ,%.3f ,%.3f ]", plane->vx, plane->vy, plane->vz));
     text(gui, fmt("Acceleration (ax,ay,az) [%.3f ,%.3f ,%.3f ]", plane->ax, plane->ay, plane->az));
-    text(gui, fmt("Forces : drag %.3f, gravity drag %.3f, lift drag %.3f, thrust %.3f, lift %.3f, weight %.3f", plane->drag_force, plane->gravity_drag_force, plane->lift_drag_force, plane->thrust_force, plane->lift_force, plane->gravity_force));
-    text(gui, fmt("Lift %.3f, cl %.3f, ae %.3f, cdp %.3f, titl %.3f, stall %d", plane->lift, plane->Cl, plane->ae, plane->Cdp, plane->tilt_factor, plane->wing_stall));
+    text(gui, fmt("Forces : drag %.3f, thrust %.3f, lift %.3f, weight %.3f", plane->drag_force, plane->thrust_force, plane->lift_force, plane->gravity_force));
+    text(gui, fmt("ae %.3f, stall %d", plane->ae, plane->wing_stall));
+    OldPlane *old_model = dynamic_cast<OldPlane *>(plane);
+    if (old_model != nullptr) {
+        text(gui, fmt("Gravity drag %.3f, lift drag %.3f, drag %.3f", old_model->gravity_drag_force, old_model->lift_drag_force, old_model->drag));
+        text(gui, fmt("Lift %.3f, cl %.3f, cdp %.3f, titl %.3f", old_model->lift, old_model->Cl, old_model->Cdp, old_model->tilt_factor));
+    }
     text(gui, fmt("Gravity %.3f", plane->gravity));
-    text(gui, fmt("Drag %.3f", plane->drag));
     text(gui, fmt("Inv mass %.8f", plane->inverse_mass));
     text(gui, fmt("Thrust %.3f", plane->thrust_force));
     text(gui, fmt("G-Load %.3f", plane->g_load));
@@ -1629,14 +1606,67 @@ void R4DebugFlight::uiSimConfig(r4::ui::Context &gui) {
     text(gui, fmt("target roll %.2f", this->strike_->pilot.targetRoll));
 }
 
+void R4DebugFlight::onPlaneJetp(uint8_t *data, size_t size) {
+    this->plane_has_jetp_ = true;
+}
+
+void R4DebugFlight::onPlaneObjt(uint8_t *data, size_t size) {
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
+    handlers["JETP"] = std::bind(&R4DebugFlight::onPlaneJetp, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+
+void R4DebugFlight::onPlaneReal(uint8_t *data, size_t size) {
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
+    handlers["OBJT"] = std::bind(&R4DebugFlight::onPlaneObjt, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+
+void R4DebugFlight::listGamePlanes() {
+    this->game_planes_.clear();
+    std::set<std::string> seen;
+    size_t objects = 0;
+    for (TreArchive *tre : this->strike_->Assets.tres) {
+        for (TreEntry *entry : tre->entries) {
+            std::string name = entry->name;
+            std::transform(name.begin(), name.end(), name.begin(), ::toupper);
+            size_t folder = name.find("\\OBJECTS\\");
+            if (folder == std::string::npos || name.size() < 4 || name.compare(name.size() - 4, 4, ".IFF") != 0) {
+                continue;
+            }
+            std::string label = name.substr(folder + 9, name.size() - folder - 13);
+            if (seen.count(label) > 0) {
+                continue;
+            }
+            seen.insert(label);
+            objects++;
+            this->plane_has_jetp_ = false;
+            IFFSaxLexer lexer;
+            std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
+            handlers["REAL"] = std::bind(&R4DebugFlight::onPlaneReal, this, std::placeholders::_1, std::placeholders::_2);
+            lexer.InitFromRAM(entry->data, entry->size, handlers);
+            if (this->plane_has_jetp_) {
+                this->game_planes_.push_back(label);
+            }
+        }
+    }
+    std::sort(this->game_planes_.begin(), this->game_planes_.end());
+    this->game_planes_listed_ = true;
+    printf("R4DEBUG: %zu avions (FORM JETP) parmi %zu objets du jeu\n", this->game_planes_.size(), objects);
+}
+
 // DebugStrike::loadPlane : remplace l'avion du joueur par un autre objet, avec l'un des quatre modèles de vol
 void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
-    std::vector<std::string> planes;
+    if (!this->game_planes_listed_) {
+        this->listGamePlanes();
+    }
+    std::vector<std::string> planes = this->game_planes_;
     int plane_index = -1;
-    for (int i = 0; i < kPlaneCount; i++) {
-        planes.push_back(kPlanes[i]);
-        if (this->plane_name_ == kPlanes[i]) {
-            plane_index = i;
+    for (size_t i = 0; i < planes.size(); i++) {
+        if (this->plane_name_ == planes[i]) {
+            plane_index = (int)i;
         }
     }
     if (gui.select("Plane", plane_index, planes)) {
@@ -1646,10 +1676,18 @@ void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
     sim_types.push_back("simple sim");
     sim_types.push_back("jdyn sim");
     sim_types.push_back("sgi sim");
-    sim_types.push_back("Jetp sim");
+    R4DebugGame *engine = R4DebugGame::current();
+    const R4DebugGame::Game game = engine != nullptr ? engine->game() : R4DebugGame::Game::STRIKE_COMMANDER;
+    if (game == R4DebugGame::Game::PACIFIC_STRIKE) {
+        sim_types.push_back("Pacific Strike sim");
+    } else if (game == R4DebugGame::Game::WINGS_OF_GLORY) {
+        sim_types.push_back("Wings of Glory sim");
+    } else {
+        sim_types.push_back("Strike Commander sim");
+    }
     gui.radio("##sim_type", this->sim_type_, sim_types);
     if (gui.button("Load") && this->plane_name_ != "") {
-        RSEntity *plane_to_load = new RSEntity();
+        RSEntity *plane_to_load = this->strike_->current_mission->ownEntity(this->strike_->current_mission->createEntity());
         TreEntry *entry = this->strike_->Assets.GetEntryByName(this->strike_->Assets.object_root_path + this->plane_name_ + ".IFF");
         if (entry == nullptr) {
             printf("Unable to load plane %s\n", this->plane_name_.c_str());
@@ -1665,6 +1703,8 @@ void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
         this->plane_roll_rate_max_ = plane_to_load->jdyn->rate_limit_dps;
         this->plane_pitch_rate_max_ = plane_to_load->jdyn->max_turn_rate_dps;
         SCPlane *new_plane = nullptr;
+        MISN_PART *part = this->strike_->player_plane->object;
+        part->entity = plane_to_load;
         surface = surface * 10.7639f;
         envergure = envergure * 3.28084f;
         this->plane_wing_aspect_ratio_ = (envergure * envergure) / surface;
@@ -1677,7 +1717,7 @@ void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
             surface = plane_to_load->wing_area;
             weight = (float)plane_to_load->weight_in_kg;
             fuel = (float)plane_to_load->jdyn->fuel_capacity;
-            new_plane = new SCSimplePlane(10.0f, -7.0f, 40.0f, 40.0f, twist_rate, roll_rate, surface, weight, fuel, thrust, envergure, 0.83f, 120, this->strike_->current_mission->area, this->strike_->player_plane->x, this->strike_->player_plane->y, this->strike_->player_plane->z);
+            new_plane = new SCSimplePlane(10.0f, -7.0f, 40.0f, 40.0f, twist_rate, roll_rate, surface, weight, fuel, thrust, envergure, 0.83f, 120, this->strike_->current_mission->area, part);
             new_plane->yaw = this->strike_->player_plane->azimuthf;
             break;
         case 1:
@@ -1688,7 +1728,7 @@ void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
             fuel = (float)plane_to_load->jdyn->fuel_capacity;
             twist_rate = (float)plane_to_load->jdyn->pitch_rate_limit_dps / 3.0f;
             roll_rate = (float)plane_to_load->jdyn->rate_limit_dps / 3.0f;
-            new_plane = new SCJdynPlane(plane_to_load->jdyn->max_g, -(float)plane_to_load->jdyn->max_g / 2.0f, 40.0f, 60.0f, twist_rate, roll_rate, surface, weight, fuel, thrust, envergure, plane_to_load->jdyn->induced_drag_k, (int)plane_to_load->jdyn->stall_speed_ms, this->strike_->current_mission->area, this->strike_->player_plane->x, this->strike_->player_plane->y, this->strike_->player_plane->z);
+            new_plane = new SCJdynPlane(plane_to_load->jdyn->max_g, -(float)plane_to_load->jdyn->max_g / 2.0f, 40.0f, 60.0f, twist_rate, roll_rate, surface, weight, fuel, thrust, envergure, plane_to_load->jdyn->induced_drag_k, (int)plane_to_load->jdyn->stall_speed_ms, this->strike_->current_mission->area, part);
             new_plane->yaw = this->strike_->player_plane->azimuthf;
             break;
         case 2:
@@ -1696,52 +1736,95 @@ void R4DebugFlight::uiLoadPlane(r4::ui::Context &gui) {
                 twist_rate = 30.0f;
                 roll_rate = 100.0f;
                 fuel = 0;
-                new_plane = new SCPlane(10.0f, -7.0f, 40.0f, 40.0f, twist_rate, roll_rate, surface, weight, fuel, thrust, envergure, 0.83f, 120, this->strike_->current_mission->area, this->strike_->player_plane->x, this->strike_->player_plane->y, this->strike_->player_plane->z);
+                new_plane = new OldPlane(10.0f, -7.0f, 40.0f, 40.0f, twist_rate, roll_rate, surface, weight, fuel, thrust, envergure, 0.83f, 120, this->strike_->current_mission->area, part);
             } else {
                 const ImperialPlane &plane_data = imperialPlanes().at(this->plane_name_);
-                new_plane = new SCPlane(plane_data.LmaxDef, plane_data.LminDef, plane_data.Fmax, plane_data.Fmin, plane_data.ELEVF_CSTE, plane_data.ROLLF_CSTE, plane_data.s, plane_data.W, plane_data.fuel_weight, plane_data.Mthrust, plane_data.b, plane_data.ie_pi_AR, (int)plane_data.MIN_LIFT_SPEED, this->strike_->current_mission->area, this->strike_->player_plane->x, this->strike_->player_plane->y, this->strike_->player_plane->z);
+                new_plane = new OldPlane(plane_data.LmaxDef, plane_data.LminDef, plane_data.Fmax, plane_data.Fmin, plane_data.ELEVF_CSTE, plane_data.ROLLF_CSTE, plane_data.s, plane_data.W, plane_data.fuel_weight, plane_data.Mthrust, plane_data.b, plane_data.ie_pi_AR, (int)plane_data.MIN_LIFT_SPEED, this->strike_->current_mission->area, part);
                 envergure = plane_data.b;
                 weight = plane_data.W;
                 fuel = plane_data.fuel_weight;
                 thrust = plane_data.Mthrust;
             }
             break;
-        case 3:
+        case 3: {
             thrust = (float)plane_to_load->thrust_in_newton;
-            envergure = (bb->max.z - bb->min.z) / 2.0f;
             surface = plane_to_load->wing_area;
             weight = (float)plane_to_load->weight_in_kg;
             fuel = (float)plane_to_load->jdyn->fuel_capacity;
-            twist_rate = 30.0f;
-            roll_rate = 100.0f;
-            new_plane = new SCJetpPlane(10.0f, -7.0f, 40.0f, 40.0f, twist_rate, roll_rate, surface, weight, fuel, thrust, envergure, 0.83f, 120, this->strike_->current_mission->area, this->strike_->player_plane->x, this->strike_->player_plane->y, this->strike_->player_plane->z);
-            new_plane->yaw = this->strike_->player_plane->azimuthf;
+            envergure = sqrtf(surface / ((float)M_PI * 0.83f * plane_to_load->jdyn->induced_drag_k));
+            new_plane = this->strike_->current_mission->createPlane(part);
+            printf("R4DEBUG: modele de vol du jeu (createPlane de la mission)\n");
             break;
+        }
         }
         this->plane_envergure_ = envergure;
         this->plane_thrust_ = thrust;
         this->plane_weight_ = weight;
         this->plane_fuel_ = fuel;
         new_plane->simple_simulation = false;
-        new_plane->object = this->strike_->player_plane->object;
-        new_plane->object->entity = plane_to_load;
+        new_plane->x = this->strike_->player_plane->x;
+        new_plane->y = this->strike_->player_plane->y;
+        new_plane->z = this->strike_->player_plane->z;
+        new_plane->position = Vector3D(new_plane->x, new_plane->y, new_plane->z);
         new_plane->yaw = this->strike_->player_plane->yaw;
         new_plane->pilot = this->strike_->player_plane->pilot;
+        SCPlane *previous = this->strike_->player_plane;
+        new_plane->on_ground = previous->on_ground;
+        new_plane->velocity = previous->velocity;
+        new_plane->vx = previous->vx;
+        new_plane->vy = previous->vy;
+        new_plane->vz = previous->vz;
+        new_plane->pitch = previous->pitch;
+        new_plane->roll = previous->roll;
+        new_plane->azimuthf = previous->azimuthf;
+        new_plane->elevationf = previous->elevationf;
+        new_plane->twist = previous->twist;
+        new_plane->wheels = previous->wheels;
+        new_plane->flaps = previous->flaps;
+        new_plane->spoilers = previous->spoilers;
+        new_plane->SetThrottle(previous->GetThrottle());
+        new_plane->ground_clearance = clearanceOf(plane_to_load);
+        if (previous->on_ground) {
+            float rest = this->strike_->current_mission->area->getY(new_plane->x, new_plane->z) + new_plane->ground_clearance;
+            new_plane->y = rest;
+            new_plane->object->position.y = rest;
+        }
+        printf("R4DEBUG: hauteur des roues %.2f m (avion precedent %.2f m), altitude %.2f\n", new_plane->ground_clearance, previous->ground_clearance, new_plane->y);
+        printf("R4DEBUG: etat repris de l'avion precedent : %s, vitesse %.1f (%.1f %.1f %.1f), gaz %d, train %d, volets %d, aerofreins %d, cap %.1f, tangage %.1f, roulis %.1f\n", previous->on_ground ? "au sol" : "en vol", previous->velocity.Length(), previous->vx, previous->vy, previous->vz, previous->GetThrottle(), previous->wheels, previous->flaps, previous->spoilers, previous->yaw, previous->pitch, previous->roll);
         new_plane->InitLoadout();
+        this->ensureCountermeasures(new_plane);
+        for (auto &sys : plane_to_load->sysm) {
+            for (auto &subsys : sys.second) {
+                new_plane->system_health[sys.first][subsys.first] = subsys.second;
+            }
+        }
+        SCPlane *old_plane = this->strike_->player_plane;
+        for (auto weapon : old_plane->weaps_object) {
+            this->strike_->current_mission->keepRemovedWeapon(weapon);
+        }
+        printf("R4DEBUG: ancien avion retire (%zu armes en vol retirees de la mission)\n", old_plane->weaps_object.size());
         this->strike_->player_plane = new_plane;
         this->strike_->current_mission->player->plane = this->strike_->player_plane;
-        this->strike_->cockpit->player_plane = this->strike_->player_plane;
-        this->strike_->cockpit->init();
+        this->strike_->current_mission->player->health = plane_to_load->health;
+        old_plane->weaps_object.clear();
+        delete old_plane;
+        plane_to_load->cockpit_name = this->strike_->current_mission->cockpitFor(plane_to_load, this->plane_name_);
+        this->strike_->initCockpit();
+        printf("R4DEBUG: cockpit reconstruit, %zu systemes, vie %d\n", plane_to_load->sysm.size(), (int)this->strike_->current_mission->player->health);
         printf("R4DEBUG: avion %s charge (modele de vol %s)\n", this->plane_name_.c_str(), sim_types[this->sim_type_].c_str());
+        printf("R4DEBUG: %s, masse %.1f, carburant %.1f, poussee %.1f, surface %.2f, envergure %.2f, position %.1f %.1f %.1f, cap %.1f, vitesse %.2f, cockpit %s\n", this->plane_name_.c_str(), weight, fuel, thrust, surface, envergure, new_plane->x, new_plane->y, new_plane->z, new_plane->yaw, new_plane->vz, this->strike_->cockpit->cockpit != nullptr ? "oui" : "non");
     }
     text(gui, fmt("Plane name: %s", this->plane_name_.c_str()));
     text(gui, fmt("Envergure: %.2f", this->plane_envergure_));
     text(gui, fmt("Thrust: %.2f", this->plane_thrust_));
     text(gui, fmt("Weight: %.2f", this->plane_weight_));
     text(gui, fmt("Fuel: %.2f", this->plane_fuel_));
-    text(gui, fmt("Surface: %.2f", this->strike_->player_plane->s));
+    OldPlane *old_model = dynamic_cast<OldPlane *>(this->strike_->player_plane);
+    text(gui, fmt("Surface: %.2f", old_model != nullptr ? old_model->s : this->strike_->player_plane->object->entity->wing_area));
     text(gui, fmt("Wing aspect ratio: %.2f", this->plane_wing_aspect_ratio_));
-    text(gui, fmt("Induced efficiency: %.2f", this->strike_->player_plane->ie_pi_AR));
+    if (old_model != nullptr) {
+        text(gui, fmt("Induced efficiency: %.2f", old_model->ie_pi_AR));
+    }
     text(gui, fmt("Roll rate max: %.2f", this->plane_roll_rate_max_));
     text(gui, fmt("Pitch rate max: %.2f", this->plane_pitch_rate_max_));
     text(gui, fmt("G-Load: Max %.2f, Min %.2f", this->strike_->player_plane->Lmax, this->strike_->player_plane->Lmin));
@@ -2276,7 +2359,7 @@ void R4DebugFlight::uiBrainState(r4::ui::Context &gui, SCMissionActors *actor) {
         gui.treePop();
     }
     if (gui.treeNode("Tir")) {
-        text(gui, fmt("Rafale restante %d, derniere arme %d, dernier tir a %d s", brain->burst_remaining, brain->last_fired_weapon, brain->last_fire_second));
+        text(gui, fmt("Rafale restante %d, derniere arme %d, dernier tir a %.2f s", brain->burst_remaining, brain->last_fired_weapon, brain->last_fire_time));
         text(gui, fmt("Objet suivi par le point d'emport %s", actorLabel(brain->station_tracked).c_str()));
         text(gui, fmt("Missile signale %p", (void *)brain->complained_missile));
         gui.treePop();
@@ -2302,8 +2385,8 @@ void R4DebugFlight::uiBrainState(r4::ui::Context &gui, SCMissionActors *actor) {
         vectorText(gui, "Axe", ops.axis);
         vectorText(gui, "Origine", ops.origin);
         vectorText(gui, "Point de toucher", ops.landing_target);
-        vectorText(gui, "Direction d'approche", ops.landing_dir);
-        text(gui, fmt("Vitesse %.0f, duree %.2f, assiette %.1f, compteur %d, palier %d, termine %d", ops.landing_speed, ops.landing_duration, ops.landing_pitch, ops.landing_counter, ops.landing_leveled, ops.landing_done));
+        vectorText(gui, "Cap pendant la descente", ops.approach_heading);
+        text(gui, fmt("Vitesse finale %.0f, vitesse %.0f, assiette %.1f, compteur %d, palier %d, termine %d", ops.landing_speed, ops.approach_speed, ops.landing_pitch, ops.landing_counter, ops.landing_leveled, ops.landing_done));
         gui.treePop();
     }
     if (gui.treeNode("Formation")) {
@@ -2591,8 +2674,8 @@ void R4DebugFlight::uiMissionLoading(r4::ui::Context &gui) {
         }
         gui.select("Tactical Operation", this->to_mission_index_, to_missions);
         if (gui.button("Load TO Mission")) {
-            this->strike_->Assets.navmap_filename = "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF";
-            this->strike_->Assets.navmap_add_filename = "..\\..\\DATA\\COCKPITS\\NAVMAP2.IFF";
+            this->strike_->Assets.navmap_filename = "..\\..\\DATA\\COCKPITS\\NAVMAP2.IFF";
+            this->strike_->Assets.navmap_add_filename = "";
             printf("R4DEBUG: chargement de la mission %s\n", kToMissions[this->to_mission_index_]);
             this->strike_->setMission((char *)kToMissions[this->to_mission_index_]);
         }
@@ -2831,7 +2914,7 @@ void R4DebugFlight::uiMissionPartsAndAreas(r4::ui::Context &gui) {
                     }
                     if (gui.treeNode("hpts")) {
                         for (auto hpt : part->entity->hpts) {
-                            text(gui, fmt("%d - %d %d %d", hpt->id, hpt->x, hpt->y, hpt->z));
+                            text(gui, fmt("%d - %.3f %.3f %.3f", hpt->id, hpt->x, hpt->y, hpt->z));
                         }
                         gui.treePop();
                     }

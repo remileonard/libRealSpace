@@ -380,14 +380,20 @@ bool SCAIBrain::ejectDecision(int mode) {
     if (!eject) {
         return false;
     }
-    SCMissionActors *player = this->playerActor();
-    if (player != nullptr && player->team_id == owner->team_id) {
-        this->say(9, true);
+    this->abandonPlane(damage);
+    return true;
+}
+
+void SCAIBrain::abandonPlane(float damage) {
+    if (owner->object->entity->eject_seat.empty()) {
+        this->say(10, true);
+        return;
     }
+    owner->mission->ejectPilot(owner);
+    this->say(9, true);
     printf("AI %s#%d ejects (damage %.0f%%)\n", owner->actor_name.c_str(), owner->actor_id, damage * 100.0f);
     owner->plane->ejected = true;
     owner->plane->object->alive = false;
-    return true;
 }
 
 bool SCAIBrain::tickSegment(Vector3D direction, float &segment_timer) {

@@ -17,6 +17,7 @@ public:
     
     RLEShape* GetShapeForChar(char c);
     void InitFromPAK(PakArchive* fontArchive);
+    void releaseLetters();
     
 protected:
 private:

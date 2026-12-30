@@ -49,6 +49,11 @@ void R4Strike::loadEngineVolume() {
 }
 
 SCMission *R4Strike::createMission(char const *missionName) {
+    R4Renderer *r = activeRenderer();
+    if (r != nullptr) {
+        r->useArea(nullptr);
+        printf("R4Strike: carte du renderer remise a zero avant %s\n", missionName);
+    }
     return new R4Mission(missionName, &object_cache);
 }
 
@@ -110,6 +115,9 @@ void R4Strike::renderWorld() {
     }
     // the sky, the graph of the mission and the effects of the game go in the same pass of the renderer
     r->beginWorld(this->area);
+    if (m->sun != nullptr && !m->sun->animations.empty()) {
+        r->showSun(m->sun->animations[0], m->SCMission::world->sun_position);
+    }
     r->addScene(m->world());
     r->addScene(r->cratersOf(this->area));
     // the plane of the player is in the graph; this view hides it in the cockpit
@@ -126,24 +134,19 @@ void R4Strike::renderWorld() {
             continue;
         }
         if (actor->plane != nullptr) {
-            if (!actor->plane->object->alive) {
-                actor->plane->RenderSmoke();
-            }
+            actor->plane->RenderSmoke();
             this->afterPlaneRendered(actor->plane, Vector3D(actor->plane->x, actor->plane->y, actor->plane->z), actor->plane->getThrust());
         } else if (actor->smoke != nullptr) {
             actor->smoke->render(camera->getPosition());
         }
     }
     auto &explosions = this->current_mission->explosions;
-    auto finished = [](const auto &e) {
-        return e->is_finished;
-    };
-    explosions.erase(std::remove_if(explosions.begin(), explosions.end(), finished), explosions.end());
+    this->current_mission->removeFinishedExplosions();
     for (auto expl : explosions) {
         expl->render();
     }
     Vector3D centerPoint = camera->getPosition() + camera->getForward() * 10.0f;
-    r->drawPoint(centerPoint, {0.0f, 1.0f, 0.0f}, {0, 0, 0}, {0.0f, 0.0f, 0.0f});
+    //r->drawPoint(centerPoint, {0.0f, 1.0f, 0.0f}, {0, 0, 0}, {0.0f, 0.0f, 0.0f});
     r->drawPoint(this->cockpit->targetImpactPointWorld, {0.0f, 1.0f, 1.0f}, {0, 0, 0}, {0.0f, 0.0f, 0.0f});
     for (SCSimulatedObject *shot : m->shots()) {
         if (!R4Mission::inGraph(shot)) {
@@ -160,9 +163,7 @@ void R4Strike::renderPlayerPlane() {
         SCStrike::renderPlayerPlane();
         return;
     }
-    if (!this->player_plane->object->alive) {
-        this->player_plane->RenderSmoke();
-    }
+    this->player_plane->RenderSmoke();
     this->afterPlaneRendered(this->player_plane, Vector3D(this->player_plane->x, this->player_plane->y, this->player_plane->z), this->player_plane->getThrust());
 }
 

@@ -308,7 +308,7 @@ TEST_F(ByteStreamTest, ReadFixedFloatLE_ReturnsCorrectValue_AndAdvancesPosition)
     
     EXPECT_EQ(0, stream.GetCurrentPosition());
     float result = stream.ReadFixedFloatLE();
-    EXPECT_FLOAT_EQ(5649427.0f, result); // 5649427 + 255 / 255.0 = 5649428.0
+    EXPECT_FLOAT_EQ(5649426.0f + 255.0f / 256.0f, result);
     EXPECT_EQ(4, stream.GetCurrentPosition());
 }
 
@@ -319,7 +319,7 @@ TEST_F(ByteStreamTest, ReadFixedFloatLE_WithZeroLSB_ReturnsZero_AndAdvancesPosit
     
     EXPECT_EQ(0, stream.GetCurrentPosition());
     float result = stream.ReadFixedFloatLE();
-    EXPECT_FLOAT_EQ(0.0f, result); // 0 / 255.0 = 0.0
+    EXPECT_FLOAT_EQ(0.0f, result);
     EXPECT_EQ(4, stream.GetCurrentPosition());
 }
 
@@ -330,7 +330,7 @@ TEST_F(ByteStreamTest, ReadFixedFloatLE_WithMidValue_ReturnsCorrectFraction_AndA
     
     EXPECT_EQ(0, stream.GetCurrentPosition());
     float result = stream.ReadFixedFloatLE();
-    float expected = 127.0f / 255.0f;
+    float expected = 127.0f / 256.0f;
     EXPECT_FLOAT_EQ(expected, result);
     EXPECT_EQ(4, stream.GetCurrentPosition());
 }
@@ -342,7 +342,7 @@ TEST_F(ByteStreamTest, ReadFixedFloatBE_ReturnsCorrectValue_AndAdvancesPosition)
     
     EXPECT_EQ(0, stream.GetCurrentPosition());
     float result = stream.ReadFixedFloatBE();
-    EXPECT_FLOAT_EQ(1193047.00f, result); // 1193047 + 255 / 255.0 = 1193048.0
+    EXPECT_FLOAT_EQ(1193046.0f + 255.0f / 256.0f, result);
     EXPECT_EQ(4, stream.GetCurrentPosition());
 }
 
@@ -353,7 +353,7 @@ TEST_F(ByteStreamTest, ReadFixedFloatBE_WithZeroLSB_ReturnsZero_AndAdvancesPosit
     
     EXPECT_EQ(0, stream.GetCurrentPosition());
     float result = stream.ReadFixedFloatBE();
-    EXPECT_FLOAT_EQ(0.0f, result); // 0 / 255.0 = 0.0
+    EXPECT_FLOAT_EQ(0.0f, result);
     EXPECT_EQ(4, stream.GetCurrentPosition());
 }
 
@@ -364,8 +364,44 @@ TEST_F(ByteStreamTest, ReadFixedFloatBE_WithMidValue_ReturnsCorrectFraction_AndA
     
     EXPECT_EQ(0, stream.GetCurrentPosition());
     float result = stream.ReadFixedFloatBE();
-    float expected = 128.0f / 255.0f;
+    float expected = 128.0f / 256.0f;
     EXPECT_FLOAT_EQ(expected, result);
+    EXPECT_EQ(4, stream.GetCurrentPosition());
+}
+
+TEST_F(ByteStreamTest, ReadFixedFloatLE_WithMinusOne_ReturnsSmallestNegativeFraction) {
+    uint8_t data[] = {0xFF, 0xFF, 0xFF, 0xFF};
+    ByteStream stream(data, 4);
+
+    float result = stream.ReadFixedFloatLE();
+    EXPECT_FLOAT_EQ(-1.0f / 256.0f, result);
+    EXPECT_EQ(4, stream.GetCurrentPosition());
+}
+
+TEST_F(ByteStreamTest, ReadFixedFloatLE_WithNegativeValue_ReturnsNegativeValue) {
+    uint8_t data[] = {0x80, 0xFD, 0xFF, 0xFF};
+    ByteStream stream(data, 4);
+
+    float result = stream.ReadFixedFloatLE();
+    EXPECT_FLOAT_EQ(-2.5f, result);
+    EXPECT_EQ(4, stream.GetCurrentPosition());
+}
+
+TEST_F(ByteStreamTest, ReadFixedFloatBE_WithMinusOne_ReturnsSmallestNegativeFraction) {
+    uint8_t data[] = {0xFF, 0xFF, 0xFF, 0xFF};
+    ByteStream stream(data, 4);
+
+    float result = stream.ReadFixedFloatBE();
+    EXPECT_FLOAT_EQ(-1.0f / 256.0f, result);
+    EXPECT_EQ(4, stream.GetCurrentPosition());
+}
+
+TEST_F(ByteStreamTest, ReadFixedFloatBE_WithNegativeValue_ReturnsNegativeValue) {
+    uint8_t data[] = {0xFF, 0xFF, 0xFD, 0x80};
+    ByteStream stream(data, 4);
+
+    float result = stream.ReadFixedFloatBE();
+    EXPECT_FLOAT_EQ(-2.5f, result);
     EXPECT_EQ(4, stream.GetCurrentPosition());
 }
 

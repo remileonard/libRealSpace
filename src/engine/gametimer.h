@@ -24,7 +24,15 @@ public:
     }
     
     float getDeltaTime() const {
-        return m_timer ? m_timer->getDeltaTime() : 0.0f;
+        return m_timer ? m_timer->getDeltaTime() * m_time_scale : 0.0f;
+    }
+    
+    void setTimeScale(float scale) {
+        m_time_scale = scale;
+    }
+    
+    float getTimeScale() const {
+        return m_time_scale;
     }
     
     bool shouldSimulate() {
@@ -38,4 +46,5 @@ public:
 private:
     GameTimer() = default;
     std::unique_ptr<Timer> m_timer;
+    float m_time_scale{1.0f};
 };

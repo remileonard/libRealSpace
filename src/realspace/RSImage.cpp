@@ -20,6 +20,7 @@ palette(NULL){
 RSImage::~RSImage(){
     if (data)
         free(data);
+    free(this->sub_frame_buffer);
 }
 
 void RSImage::Create(const char name[8],uint32_t width,uint32_t height, uint32_t flags){
@@ -101,6 +102,11 @@ void RSImage::GetNextFrame() {
         this->current_frame= (this->current_frame + 1) % this->nbframes;
         //texture.UpdateContent(this);
         Renderer.uploadTextureContentToGPU(&texture);
+    }
+}
+void RSImage::finishAnimation() {
+    if (this->current_frame != 1) {
+        this->GetNextFrame();
     }
 }
 void RSImage::SetPalette(VGAPalette* palette){

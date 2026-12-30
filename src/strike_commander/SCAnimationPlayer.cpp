@@ -26,13 +26,106 @@ void SCAnimationPlayer::initMid1(){
 SCAnimationPlayer::SCAnimationPlayer() { this->fps_timer = SDL_GetTicks() / 10; }
 
 SCAnimationPlayer::~SCAnimationPlayer(){
+    if (this->owns_shots) {
+        this->releaseShots();
+    }
+    this->releaseConvertedSounds();
+    if (this->own_font != nullptr) {
+        this->own_font->releaseLetters();
+        delete this->own_font;
+    }
+    delete this->midgame_text_db;
+    for (auto archive : this->mid) {
+        archive->release();
+        delete archive;
+    }
+    for (auto archive : this->midvoc) {
+        archive->release();
+        delete archive;
+    }
+    this->midgames.release();
+    this->optShps.release();
+    this->optPals.release();
+    this->convShps.release();
+    this->convPals.release();
+}
+
+void SCAnimationPlayer::collectLayer(PakArchive *pak, PakArchive *pak_palette, RSImageSet *image, const std::string &face, std::set<PakArchive *> &archives, std::set<RSImageSet *> &images) {
+    archives.insert(pak);
+    archives.insert(pak_palette);
+    if (face.empty()) {
+        images.insert(image);
+    }
+}
+
+void SCAnimationPlayer::releaseShots() {
+    std::set<PakArchive *> archives;
+    std::set<RSImageSet *> images;
+    std::vector<MIDGAME_SHOT *> &shots = this->midgames_shots[1];
+    for (auto shot : shots) {
+        for (auto bg : shot->background) {
+            SCAnimationPlayer::collectLayer(bg->pak, bg->pak_palette, bg->image, bg->face, archives, images);
+            delete bg;
+        }
+        for (auto sprite : shot->sprites) {
+            SCAnimationPlayer::collectLayer(sprite->pak, sprite->pak_palette, sprite->image, sprite->face, archives, images);
+            delete sprite;
+        }
+        for (auto fg : shot->foreground) {
+            SCAnimationPlayer::collectLayer(fg->pak, fg->pak_palette, fg->image, fg->face, archives, images);
+            delete fg;
+        }
+        for (auto character : shot->characters) {
+            delete character;
+        }
+        for (auto text : shot->textes) {
+            delete text;
+        }
+        for (auto &palette : shot->palettes) {
+            archives.insert(palette.pak);
+        }
+        for (auto sound : shot->sounds) {
+            archives.insert(sound->pak);
+            delete sound->sound;
+            delete sound;
+        }
+        delete shot;
+    }
+    images.erase(nullptr);
+    for (auto image : images) {
+        image->releaseShapes();
+        delete image;
+    }
+    archives.erase(nullptr);
+    for (auto archive : archives) {
+        archive->release();
+        delete archive;
+    }
+    if (!shots.empty()) {
+        printf("MIDGAME: %zu plans liberes, %zu images, %zu archives\n", shots.size(), images.size(), archives.size());
+    }
+    shots.clear();
+    this->releaseConvertedSounds();
+}
+
+void SCAnimationPlayer::releaseConvertedSounds() {
+    for (auto voc : this->converted_sounds) {
+        delete[] voc;
+    }
+    this->converted_sounds.clear();
+}
+
+void SCAnimationPlayer::setShots(const std::vector<MIDGAME_SHOT *> &shots) {
+    if (this->owns_shots) {
+        this->releaseShots();
+    }
+    this->midgames_shots[1] = shots;
 }
 
 void SCAnimationPlayer::init(){
     TreEntry *midgames_entry = Assets.GetEntryByName(
         "..\\..\\DATA\\MIDGAMES\\MIDGAMES.PAK"
     );
-    PakArchive *midgames_arch = new PakArchive();
     this->midgames.InitFromRAM("MIDGAMES.PAK", midgames_entry->data, midgames_entry->size);
     std::vector<std::string> midgames_files = {
         "MID1",
@@ -109,10 +202,12 @@ void SCAnimationPlayer::init(){
     this->midgame_text_db->InitFromRAM(mdtxtdb_entry->data, mdtxtdb_entry->size);
     RSFont *font{nullptr};
     PakEntry *font_entry = this->mid[0]->GetEntry(27);
-    PakArchive *fontPak = new PakArchive();
-    fontPak->InitFromRAM("MID1.PAK", font_entry->data, font_entry->size);
+    PakArchive fontPak;
+    fontPak.InitFromRAM("MID1.PAK", font_entry->data, font_entry->size);
     font = new RSFont();
-    font->InitFromPAK(fontPak);
+    font->InitFromPAK(&fontPak);
+    fontPak.release();
+    this->own_font = font;
     this->fonts.push_back(font);
     this->fonts.push_back(FontManager.GetFont("..\\..\\DATA\\FONTS\\CONVFONT.SHP"));
 }
@@ -338,6 +433,56 @@ uint8_t SCAnimationPlayer::sequenceValue(const MIDGAME_LAYER_COMMON &common, int
     return common.sequence[index];
 }
 
+void SCAnimationPlayer::prepareSound(MIDGAME_SHOT_SOUND *sound) {
+    if (sound->sound == nullptr || sound->sound->data == nullptr) {
+        return;
+    }
+    ByteStream header(sound->sound->data, sound->sound->size);
+    if (header.ReadString(19) == "Creative Voice File") {
+        return;
+    }
+    MemSound *voc = RSSound::instance().makeVoc(sound->sound->data, sound->sound->size, (size_t)sound->pak_entry_id);
+    if (voc == nullptr) {
+        return;
+    }
+    this->converted_sounds.push_back(voc->data);
+    sound->sound->data = voc->data;
+    sound->sound->size = voc->size;
+    delete voc;
+    printf("MIDGAME: son %d converti en VOC, %zu octets\n", sound->pak_entry_id, sound->sound->size);
+}
+
+void SCAnimationPlayer::fillBackColor(MIDGAME_SHOT *shot) {
+    if (!shot->has_back_color) {
+        return;
+    }
+    FrameBuffer *fb = VGA.getFrameBuffer();
+    int x0 = (std::max)(0, (int)shot->back_x1);
+    int x1 = (std::min)(fb->width - 1, (int)shot->back_x2);
+    int y0 = (std::max)(0, (int)shot->back_y1);
+    int y1 = (std::min)(fb->height - 1, (int)shot->back_y2);
+    for (int y = y0; y <= y1; y++) {
+        for (int x = x0; x <= x1; x++) {
+            fb->plot_pixel(x, y, shot->back_color);
+        }
+    }
+}
+
+void SCAnimationPlayer::clearTextZone(MIDGAME_SHOT *shot, int frame) {
+    bool used = false;
+    for (MIDGAME_TEXT_LINE *textLine : shot->textes) {
+        if (!textLine->key.empty() && textLine->position_start.y >= MIDGAME_TEXT_ZONE_TOP && isInWindow(textLine->frame_start, textLine->nb_frames, frame)) {
+            used = true;
+        }
+    }
+    if (shot->full_screen && (used || this->text_zone_used)) {
+        for (int i = MIDGAME_TEXT_ZONE_TOP; i < 200; i++) {
+            VGA.getFrameBuffer()->fillLineColor(i, 0x00);
+        }
+    }
+    this->text_zone_used = used;
+}
+
 void SCAnimationPlayer::resetShot(MIDGAME_SHOT *shot) {
     for (auto bg : shot->background) {
         bg->current_position = bg->position_start;
@@ -420,10 +565,6 @@ int SCAnimationPlayer::textWidth(RSFont *font, const std::string &text) {
 void SCAnimationPlayer::drawText(RSFont *font, MIDGAME_TEXT_LINE *textLine, const std::string &text) {
     static const int max_width = 300;
     Point2D position = textLine->position_start;
-    if (textLine->align != 2) {
-        VGA.getFrameBuffer()->printText(font, position, text, textLine->color);
-        return;
-    }
     RLEShape *letter = font->GetShapeForChar('A');
     if (letter == nullptr) {
         letter = font->GetShapeForChar('0');
@@ -458,9 +599,21 @@ void SCAnimationPlayer::drawText(RSFont *font, MIDGAME_TEXT_LINE *textLine, cons
         paragraph_start = paragraph_end + 1;
     }
     for (size_t i = 0; i < lines.size(); i++) {
-        position.x = (320 - textWidth(font, lines[i])) / 2;
+        position.x = textLine->align == 2 ? (320 - textWidth(font, lines[i])) / 2 : textLine->position_start.x;
         position.y = textLine->position_start.y + (int)i * line_step;
-        VGA.getFrameBuffer()->printText(font, position, lines[i], textLine->color);
+        for (char c : lines[i]) {
+            RLEShape *shape = font->GetShapeForChar(c);
+            if (shape != nullptr) {
+                shape->SetColorReplacement(textLine->color);
+            }
+        }
+        VGA.getFrameBuffer()->printText(font, position, lines[i], 0);
+        for (char c : lines[i]) {
+            RLEShape *shape = font->GetShapeForChar(c);
+            if (shape != nullptr) {
+                shape->SetColorReplacement(0);
+            }
+        }
     }
 }
 
@@ -672,6 +825,7 @@ void SCAnimationPlayer::runFrame(void){
     if (!shot->full_screen) {
         fb->fillWithColor(0);
     }
+    this->fillBackColor(shot);
     int fpsupdate = 0;
     if (!pause) {
         if (shot->fps > 0) {
@@ -714,6 +868,7 @@ void SCAnimationPlayer::runFrame(void){
         if (!sound->played && sound->sound != nullptr && frame >= sound->frame_start) {
             printf("MIDGAME: plan %d, image %d, son %d (prevu image %d)\n", shot_counter, frame, sound->pak_entry_id,
                    sound->frame_start);
+            this->prepareSound(sound);
             Mixer.playSoundVoc(sound->sound->data, sound->sound->size);
             sound->played = true;
         }
@@ -869,6 +1024,7 @@ void SCAnimationPlayer::runFrame(void){
             VGA.getFrameBuffer()->fillLineColor(i, 0x00);
         }
     }
+    this->clearTextZone(shot, frame);
     for (auto textLine : shot->textes) {
         if (textLine->key.empty()) {
             continue;
@@ -942,7 +1098,7 @@ void SCAnimationPlayer::runFrame(void){
 
 void SCAnimationPlayer::loadShot(std::string filename) {
     SCAnimationArchive archive;
-    this->midgames_shots[1].clear();
+    this->setShots(std::vector<MIDGAME_SHOT *>());
     archive.LoadFromFile(filename.c_str(), this->midgames_shots[1]);
     this->shot_counter = 0;
     this->fps = 1;

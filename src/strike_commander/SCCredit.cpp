@@ -11,8 +11,14 @@ uint64_t SCCredit::now() const {
     return (uint64_t)SDL_GetTicks() * 60 / 1000;
 }
 
+std::string SCCredit::creditsFile(void) {
+    return "..\\..\\DATA\\MIDGAMES\\CREDITS.IFF";
+}
+
 void SCCredit::init(void) {
-    TreEntry *entry = Assets.GetEntryByName("..\\..\\DATA\\MIDGAMES\\CREDITS.IFF");
+    std::string file = this->creditsFile();
+    printf("CREDITS: fichier %s\n", file.c_str());
+    TreEntry *entry = Assets.GetEntryByName(file);
     this->credits.InitFromRam(entry->data, entry->size);
     this->score_font = FontManager.GetFont("..\\..\\DATA\\FONTS\\CONVFONT.SHP");
     this->score_color = this->nearestColor(50, 50, 50);

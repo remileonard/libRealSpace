@@ -41,7 +41,9 @@ bool IFFSaxLexer::InitFromFile(const char *filepath,
     printf("file %s read %zu bytes should be %zu\n", fullPath, t, fileSize);
     strcpy(this->path, filepath);
     fclose(file);
-    return InitFromRAM(fileData, fileSize, events);
+    bool loaded = InitFromRAM(fileData, fileSize, events);
+    delete[] fileData;
+    return loaded;
 }
 
 bool IFFSaxLexer::InitFromRAM(
@@ -54,6 +56,12 @@ bool IFFSaxLexer::InitFromRAM(
     this->stream = new ByteStream();
     this->stream->Set(this->data, size);
     Parse(events);
+    delete this->stream;
+    this->stream = nullptr;
+    if (this->data != data) {
+        delete[] this->data;
+    }
+    this->data = nullptr;
     return true;
 }
 
@@ -88,15 +96,26 @@ void IFFSaxLexer::Parse(std::unordered_map<std::string, std::function<void(uint8
             }
             std::vector<uint8_t> bname = this->stream->ReadBytes(4);
             chunk_stype.assign(bname.begin(), bname.end());
+            size_t children_start = this->stream->GetCurrentPosition();
+            size_t children_end = this->childrenEnd(children_start, chunk_size + size_offset);
+            if (children_end > chunk_size + size_offset && this->safeChunkEnd(children_start + children_end)) {
+                printf("IFF SAX: FORM %s annonce %zu octets, ses chunks en occupent %zu, taille corrigee\n", chunk_stype.c_str(), chunk_size, children_end - size_offset);
+                chunk_size = children_end - size_offset;
+            }
             
             read += 8;
             if (events.count(chunk_stype) > 0) {
+                if (chunk_size + size_offset > this->stream->GetSize() - this->stream->GetCurrentPosition()) {
+                    printf("IFF SAX: chunk %s annonce %zu octets, il en reste %zu (conteneur %.4s de %zu octets, fichier '%s')\n", chunk_stype.c_str(), (size_t)(chunk_size + size_offset), this->stream->GetSize() - this->stream->GetCurrentPosition(), (const char *)this->data, this->size, this->path);
+                }
                 uint8_t * chunk_data = (uint8_t *)calloc(chunk_size + size_offset, sizeof(uint8_t));
                 this->stream->ReadBytes(chunk_data, chunk_size + size_offset);
-                if (this->stream->CurrentByte() == 0 && (chunk_size % 2 != 0)) {
+                if (chunk_size % 2 != 0 && this->stream->IsEndOfStream()) {
+                    read++;
+                } else if (chunk_size % 2 != 0 && this->stream->CurrentByte() == 0) {
                     this->stream->MoveForward(1);
                     read++;
-                } else if (chunk_size % 2 != 0 && this->stream->CurrentByte() == this->stream->PeekByte()) {
+                } else if (chunk_size % 2 != 0 && this->stream->GetSize() - this->stream->GetCurrentPosition() > 1 && this->stream->CurrentByte() == this->stream->PeekByte()) {
                     this->stream->MoveForward(1);
                     read++;
                 } else if (chunk_size % 2 != 0 && this->stream->GetSize() - this->stream->GetCurrentPosition() == 1) {
@@ -113,11 +132,16 @@ void IFFSaxLexer::Parse(std::unordered_map<std::string, std::function<void(uint8
                 free(chunk_data);
             } else {
                 printf("%s not handled\n", chunk_stype.c_str());
+                if (chunk_size + size_offset > this->stream->GetSize() - this->stream->GetCurrentPosition()) {
+                    printf("IFF SAX: chunk %s annonce %zu octets, il en reste %zu (conteneur %.4s de %zu octets, fichier '%s')\n", chunk_stype.c_str(), (size_t)(chunk_size + size_offset), this->stream->GetSize() - this->stream->GetCurrentPosition(), (const char *)this->data, this->size, this->path);
+                }
                 std::vector<uint8_t> dump = this->stream->ReadBytes(chunk_size + size_offset);
-                if (this->stream->CurrentByte() == 0 && (chunk_size % 2 != 0)) {
+                if (chunk_size % 2 != 0 && this->stream->IsEndOfStream()) {
+                    read++;
+                } else if (chunk_size % 2 != 0 && this->stream->CurrentByte() == 0) {
                     this->stream->MoveForward(1);
                     read++;
-                } else if (chunk_size % 2 != 0 && this->stream->CurrentByte() == this->stream->PeekByte()) {
+                } else if (chunk_size % 2 != 0 && this->stream->GetSize() - this->stream->GetCurrentPosition() > 1 && this->stream->CurrentByte() == this->stream->PeekByte()) {
                     this->stream->MoveForward(1);
                     read++;
                 } else if (chunk_size % 2 != 0 && this->stream->GetSize() - this->stream->GetCurrentPosition() == 1) {
@@ -144,12 +168,17 @@ void IFFSaxLexer::Parse(std::unordered_map<std::string, std::function<void(uint8
             read += 4;
             if (events.count(chunk_stype.c_str()) > 0) {
                 if (chunk_size > 0) {
+                    if (chunk_size > this->stream->GetSize() - this->stream->GetCurrentPosition()) {
+                        printf("IFF SAX: chunk %s annonce %zu octets, il en reste %zu (conteneur %.4s de %zu octets, fichier '%s')\n", chunk_stype.c_str(), (size_t)(chunk_size), this->stream->GetSize() - this->stream->GetCurrentPosition(), (const char *)this->data, this->size, this->path);
+                    }
                     uint8_t * chunk_data = (uint8_t *)calloc(chunk_size, sizeof(uint8_t));
                     this->stream->ReadBytes(chunk_data, chunk_size);
-                    if (this->stream->CurrentByte() == 0 && (chunk_size % 2 != 0)) {
+                    if (chunk_size % 2 != 0 && this->stream->IsEndOfStream()) {
+                        read++;
+                    } else if (chunk_size % 2 != 0 && this->stream->CurrentByte() == 0) {
                         this->stream->MoveForward(1);
                         read++;
-                    } else if (chunk_size % 2 != 0 && this->stream->CurrentByte() == this->stream->PeekByte()) {
+                    } else if (chunk_size % 2 != 0 && this->stream->GetSize() - this->stream->GetCurrentPosition() > 1 && this->stream->CurrentByte() == this->stream->PeekByte()) {
                         this->stream->MoveForward(1);
                         read++;
                     } else if (chunk_size % 2 != 0 && this->stream->GetSize() - this->stream->GetCurrentPosition() == 1) {
@@ -171,11 +200,16 @@ void IFFSaxLexer::Parse(std::unordered_map<std::string, std::function<void(uint8
                 printf("%s not handled\n", chunk_stype.c_str());
                 if (chunk_size > 0) {
                     //std::vector<uint8_t> dump = this->stream->ReadBytes(chunk_size);
+                    if (chunk_size > this->stream->GetSize() - this->stream->GetCurrentPosition()) {
+                        printf("IFF SAX: chunk %s annonce %zu octets, il en reste %zu (conteneur %.4s de %zu octets, fichier '%s')\n", chunk_stype.c_str(), (size_t)(chunk_size), this->stream->GetSize() - this->stream->GetCurrentPosition(), (const char *)this->data, this->size, this->path);
+                    }
                     this->stream->MoveForward(chunk_size);
-                    if (this->stream->CurrentByte() == 0 && (chunk_size % 2 != 0)) {
+                    if (chunk_size % 2 != 0 && this->stream->IsEndOfStream()) {
+                        read++;
+                    } else if (chunk_size % 2 != 0 && this->stream->CurrentByte() == 0) {
                         this->stream->MoveForward(1);
                         read++;
-                    } else if (chunk_size % 2 != 0 && this->stream->CurrentByte() == this->stream->PeekByte()) {
+                    } else if (chunk_size % 2 != 0 && this->stream->GetSize() - this->stream->GetCurrentPosition() > 1 && this->stream->CurrentByte() == this->stream->PeekByte()) {
                         this->stream->MoveForward(1);
                         read++;
                     } else if (chunk_size % 2 != 0 && this->stream->GetSize() - this->stream->GetCurrentPosition() == 1) {
@@ -210,6 +244,38 @@ bool IFFSaxLexer::chunkStartsAt(size_t offset) {
     }
     size_t chunk_size = ((size_t)this->data[offset + 4] << 24) | ((size_t)this->data[offset + 5] << 16) | ((size_t)this->data[offset + 6] << 8) | (size_t)this->data[offset + 7];
     return offset + 8 + chunk_size <= this->size;
+}
+
+size_t IFFSaxLexer::childrenEnd(size_t start, size_t length) {
+    size_t end = 0;
+    while (end < length) {
+        if (start + end + 8 > this->size) {
+            return length;
+        }
+        ByteStream header(this->data + start + end, this->size - start - end);
+        std::vector<uint8_t> tag = header.ReadBytes(4);
+        for (uint8_t c : tag) {
+            if (!isChunkTagByte(c)) {
+                return length;
+            }
+        }
+        size_t child_size = header.ReadUInt32BE();
+        end += 8 + child_size;
+        if (end < length && child_size % 2 != 0) {
+            end++;
+        }
+    }
+    return end;
+}
+
+bool IFFSaxLexer::safeChunkEnd(size_t offset) {
+    if (offset > this->size) {
+        return false;
+    }
+    if (offset == this->size || offset + 1 == this->size) {
+        return true;
+    }
+    return this->chunkStartsAt(offset) || this->chunkStartsAt(offset + 1);
 }
 
 // Wings of Glory : l'octet de bourrage qui suit un chunk de taille impaire n'est pas toujours nul (PUPPIT.IFF, CAMLPITG.IFF) ;

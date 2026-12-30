@@ -24,7 +24,13 @@ RSArea::RSArea() {
 
 }
 RSArea::~RSArea() {
-    //delete archive;
+    if (this->archive != nullptr) {
+        this->archive->release();
+        delete this->archive;
+        this->archive = nullptr;
+    }
+    delete[] this->archive_data;
+    this->archive_data = nullptr;
     for (auto overlay : objectOverlay) {
         delete[] overlay.vertices;
         overlay.vertices = nullptr;
@@ -99,6 +105,7 @@ void RSArea::ParseObjects() {
             objects.push_back(mapObject);
         }
     }
+    objectFiles.release();
 }
 
 void RSArea::ParseTriFile(PakEntry *entry) {
@@ -220,6 +227,7 @@ void RSArea::ParseTrigo() {
         PakEntry *entry = triFiles.GetEntry(i);
         ParseTriFile(entry);
     }
+    triFiles.release();
 }
 
 #define LAND_TYPE_SEA 0
@@ -315,6 +323,7 @@ void RSArea::ParseBlocks(size_t lod, PakEntry *entry, size_t blockDim) {
 
         }
     }
+    blocksPAL.release();
 }
 void RSArea::terrainColor(uint8_t base, uint8_t light, float *color) {
     this->toneColor(this->terrainTone(base, light), color);
@@ -399,16 +408,19 @@ void RSArea::ParseHeightMap(void) {
     PakArchive fullPak;
     fullPak.InitFromRAM("FULLSIZE", entry->data, entry->size);
     ParseBlocks(BLOCK_LOD_MAX, entry, 20);
+    fullPak.release();
 
     entry = archive->GetEntry(2);
     PakArchive medPak;
     medPak.InitFromRAM("MED SIZE", entry->data, entry->size);
     ParseBlocks(BLOCK_LOD_MED, entry, 10);
+    medPak.release();
 
     entry = archive->GetEntry(3);
     PakArchive smallPak;
     smallPak.InitFromRAM("SMALSIZE", entry->data, entry->size);
     ParseBlocks(BLOCK_LOD_MIN, entry, 5);
+    smallPak.release();
     ComputeTriangleColors();
     ComputeWaterShare();
     BuildSkirts();
@@ -442,8 +454,8 @@ void RSArea::InitFromZipFileName(std::string zipFilename) {
         return;
     }
     size_t uncompSize = 0;
-    uint8_t *data = decompressor.DecompressPKWare(treEntry->data, treEntry->size, uncompSize);
-    this->InitFromRam(zipFilename.c_str(), data, uncompSize);
+    this->archive_data = decompressor.DecompressPKWare(treEntry->data, treEntry->size, uncompSize);
+    this->InitFromRam(zipFilename.c_str(), this->archive_data, uncompSize);
 }
 void RSArea::InitFromRam(const char *pakFilename, uint8_t *data, size_t size) {
     AssetManager &assets = AssetManager::instance();
@@ -455,6 +467,11 @@ void RSArea::InitFromRam(const char *pakFilename, uint8_t *data, size_t size) {
     this->terrain_shadow_lift = config.getInt("Game", "terrain_shadow_lift", 8) / 100.0f;
     this->terrain_shadow_range = config.getInt("Game", "terrain_shadow_range", 35) / 100.0f;
     this->terrain_flat = config.getBool("Game", "terrain_flat", false);
+    for (int group = 0; group < TERRAIN_GROUP_OTHERS; group++) {
+        this->texture_group_shown[group] = config.getBool("Game", textureGroupKey((TerrainTextureGroup)group), true);
+    }
+    this->texture_group_shown[TERRAIN_GROUP_OTHERS] = true;
+    this->runways_detailed = config.getBool("Game", "terrain_runways", true);
     
     this->archive = new PakArchive();
     this->archive->InitFromRAM(pakFilename, data, size);
@@ -496,6 +513,7 @@ void RSArea::InitFromRam(const char *pakFilename, uint8_t *data, size_t size) {
     txmPakArchive.InitFromRAM("TXMPACK", treEntry->data, treEntry->size);
     set = new RSMapTextureSet();
     set->InitFromPAK(&txmPakArchive);
+    txmPakArchive.release();
     textures.push_back(set);
 
     // ACCPACK.PAK seems to contain runway textures
@@ -504,6 +522,7 @@ void RSArea::InitFromRam(const char *pakFilename, uint8_t *data, size_t size) {
     accPakArchive.InitFromRAM("ACCPACK.PAK", treEntry->data, treEntry->size);
     set = new RSMapTextureSet();
     set->InitFromPAK(&accPakArchive);
+    accPakArchive.release();
     textures.push_back(set);
 
     // Parse the meta datas.
@@ -1141,6 +1160,85 @@ void RSArea::computeQuadColors(MapVertex *cur, MapVertex *right, MapVertex *bott
     this->triangleColors(cur, right, bottomRight, cur->upperColors);
 }
 
+TerrainTextureGroup RSArea::textureGroup(uint16_t image) {
+    if (image >= TERRAIN_TEXTURE_OTHERS_FIRST) {
+        return TERRAIN_GROUP_OTHERS;
+    }
+    if (image >= TERRAIN_TEXTURE_RIVERS_FIRST) {
+        return TERRAIN_GROUP_RIVERS;
+    }
+    if (image >= TERRAIN_TEXTURE_FIELDS_FIRST) {
+        return TERRAIN_GROUP_FIELDS;
+    }
+    if (image >= TERRAIN_TEXTURE_CITIES_FIRST) {
+        return TERRAIN_GROUP_CITIES;
+    }
+    if (image >= TERRAIN_TEXTURE_INTEREST_FIRST) {
+        return TERRAIN_GROUP_INTEREST;
+    }
+    return TERRAIN_GROUP_TRANSITION;
+}
+
+const char *RSArea::textureGroupKey(TerrainTextureGroup group) {
+    switch (group) {
+    case TERRAIN_GROUP_TRANSITION:
+        return "terrain_transition";
+    case TERRAIN_GROUP_INTEREST:
+        return "terrain_interest";
+    case TERRAIN_GROUP_RIVERS:
+        return "terrain_rivers";
+    case TERRAIN_GROUP_FIELDS:
+        return "terrain_fields";
+    case TERRAIN_GROUP_CITIES:
+        return "terrain_cities";
+    default:
+        return "terrain_others";
+    }
+}
+
+bool RSArea::isTextureGroupShown(TerrainTextureGroup group) const {
+    return this->texture_group_shown[group];
+}
+
+void RSArea::setTextureGroupShown(TerrainTextureGroup group, bool shown) {
+    if (this->texture_group_shown[group] == shown) {
+        return;
+    }
+    this->texture_group_shown[group] = shown;
+    this->terrain_version++;
+}
+
+bool RSArea::areRunwaysDetailed() const {
+    return this->runways_detailed || this->tileSet() != AreaTileSet::STRIKE_COMMANDER;
+}
+
+void RSArea::setRunwaysDetailed(bool detailed) {
+    if (this->runways_detailed == detailed) {
+        return;
+    }
+    this->runways_detailed = detailed;
+    this->terrain_version++;
+}
+
+bool RSArea::isRunwayDetail(uint16_t texture) {
+    return texture == RUNWAY_TEXTURE_NONE || (texture >= RUNWAY_TEXTURE_DETAIL_FIRST && texture <= RUNWAY_TEXTURE_DETAIL_LAST);
+}
+
+void RSArea::plainRunwayColor(uint8_t type, uint8_t light, float *color) {
+    int tone = 0;
+    if (type < this->palette.ranges.size()) {
+        tone = this->terrainTone(type, light);
+    }
+    this->toneColor(tone, color);
+}
+
+bool RSArea::isTextureShown(uint16_t image) const {
+    if (this->tileSet() != AreaTileSet::STRIKE_COMMANDER) {
+        return true;
+    }
+    return this->texture_group_shown[textureGroup(image)];
+}
+
 bool RSArea::isTerrainFlat() const {
     return this->terrain_flat;
 }
@@ -1155,6 +1253,7 @@ void RSArea::setTerrainFlat(bool flat) {
         }
     }
     this->terrain_flat = flat;
+    this->terrain_version++;
     this->ComputeTriangleColors();
     int changed = 0;
     size_t k = 0;

@@ -115,6 +115,10 @@ bool RLEShape::ExpandFragment(RLEFragment *frag, uint8_t *dst) {
             int numOfTexelsWritten = 0;
 
             while (numOfTexelsWritten < frag->numTexels) {
+                if (stream.IsEndOfStream()) {
+                    printf("RLEShape: fin des donnees au milieu d'une ligne (%d pixels sur %d)\n", numOfTexelsWritten, frag->numTexels);
+                    return true;
+                }
                 uint8_t subCode = stream.ReadByte();
                 uint8_t subCodeType = subCode % 2;
 
@@ -167,6 +171,10 @@ bool RLEShape::ExpandFragmentWithBox(RLEFragment *frag, uint8_t *dst, int bx1, i
             int numOfTexelsWritten = 0;
 
             while (numOfTexelsWritten < frag->numTexels) {
+                if (stream.IsEndOfStream()) {
+                    printf("RLEShape: fin des donnees au milieu d'une ligne (%d pixels sur %d)\n", numOfTexelsWritten, frag->numTexels);
+                    return true;
+                }
                 uint8_t subCode = stream.ReadByte();
                 uint8_t subCodeType = subCode % 2;
 
@@ -318,7 +326,7 @@ bool RLEShape::Expand(uint8_t *dst, size_t *byteRead) {
         *byteRead = 0;
         return false;
     }
-    this->stream.Set(data, size);
+    this->stream.Set(data, this->size > 8 ? this->size - 8 : 0);
     RLEFragment frag;
 
     ReadFragment(&frag);
@@ -371,7 +379,7 @@ bool RLEShape::ExpandWithBox(uint8_t *dst, size_t *byteRead, int bx1, int bx2, i
         *byteRead = this->uncompressed_size;
         return false;
     }
-    this->stream.Set(data, size);
+    this->stream.Set(data, this->size > 8 ? this->size - 8 : 0);
     RLEFragment frag;
 
     ReadFragment(&frag);
@@ -398,7 +406,11 @@ bool RLEShape::WriteColor(uint8_t *dst, int16_t dx, int16_t dy, uint8_t color) {
     if (finalDest < dst || finalDest >= dst + (this->buffer_size.x * this->buffer_size.y))
         return true;
 
-    color += colorOffset;
+    if (colorReplacement != 0) {
+        color = colorReplacement;
+    } else {
+        color += colorOffset;
+    }
 
     *finalDest = color;
 
@@ -414,7 +426,11 @@ bool RLEShape::WriteColorWithBox(uint8_t *dst, int16_t dx, int16_t dy, uint8_t c
     if (finalDest < dst || finalDest >= dst + (this->buffer_size.x * this->buffer_size.y))
         return true;
 
-    color += colorOffset;
+    if (colorReplacement != 0) {
+        color = colorReplacement;
+    } else {
+        color += colorOffset;
+    }
 
     *finalDest = color;
 

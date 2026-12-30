@@ -67,6 +67,7 @@ void R4WOGDecor::build(R4Renderer &renderer, RSArea *area, const std::vector<r4:
         R4Screen::countInterop();
         auto decor = r4::scene::make<r4::scene::Group>();
         decor->setName("wog decor");
+        decor->setMask(R4Renderer::kBatchMask);
         r4::scene::NodePtr houses = this->makeHouses(renderer, area, keepOut, buildingCount);
         if (houses) {
             decor->addChild(houses);
@@ -135,7 +136,7 @@ r4::scene::NodePtr R4WOGDecor::makeForests(R4Renderer &renderer, RSArea *area, c
     screen->device().endHostInterop();
     auto forests = r4::scene::make<r4::scene::Group>();
     forests->setName("forests");
-    forests->setMask(R4Renderer::kForestMask);
+    forests->setMask(R4Renderer::kBatchMask);
     std::map<std::pair<int, int>, std::shared_ptr<r4::scene::Group>> blocks;
     r4bridge::WOGForestStats stats;
     for (r4bridge::ForestChunk &chunk : chunks) {

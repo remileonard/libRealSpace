@@ -5,7 +5,44 @@ RSCockpit::RSCockpit() {
     this->asset_manager = &AssetManager::getInstance();
 }
 RSCockpit::~RSCockpit(){
+    if (this->REAL.OBJS != nullptr) {
+        SCRenderer::getInstance().forgetObject(this->REAL.OBJS);
+    }
+    delete this->REAL.OBJS;
+    this->REAL.OBJS = nullptr;
+    this->EJEC.releaseShapes();
+    this->GUNF.releaseShapes();
+    this->GHUD.releaseShapes();
+    this->ARTP.releaseShapes();
+    this->MONI.MFDS.COMM.ARTS.releaseShapes();
+    this->MONI.MFDS.AARD.ARTS.releaseShapes();
+    this->MONI.MFDS.AGRD.ARTS.releaseShapes();
+    this->MONI.MFDS.GCAM.ARTS.releaseShapes();
+    this->MONI.MFDS.WEAP.ARTS.releaseShapes();
+    this->MONI.MFDS.DAMG.ARTS.releaseShapes();
+    this->MONI.INST.RAWS.SYMB.releaseShapes();
+    this->MONI.INST.ALTI.ARTS.releaseShapes();
+    this->MONI.INST.AIRS.ARTS.releaseShapes();
+    this->MONI.INST.MWRN.ARTS.releaseShapes();
+    for (auto archive : this->archives) {
+        archive->release();
+        delete archive;
+    }
+    for (auto buffer : this->buffers) {
+        free(buffer);
+    }
+}
 
+uint8_t *RSCockpit::newBuffer(size_t size) {
+    uint8_t *buffer = (uint8_t *)malloc(size);
+    this->buffers.push_back(buffer);
+    return buffer;
+}
+
+PakArchive *RSCockpit::newArchive() {
+    PakArchive *archive = new PakArchive();
+    this->archives.push_back(archive);
+    return archive;
 }
 
 /**
@@ -78,46 +115,46 @@ void RSCockpit::parseINFO(uint8_t* data, size_t size) {
         view.angle_y = bs.ReadShort();
         view.angle_z = bs.ReadShort();
         // oeil en 24.8, Z en haut dans le fichier : libRS x = c0, y = c2, z = -c1
-        float c0 = bs.ReadInt32LE() / 256.0f;
-        float c1 = bs.ReadInt32LE() / 256.0f;
-        float c2 = bs.ReadInt32LE() / 256.0f;
+        float c0 = bs.ReadFixedFloatLE();
+        float c1 = bs.ReadFixedFloatLE();
+        float c2 = bs.ReadFixedFloatLE();
         view.eye = Vector3D(c0, c2, -c1);
         this->views.push_back(view);
         printf("CKPT/INFO vue %d : touche %d, champ %d, angles (%d, %d, %d), oeil (%.3f, %.3f, %.3f)\n", i, view.key, view.fov, view.angle_x, view.angle_y, view.angle_z, view.eye.x, view.eye.y, view.eye.z);
     }
 }
 void RSCockpit::parseARTP(uint8_t* data, size_t size) {
-    uint8_t* data2 = (uint8_t*) malloc(size);
+    uint8_t* data2 = this->newBuffer(size);
     memcpy(data2, data, size);
-    PakArchive* pak = new PakArchive();
+    PakArchive* pak = this->newArchive();
     
     uint32_t tsize = data2[0] + (data2[1] << 8) + (data2[2] << 16) + (data2[3] << 24);
     pak->InitFromRAM("ARTP", data2, tsize);
     this->ARTP.InitFromPakArchive(pak);
 }
 void RSCockpit::parseVTMP(uint8_t* data, size_t size) {
-    uint8_t* data2 = (uint8_t*) malloc(size);
+    uint8_t* data2 = this->newBuffer(size);
     memcpy(data2, data, size);
     this->VTMP.init(data2, size);
 }
 void RSCockpit::parseEJEC(uint8_t* data, size_t size) {
-    uint8_t* data2 = (uint8_t*) malloc(size);
+    uint8_t* data2 = this->newBuffer(size);
     memcpy(data2, data, size);
-    PakArchive* pak = new PakArchive();
+    PakArchive* pak = this->newArchive();
     pak->InitFromRAM("EJEC", data2, size);
     this->EJEC.InitFromPakArchive(pak);
 }
 void RSCockpit::parseGUNF(uint8_t* data, size_t size) {
-    uint8_t* data2 = (uint8_t*) malloc(size);
+    uint8_t* data2 = this->newBuffer(size);
     memcpy(data2, data, size);
-    PakArchive* pak = new PakArchive();
+    PakArchive* pak = this->newArchive();
     pak->InitFromRAM("GUNF", data2, size);
     this->GUNF.InitFromSubPakEntry(pak);
 }
 void RSCockpit::parseGHUD(uint8_t* data, size_t size) {
-    uint8_t* data2 = (uint8_t*) malloc(size);
+    uint8_t* data2 = this->newBuffer(size);
     memcpy(data2, data, size);
-    PakArchive* pak = new PakArchive();
+    PakArchive* pak = this->newArchive();
     pak->InitFromRAM("GHUD", data2, size);
     this->GHUD.InitFromSubPakEntry(pak);
 }
@@ -144,8 +181,8 @@ void RSCockpit::parseREAL_INFO(uint8_t* data, size_t size) {
  * @param size The size of the data to parse.
  */
 void RSCockpit::parseREAL_OBJS(uint8_t* data, size_t size) {
-    ByteStream* reader = new ByteStream(data, size);
-    std::string name = reader->ReadString(size);
+    ByteStream reader(data, size);
+    std::string name = reader.ReadString(size);
     std::transform(name.begin(), name.end(), name.begin(), ::toupper);
     TreEntry* entry = this->asset_manager->GetEntryByName(this->asset_manager->object_root_path + name + ".IFF");
     REAL.OBJS = new RSEntity();
@@ -158,8 +195,8 @@ void RSCockpit::parseCHUD(uint8_t* data, size_t size) {
     lexer.InitFromRAM(data, size, handlers);
 }
 void RSCockpit::parseCHUD_FILE(uint8_t* data, size_t size) {
-    ByteStream* reader = new ByteStream(data, size);
-    CHUD.FILE = reader->ReadString(size);
+    ByteStream reader(data, size);
+    CHUD.FILE = reader.ReadString(size);
 }
 void RSCockpit::parseMONI(uint8_t* data, size_t size) {
     IFFSaxLexer lexer;
@@ -191,14 +228,14 @@ void RSCockpit::parseMONI_SHAP(uint8_t* data, size_t size) {
         offset = 8;
     }
 	uint8_t *shape_data;
-	shape_data = (uint8_t*) malloc(size);
+	shape_data = this->newBuffer(size);
 	memcpy(shape_data, data, size);
     // shape 20 byte offset, don't know why
     this->MONI.SHAP.init(shape_data+offset, size - offset);
 }
 void RSCockpit::parseMONI_DAMG(uint8_t* data, size_t size) {
 	uint8_t *data2;
-	data2 = (uint8_t*) malloc(size);
+	data2 = this->newBuffer(size);
 	memcpy(data2, data, size);
     this->MONI.DAMG.init(data2, size);
 }
@@ -244,9 +281,9 @@ void RSCockpit::parseMONI_MFDS_AARD_INFO(uint8_t* data, size_t size) {
 }
 void RSCockpit::parseMONI_MFDS_AARD_SHAP(uint8_t* data, size_t size) {
 	uint8_t *shape_data;
-	shape_data = (uint8_t*) malloc(size);
+	shape_data = this->newBuffer(size);
 	memcpy(shape_data, data, size);
-    PakArchive* pak = new PakArchive();
+    PakArchive* pak = this->newArchive();
     pak->InitFromRAM("AARD",shape_data, size);
     this->MONI.MFDS.AARD.ARTS.InitFromSubPakEntry(pak);
 }
@@ -262,9 +299,9 @@ void RSCockpit::parseMONI_MFDS_AGRD_INFO(uint8_t* data, size_t size) {
 }
 void RSCockpit::parseMONI_MFDS_AGRD_SHAP(uint8_t* data, size_t size) {
 	uint8_t *shape_data;
-	shape_data = (uint8_t*) malloc(size);
+	shape_data = this->newBuffer(size);
 	memcpy(shape_data, data, size);
-    PakArchive* pak = new PakArchive();
+    PakArchive* pak = this->newArchive();
     pak->InitFromRAM("AGRD",shape_data, size);
     this->MONI.MFDS.AGRD.ARTS.InitFromSubPakEntry(pak);
 }
@@ -280,9 +317,9 @@ void RSCockpit::parseMONI_MFDS_GCAM_INFO(uint8_t* data, size_t size) {
 }
 void RSCockpit::parseMONI_MFDS_GCAM_SHAP(uint8_t* data, size_t size) {
 	uint8_t *shape_data;
-	shape_data = (uint8_t*) malloc(size);
+	shape_data = this->newBuffer(size);
 	memcpy(shape_data, data, size);
-    PakArchive* pak = new PakArchive();
+    PakArchive* pak = this->newArchive();
     pak->InitFromRAM("GCAM",shape_data, size);
     this->MONI.MFDS.GCAM.ARTS.InitFromSubPakEntry(pak);
 }
@@ -295,12 +332,45 @@ void RSCockpit::parseMONI_MFDS_WEAP(uint8_t* data, size_t size) {
 }
 void RSCockpit::parseMONI_MFDS_WEAP_INFO(uint8_t* data, size_t size) {
     this->MONI.MFDS.WEAP.INFO = std::vector<uint8_t>(data, data + size);
+    MfdWeaponInfo &info = this->MONI.MFDS.WEAP_INFO;
+    ByteStream stream(data, size);
+    uint8_t field_6 = stream.ReadByte();
+    uint8_t field_7 = stream.ReadByte();
+    uint8_t field_3 = stream.ReadByte();
+    int16_t field_13 = stream.ReadShort();
+    uint8_t field_8 = stream.ReadByte();
+    uint8_t field_27 = stream.ReadByte();
+    info.arts.x = stream.ReadShort();
+    info.arts.y = stream.ReadShort();
+    uint8_t nb_hardpoints = stream.ReadByte();
+    info.hardpoint_shapes.clear();
+    info.hardpoint_counts.clear();
+    for (int i = 0; i < nb_hardpoints; i++) {
+        Point2D position;
+        position.x = stream.ReadShort();
+        position.y = stream.ReadShort();
+        info.hardpoint_shapes.push_back(position);
+    }
+    for (int i = 0; i < nb_hardpoints; i++) {
+        Point2D position;
+        position.x = stream.ReadShort();
+        position.y = stream.ReadShort();
+        info.hardpoint_counts.push_back(position);
+    }
+    info.selected_count.x = stream.ReadShort();
+    info.selected_count.y = stream.ReadShort();
+    int16_t field_56 = stream.ReadShort();
+    info.chaff.x = stream.ReadShort();
+    info.chaff.y = stream.ReadShort();
+    info.flare.x = stream.ReadShort();
+    info.flare.y = stream.ReadShort();
+    printf("COCKPIT: WEAP INFO %zu octets, champs %d %d %d %d %d %d %d, image (%d, %d), %d points d'emport, arme choisie (%d, %d), paillettes (%d, %d), fusees (%d, %d)\n", size, field_6, field_7, field_3, field_13, field_8, field_27, field_56, info.arts.x, info.arts.y, nb_hardpoints, info.selected_count.x, info.selected_count.y, info.chaff.x, info.chaff.y, info.flare.x, info.flare.y);
 }
 void RSCockpit::parseMONI_MFDS_WEAP_SHAP(uint8_t* data, size_t size) {
 	uint8_t *shape_data;
-	shape_data = (uint8_t*) malloc(size);
+	shape_data = this->newBuffer(size);
 	memcpy(shape_data, data, size);
-    PakArchive* pak = new PakArchive();
+    PakArchive* pak = this->newArchive();
     pak->InitFromRAM("WEAP",shape_data, size);
     this->MONI.MFDS.WEAP.ARTS.InitFromSubPakEntry(pak);
 }
@@ -317,9 +387,9 @@ void RSCockpit::parseMONI_MFDS_DAMG_INFO(uint8_t* data, size_t size) {
 }
 void RSCockpit::parseMONI_MFDS_DAMG_SHAP(uint8_t* data, size_t size) {
 	uint8_t *shape_data;
-	shape_data = (uint8_t*) malloc(size);
+	shape_data = this->newBuffer(size);
 	memcpy(shape_data, data, size);
-    PakArchive* pak = new PakArchive();
+    PakArchive* pak = this->newArchive();
     pak->InitFromRAM("DAMG",shape_data, size);
     this->MONI.MFDS.DAMG.ARTS.InitFromSubPakEntry(pak);
 }
@@ -351,20 +421,20 @@ void RSCockpit::parseMONI_INST_RAWS(uint8_t* data, size_t size) {
 }
 void RSCockpit::parseMONI_INST_RAWS_INFO(uint8_t* data, size_t size) {
     this->MONI.INST.RAWS.INFO = std::vector<uint8_t>(data, data + size);
-    ByteStream* reader = new ByteStream(data, size);
-    this->MONI.INST.RAWS.width = reader->ReadUShort();
-    this->MONI.INST.RAWS.height = reader->ReadUShort();
-    this->MONI.INST.RAWS.zoom_x = reader->ReadUShort(); // skip
-    this->MONI.INST.RAWS.zoom_y = reader->ReadUShort(); // skip
-    reader->ReadUShort(); // skip
-    reader->ReadUShort(); // skip
-    reader->ReadUShort(); // skip
-    reader->ReadUShort(); // skip
-    reader->ReadShort();
-    reader->ReadShort();
+    ByteStream reader(data, size);
+    this->MONI.INST.RAWS.width = reader.ReadUShort();
+    this->MONI.INST.RAWS.height = reader.ReadUShort();
+    this->MONI.INST.RAWS.zoom_x = reader.ReadUShort(); // skip
+    this->MONI.INST.RAWS.zoom_y = reader.ReadUShort(); // skip
+    reader.ReadUShort(); // skip
+    reader.ReadUShort(); // skip
+    reader.ReadUShort(); // skip
+    reader.ReadUShort(); // skip
+    reader.ReadShort();
+    reader.ReadShort();
     
-    this->MONI.INST.RAWS.x = reader->ReadShort();
-    this->MONI.INST.RAWS.y = reader->ReadShort();
+    this->MONI.INST.RAWS.x = reader.ReadShort();
+    this->MONI.INST.RAWS.y = reader.ReadShort();
     
     
 }
@@ -381,9 +451,9 @@ void RSCockpit::parseMONI_INST_RAWS_SHAP(uint8_t* data, size_t size) {
 }
 void RSCockpit::parseMONI_INST_RAWS_SHAP_SYMB(uint8_t* data, size_t size) {
 	uint8_t *shape_data;
-	shape_data = (uint8_t*) malloc(size);
+	shape_data = this->newBuffer(size);
 	memcpy(shape_data, data, size);
-    PakArchive* pak = new PakArchive();
+    PakArchive* pak = this->newArchive();
     pak->InitFromRAM("SYMB",shape_data, size);
     this->MONI.INST.RAWS.SYMB.InitFromSubPakEntry(pak);
 }
@@ -398,7 +468,7 @@ void RSCockpit::parseMONI_INST_RAWS_SHAP_ZOOM(uint8_t* data, size_t size) {
         offset = 8;
     }
 	uint8_t *shape_data;
-	shape_data = (uint8_t*) malloc(size);
+	shape_data = this->newBuffer(size);
 	memcpy(shape_data, data, size);
     this->MONI.INST.RAWS.ZOOM.init(shape_data+offset, size - offset);
 }
@@ -412,18 +482,20 @@ void RSCockpit::parseMONI_INST_RAWS_SHAP_NORM(uint8_t* data, size_t size) {
         data = uncompressed_data;
         size = csize;
         offset = 8;
-        shape_data = (uint8_t*) malloc(size);
+        shape_data = this->newBuffer(size);
         memcpy(shape_data, data, size);
         // shape 20 byte offset, don't know why
         this->MONI.INST.RAWS.NORM.init(shape_data+offset, size - offset);
     } else {
-        shape_data = (uint8_t*) malloc(size);
+        shape_data = this->newBuffer(size);
         memcpy(shape_data, data, size);
-        PakArchive* pak = new PakArchive();
+        PakArchive* pak = this->newArchive();
         pak->InitFromRAM("ARTP", shape_data, size);
         RSImageSet *imgset = new RSImageSet();
         imgset->InitFromSubPakEntry(pak);
         this->MONI.INST.RAWS.NORM = *imgset->GetShape(0);
+        imgset->releaseShapes();
+        delete imgset;
     }
 }
 void RSCockpit::parseMONI_INST_ALTI(uint8_t* data, size_t size) {
@@ -435,15 +507,15 @@ void RSCockpit::parseMONI_INST_ALTI(uint8_t* data, size_t size) {
 }
 void RSCockpit::parseMONI_INST_ALTI_INFO(uint8_t* data, size_t size) {
     this->MONI.INST.ALTI.INFO = std::vector<uint8_t>(data, data + size);
-    ByteStream* reader = new ByteStream(data, size);
-    this->MONI.INST.ALTI.x = reader->ReadUShort();
-    this->MONI.INST.ALTI.y = reader->ReadUShort();
+    ByteStream reader(data, size);
+    this->MONI.INST.ALTI.x = reader.ReadUShort();
+    this->MONI.INST.ALTI.y = reader.ReadUShort();
 }
 void RSCockpit::parseMONI_INST_ALTI_SHAP(uint8_t* data, size_t size) {
 	uint8_t *data2;
-	data2 = (uint8_t*) malloc(size);
+	data2 = this->newBuffer(size);
 	memcpy(data2, data, size);
-    PakArchive* pak = new PakArchive();
+    PakArchive* pak = this->newArchive();
     pak->InitFromRAM("ARTP", data2, size);
     this->MONI.INST.ALTI.ARTS.InitFromSubPakEntry(pak);
 }
@@ -457,15 +529,15 @@ void RSCockpit::parseMONI_INST_AIRS(uint8_t* data, size_t size) {
 
 void RSCockpit::parseMONI_INST_AIRS_INFO(uint8_t* data, size_t size) {
     this->MONI.INST.AIRS.INFO = std::vector<uint8_t>(data, data + size);
-    ByteStream* reader = new ByteStream(data, size);
-    this->MONI.INST.AIRS.x = reader->ReadUShort();
-    this->MONI.INST.AIRS.y = reader->ReadUShort();
+    ByteStream reader(data, size);
+    this->MONI.INST.AIRS.x = reader.ReadUShort();
+    this->MONI.INST.AIRS.y = reader.ReadUShort();
 }
 void RSCockpit::parseMONI_INST_AIRS_SHAP(uint8_t* data, size_t size) {
 	uint8_t *data2;
-	data2 = (uint8_t*) malloc(size);
+	data2 = this->newBuffer(size);
 	memcpy(data2, data, size);
-    PakArchive* pak = new PakArchive();
+    PakArchive* pak = this->newArchive();
     pak->InitFromRAM("ARTP", data2, size);
     this->MONI.INST.AIRS.ARTS.InitFromSubPakEntry(pak);
 }
@@ -478,24 +550,45 @@ void RSCockpit::parseMONI_INST_MWRN(uint8_t* data, size_t size) {
 }
 void RSCockpit::parseMONI_INST_MWRN_INFO(uint8_t* data, size_t size) {
     this->MONI.INST.MWRN.INFO = std::vector<uint8_t>(data, data + size);
-    ByteStream* reader = new ByteStream(data, size);
-    reader->ReadUShort();
-    reader->ReadUShort();
-    this->MONI.INST.MWRN.zoom_x = reader->ReadUShort();
-    this->MONI.INST.MWRN.zoom_y = reader->ReadUShort();
-    this->MONI.INST.MWRN.x = reader->ReadUShort();
-    this->MONI.INST.MWRN.y = reader->ReadUShort();
+    ByteStream reader(data, size);
+    reader.ReadUShort();
+    reader.ReadUShort();
+    this->MONI.INST.MWRN.zoom_x = reader.ReadUShort();
+    this->MONI.INST.MWRN.zoom_y = reader.ReadUShort();
+    this->MONI.INST.MWRN.x = reader.ReadUShort();
+    this->MONI.INST.MWRN.y = reader.ReadUShort();
     
 
 }
 void RSCockpit::parseMONI_INST_MWRN_SHAP(uint8_t* data, size_t size) {
     uint8_t *data2;
-	data2 = (uint8_t*) malloc(size);
+	data2 = this->newBuffer(size);
 	memcpy(data2, data, size);
-    PakArchive* pak = new PakArchive();
+    PakArchive* pak = this->newArchive();
     pak->InitFromRAM("ARTP", data2, size);
     this->MONI.INST.MWRN.ARTS.InitFromSubPakEntry(pak);
 }
 void RSCockpit::parseFADE(uint8_t* data, size_t size) {
     this->FADE = std::vector<uint8_t>(data, data + size);
+    ByteStream stream(data, size);
+    FadeSettings &fade = this->fade_settings;
+    fade.positive_g = stream.ReadFixedFloatLE();
+    float positive_reference = stream.ReadFixedFloatLE();
+    fade.negative_g = stream.ReadFixedFloatLE();
+    float negative_reference = stream.ReadFixedFloatLE();
+    float reference_rate = stream.ReadFixedFloatLE();
+    fade.recovery_rate = stream.ReadFixedFloatLE();
+    fade.reserve = stream.ReadFixedFloatLE();
+    fade.grey_end = stream.ReadFixedFloatLE();
+    fade.negative_color.x = stream.ReadByte() / 63.0f;
+    fade.negative_color.y = stream.ReadByte() / 63.0f;
+    fade.negative_color.z = stream.ReadByte() / 63.0f;
+    fade.glare_level = stream.ReadFixedFloatLE();
+    fade.glare_angle = stream.ReadFixedFloatLE();
+    fade.glare_color.x = stream.ReadByte() / 63.0f;
+    fade.glare_color.y = stream.ReadByte() / 63.0f;
+    fade.glare_color.z = stream.ReadByte() / 63.0f;
+    fade.positive_rate = reference_rate / (positive_reference - fade.positive_g);
+    fade.negative_rate = reference_rate / (negative_reference - fade.negative_g);
+    this->has_fade = true;
 }

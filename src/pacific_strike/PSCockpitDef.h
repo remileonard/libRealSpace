@@ -75,6 +75,7 @@ protected:
     void parsePSFADE(uint8_t *data, size_t size);
 
 public:
+    ~PSCockpitDef();
     // INFO : un octet = nombre d'entrées, un octet, puis les entrées de 29 octets (contenu non lu).
     std::vector<std::vector<uint8_t>> info_entries;
     std::vector<PSCockpitInstrument *> instruments;

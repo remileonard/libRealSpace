@@ -88,6 +88,7 @@ void WOGEntity::parseREAL_OBJT_JETP_DYNM_JDYN(uint8_t *data, size_t size) {
     strike->ai_engage_range = STRIKE_AI_ENGAGE_RANGE;
     strike->ai_unknown_8a = STRIKE_AI_UNKNOWN_8A;
     strike->ai_decision_weight = STRIKE_AI_DECISION_WEIGHT;
+    delete this->jdyn;
     this->jdyn = strike;
 }
 void WOGEntity::parseREAL_OBJT_JETP_WEAP(uint8_t *data, size_t size) {

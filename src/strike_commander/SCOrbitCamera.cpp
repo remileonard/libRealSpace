@@ -1,5 +1,6 @@
 #include "precomp.h"
 #include "SCOrbitCamera.h"
+#include "../engine/gametimer.h"
 
 // ASM (CAMERA_SYSTEM.md §4bis) : Camera_OrbitReset_85878 pose la distance
 // d'orbite depuis la taille du sujet (recul = taille*2, bornes taille*1..*4,
@@ -200,4 +201,63 @@ void SCOrbitCamera::tick(float dt, Vector3D &out_pos, Vector3D &out_aim, Vector3
                aimPos.x, aimPos.y, aimPos.z,
                out_aim.x, out_aim.y, out_aim.z);
     }
+}
+
+float SCOrbitCamera::actorRadius(SCMissionActors *actor) {
+    return SCOrbitCamera::actorEntity(actor)->model_radius;
+}
+
+float SCOrbitCamera::verticalFov(float corner_angle) {
+    const float half_width = 160.0f;
+    const float half_height = 100.0f;
+    const float pixel_aspect = 213.0f / 256.0f;
+    float focal = sqrtf(half_width * half_width + half_height * half_height) / tanf(degreeToRad(corner_angle));
+    return 2.0f * radToDegree(atanf(half_height / (focal * pixel_aspect)));
+}
+
+Vector3D SCOrbitCamera::aboveGround(RSArea *area, const Vector3D &subject_pos, const Vector3D &camera_pos, Vector3D offset, float margin) {
+    const float min_elevation = sinf(degreeToRad(20.0f));
+    const float short_offset = 20.0f;
+    const float max_stretch = 3.0f;
+    float floor = area->getY(camera_pos.x, camera_pos.z) + margin - subject_pos.y;
+    if (floor <= offset.y) {
+        return offset;
+    }
+    float length = offset.Length();
+    bool below = offset.y < 0.0f && floor < 0.0f;
+    bool above = offset.y > 0.0f && floor <= offset.y * max_stretch;
+    if (length >= short_offset && (below || above)) {
+        return offset * (floor / offset.y);
+    }
+    float height = length * min_elevation;
+    if (floor <= height) {
+        offset.y = floor;
+        return offset;
+    }
+    offset.y = height;
+    return offset * (floor / height);
+}
+
+float SCOrbitCamera::originalFrames(float dt) {
+    const float original_rate = 25.0f;
+    return dt * original_rate / GameTimer::getInstance().getTimeScale();
+}
+
+float SCOrbitCamera::catchUp(float fraction, float frames) {
+    return 1.0f - powf(1.0f - fraction, frames);
+}
+
+Vector3D SCOrbitCamera::chasePoint(const Vector3D &from, const Vector3D &wanted, float max_lag, float fraction, float frames) {
+    Vector3D lag = wanted - from;
+    if (lag.Length() > max_lag) {
+        return wanted - lag * (max_lag / lag.Length());
+    }
+    return from + lag * SCOrbitCamera::catchUp(fraction, frames);
+}
+
+Vector3D SCOrbitCamera::alongDirection(const Vector3D &direction, const Vector3D &local) {
+    Vector3D right(-direction.z, 0.0f, direction.x);
+    right.Normalize();
+    Vector3D up = right.CrossProduct(&direction);
+    return right * local.x + direction * local.y + up * local.z;
 }

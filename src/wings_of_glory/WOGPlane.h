@@ -21,7 +21,7 @@ public:
 
     bool option_gun_jam{ true };
 
-    WOGPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, float ELEVF_CSTE, float ROLLFF_CSTE, float s, float W, float fuel_weight, float Mthrust, float b, float ie_pi_AR, int MIN_LIFT_SPEED, RSArea *area, float x, float y, float z);
+    WOGPlane(RSArea *area, MISN_PART *part);
     void Simulate() override;
     void InitLoadout() override;
     void Shoot(int weapon_hard_point_id, SCMissionActors *target, SCMission *mission) override;
@@ -93,4 +93,6 @@ protected:
     void computeThrust() override;
     void processInput() override;
     void checkStatus() override;
+    void updateVelocity() override;
+    void rotateAttitude(float pitch_rad, float yaw_rad, float roll_rad, float dt) override;
 };

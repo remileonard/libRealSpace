@@ -27,6 +27,13 @@ RLEShape* RSFont::GetShapeForChar(char c){
     return this->letters[c];
 }
 
+void RSFont::releaseLetters() {
+    for (auto letter : this->letters) {
+        delete letter;
+    }
+    this->letters.clear();
+}
+
 void RSFont::InitFromPAK(PakArchive* fontArchive){
     for (size_t i = 0 ; i < fontArchive->GetNumEntries(); i++) {
         PakEntry* entry = fontArchive->GetEntry(i);

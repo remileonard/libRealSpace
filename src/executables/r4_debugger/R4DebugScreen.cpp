@@ -182,9 +182,16 @@ void R4DebugScreen::drawOverlay(SDL_Window *window, int pixelWidth, int pixelHei
             if (gui_->menuItem("Object Viewer")) {
                 game->request(R4DebugGame::Launch::OBJECT_VIEWER);
             }
+            if (gui_->menuItem("Mission Viewer")) {
+                game->request(R4DebugGame::Launch::MISSION_VIEWER);
+            }
             if (gui_->menuItem("Sound Player")) {
                 game->request(R4DebugGame::Launch::SOUND_PLAYER);
             }
+            if (gui_->menuItem("Midgame Editor")) {
+                game->request(R4DebugGame::Launch::MIDGAME_EDITOR);
+            }
+            gui_->menuSeparator();
             if (gui_->menuItem("Close the Activity")) {
                 game->request(R4DebugGame::Launch::HOME);
             }

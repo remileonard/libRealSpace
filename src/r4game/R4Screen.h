@@ -98,6 +98,7 @@ public:
     void refresh(void) override;
     void fxTurnOnTv() override;
     void initPostProcess() override;
+    void setScreenEffect(float saturation, float fade, float red, float green, float blue) override;
 
     bool hasDevice() const {
         return device_ != nullptr;
@@ -133,6 +134,7 @@ protected:
 
 private:
     void beginFrame();
+    void applyScreenEffect();
     void startVR();
     void stopVR();
     // a frame of the headset with the frame of the window on its screen, when SCStrike did not draw the eyes
@@ -144,6 +146,9 @@ private:
     r4::gpu::RenderTargetHandle frameTarget_;
     // the frame was begun in the target of the post process: its end goes through it, even if a setting turned it off since
     bool postBegun_ = false;
+    float effectSaturation_ = 1;
+    float effectFade_ = 0;
+    r4::Vec3 effectColor_{0, 0, 0};
     std::unique_ptr<r4::render::Overlay> tv_;
     std::unique_ptr<R4Panel> panel_;
     std::unique_ptr<R4ConfigPanel> configPanel_;

@@ -51,21 +51,37 @@ public:
     SCMissionActors *shooter{nullptr};
     SCMission *mission{nullptr};
     SCSimulatedObject();
-    ~SCSimulatedObject();
+    virtual ~SCSimulatedObject();
 
     void GetPosition(Vector3D *position);
     virtual void Simulate(int tps);
     virtual void Render();
     virtual std::tuple<Vector3D, Vector3D> ComputeTrajectory(int tps);
     bool CheckCollision(SCMissionActors *entity);
+    std::string hit_zone{"BIGSPHER"};
+    float flightTime() { return this->elapsed; }
+    bool usesHitBoxes(SCMissionActors *entity);
+    bool touchesHitBoxes(SCMissionActors *entity);
+    std::vector<std::string> zonesOnPath(RSEntity *target_entity, const float from[3], const float step[3]);
+    bool isBlastWeapon();
+    virtual void timeScaleChanged(float ratio);
+    void blast(SCMissionActors *touched = nullptr);
+    void explode(Vector3D position);
+    std::string explosionZone(SCMissionActors *entity, Vector3D position);
+    int hit_points{-1};
+    static void modelFrame(SCMissionActors *entity, Vector3D &position, Vector3D &right, Vector3D &up, Vector3D &back);
 };
 
 class GunSimulatedObject : public SCSimulatedObject {
 
 public:
-    void Simulate(int tps);
-    void Render();
-    std::tuple<Vector3D, Vector3D> ComputeTrajectory(int tps);
+    void timeScaleChanged(float ratio) override;
+    void Simulate(int tps) override;
+    void Render() override;
+    void renderTracer(void);
+    void renderTracerGlow(Vector3D center, Vector3D camera_position, Vector3D color);
+    EffectVertex glowVertex(Vector3D position, Vector3D color, float alpha);
+    std::tuple<Vector3D, Vector3D> ComputeTrajectory(int tps) override;
     std::tuple<Vector3D, Vector3D> ComputeTrajectoryUntilGround(int tps);
 };
 
@@ -115,8 +131,19 @@ class EjectionSeatSimulatedObject : public SCSimulatedObject {
 public:
     EjectionSeatSimulatedObject();
     ~EjectionSeatSimulatedObject();
-    void Simulate(int tps);
-    void Render();
+    void timeScaleChanged(float ratio) override;
+    void Simulate(int tps) override;
+    void Render() override;
+};
+
+class AIEjectedPilotSimulatedObject : public SCSimulatedObject {
+    RSAirdens airdens;
+    bool released{false};
+
+public:
+    RSEntity *released_obj{nullptr};
+    void timeScaleChanged(float ratio) override;
+    void Simulate(int tps) override;
 };
 
 class EjectedPilotSimulatedObject : public SCSimulatedObject {
@@ -124,6 +151,7 @@ class EjectedPilotSimulatedObject : public SCSimulatedObject {
 public:
     EjectedPilotSimulatedObject();
     ~EjectedPilotSimulatedObject();
-    void Simulate(int tps);
-    void Render();
+    void timeScaleChanged(float ratio) override;
+    void Simulate(int tps) override;
+    void Render() override;
 };

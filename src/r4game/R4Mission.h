@@ -22,6 +22,8 @@
 #include <unordered_map>
 #include <vector>
 
+float clearanceOf(const RSEntity *entity);
+
 class R4Mission : public virtual SCMission {
 public:
     // the masks of the layers of the graph, for the traversals

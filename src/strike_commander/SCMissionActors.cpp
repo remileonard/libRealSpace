@@ -276,6 +276,7 @@ bool SCMissionActors::activateTarget(uint8_t arg) {
             if (actor->on_is_activated.size() > 0) {
                 SCProg *p = this->mission->createProg(actor, actor->on_is_activated, actor->object->on_is_activated);
                 p->execute();
+                delete p;
             }
             if (actor->object->entity->entity_type == EntityType::rnwy) {
                 for (auto runway: this->mission->area->objectOverlay) {
@@ -379,6 +380,141 @@ int SCMissionActors::getDistanceToSpot(uint8_t arg) {
     Vector3D diff = plane_pos - position;
     return (int) diff.Length()/1000;
 }
+int SCMissionActors::weaponDamage(SCSimulatedObject *weapon) {
+    RSEntity *shot = weapon->obj;
+    if (shot->entity_type == EntityType::tracer && shot->tracer_info != nullptr) {
+        float left = 1.0f;
+        if (shot->tracer_info->lifetime > 0.0f) {
+            left = (std::max)(0.0f, 1.0f - weapon->flightTime() / shot->tracer_info->lifetime);
+        }
+        return (int)((float)shot->wdat->damage * (float)this->mission->gunRoundsPerTracer(shot) * (0.5f + 0.5f * left));
+    }
+    if (shot->explos == nullptr) {
+        return shot->wdat->damage;
+    }
+    RSEntity *entity = this->object->entity;
+    Vector3D position = {this->object->position.x, this->object->position.y, this->object->position.z};
+    if (this->plane != nullptr) {
+        position = {this->plane->x, this->plane->y, this->plane->z};
+    }
+    Vector3D delta = {weapon->x - position.x, weapon->y - position.y, weapon->z - position.z};
+    float gap = (std::max)(0.0f, delta.Length() - entity->extent_radius);
+    float power = (float)shot->explos->y;
+    if (shot->entity_type == EntityType::missiles && (this->plane != nullptr || gap == 0.0f)) {
+        return 10 * shot->contact_damage + (int)(power * (float)(10 - std::rand() % 5) / 10.0f);
+    }
+    float radius = (float)shot->explos->x;
+    if (gap >= radius) {
+        return 0;
+    }
+    return (int)(power * (radius - gap) / radius);
+}
+
+void SCMissionActors::damageZone(std::string zone, int points) {
+    auto system = this->object->entity->sysm.find(zone);
+    if (system == this->object->entity->sysm.end()) {
+        return;
+    }
+    std::vector<std::string> components;
+    for (auto &component : system->second) {
+        components.push_back(component.first);
+    }
+    std::unordered_map<std::string, uint16_t> &left = this->plane->system_health[zone];
+    size_t index = std::rand() % components.size();
+    for (size_t i = 0; i < components.size() && points > 0; i++) {
+        uint16_t &health_left = left[components[index]];
+        int absorbed = (std::min)(points, (int)health_left);
+        health_left -= absorbed;
+        points -= absorbed;
+        index = (index + 1) % components.size();
+    }
+}
+
+bool SCMissionActors::takeDamage(SCSimulatedObject *weapon) {
+    RSEntity *entity = this->object->entity;
+    int points = this->weaponDamage(weapon);
+    if (this->explosion_points >= 0) {
+        points = this->explosion_points;
+    }
+    if (this->plane == nullptr) {
+        if (entity->indestructible) {
+            printf("DEGATS: %s indestructible\n", this->actor_name.c_str());
+            return false;
+        }
+        this->health -= points;
+        printf("DEGATS: %s recoit %d points de %s, reste %d\n", this->actor_name.c_str(), points, weapon->obj->name.c_str(), this->health);
+        return this->health <= 0;
+    }
+    std::string zone = weapon->hit_zone;
+    if (weapon->obj->entity_type == EntityType::missiles) {
+        zone = "FUSELAGE";
+    }
+    if (this->explosion_points >= 0) {
+        zone = this->explosion_zone;
+    }
+    return this->damagePlane(points, zone, weapon->obj->name);
+}
+
+bool SCMissionActors::damagePlane(int points, std::string zone, std::string source) {
+    RSEntity *entity = this->object->entity;
+    if (points <= 0) {
+        return false;
+    }
+    if (this == this->mission->player) {
+        points = (std::max)(1, points / 2);
+    }
+    if (zone == "BIGSPHER") {
+        switch (std::rand() % 4) {
+        case 2:
+            zone = "LWING";
+            break;
+        case 3:
+            zone = "RWING";
+            break;
+        default:
+            zone = "FUSELAGE";
+            break;
+        }
+    }
+    this->damageZone(zone, points);
+    this->health = 0;
+    for (auto &system : this->plane->system_health) {
+        for (auto &component : system.second) {
+            this->health += component.second;
+        }
+    }
+    int percent = this->plane->damagePercent();
+    printf("DEGATS: %s recoit %d points de %s sur %s, degats %d %%, perte a %d %%\n", this->actor_name.c_str(), points, source.c_str(), zone.c_str(), percent, entity->damage_loss_percent);
+    return percent >= (int)entity->damage_loss_percent;
+}
+
+void SCMissionActors::collideWith(SCMissionActors *other, std::string zone, int points) {
+    this->last_hit_by = other;
+    if (this == this->mission->player) {
+        this->mission->player_hit = true;
+    }
+    if (this->brain != nullptr) {
+        this->brain->just_hit = true;
+        this->brain->last_attacker = other;
+        this->brain->noteHit(nullptr, other);
+    }
+    if (!this->damagePlane(points, zone, "collision avec " + other->actor_name)) {
+        this->plane->spawnDebris();
+        return;
+    }
+    this->mission->noteDestroyed(this, nullptr, other);
+    this->object->alive = false;
+    if (this->brain != nullptr) {
+        this->brain->planeDestroyed();
+    }
+    if (this->object->entity->explos != nullptr) {
+        this->mission->explosions.push_back(new SCExplosion(this->object->entity->explos->objct, this->object->position));
+        this->mission->playEffect(SoundEffectIds::EXPLOSION_1, this->object->position);
+    }
+    other->score += 100;
+    other->plane_down += 1;
+}
+
 void SCMissionActors::hasBeenHit(SCSimulatedObject *weapon, SCMissionActors *attacker) {
     this->last_hit_by = attacker;
     if (this->brain != nullptr) {
@@ -392,9 +528,13 @@ void SCMissionActors::hasBeenHit(SCSimulatedObject *weapon, SCMissionActors *att
     if (weapon->obj == nullptr || weapon->obj->wdat == nullptr) {
         return;
     }
-    int damage = weapon->obj->wdat->damage;
+    int damage = this->mission->hitPoints(this, weapon);
+    bool component_damage = this->mission->usesComponentDamage();
+    bool zone_damage = this->mission->usesZoneDamage(this);
     if (this->plane != nullptr) {
         this->plane->spawnDebris();
+    }
+    if (this->plane != nullptr && !component_damage && !zone_damage) {
         int nb_systems = this->plane->system_health.size();
         int system_to_hit = std::rand() % nb_systems;
         std::string system_name;
@@ -416,13 +556,24 @@ void SCMissionActors::hasBeenHit(SCSimulatedObject *weapon, SCMissionActors *att
             i++;
         }
     }
-    this->health -= damage;
     if (this->object->alive == false) {
         return;
     }
-    if (this->health <= 0 && this->object->alive) {
+    bool lost = false;
+    if (component_damage) {
+        lost = this->takeDamage(weapon);
+    } else if (zone_damage) {
+        lost = this->mission->damageByZone(this, weapon, damage);
+    } else {
+        this->health -= damage;
+        lost = this->health <= 0;
+    }
+    if (lost) {
         this->mission->noteDestroyed(this, weapon, attacker);
         this->object->alive = false;
+        if (this->brain != nullptr) {
+            this->brain->planeDestroyed();
+        }
         if (this->object->entity->explos != nullptr) {
             SCExplosion *explosion = new SCExplosion(this->object->entity->explos->objct, this->object->position);
             this->mission->explosions.push_back(explosion);
@@ -443,6 +594,11 @@ SCMissionActors::SCMissionActors() {
 SCMissionActors::~SCMissionActors() {
     delete this->brain;
     delete this->smoke;
+    delete this->plane;
+    delete this->pilot;
+    for (auto weapon : this->weapons_shooted) {
+        delete weapon;
+    }
     if (subscription_id != -1) {
         MessageBus::getInstance().unsubscribe(subscription_id);
     }
@@ -495,23 +651,33 @@ void SCMissionActors::onEvent(const EventMessage &event) {
 void SCMissionActors::onGettingHit(const MissionEventActorHit &event) {
     if (event.attacker != nullptr && event.target != nullptr && event.target == this) {
         event.weapon->alive = false;
+        const MissionEventExplosionHit *explosion_hit = dynamic_cast<const MissionEventExplosionHit *>(&event);
+        if (explosion_hit != nullptr) {
+            this->explosion_points = explosion_hit->points;
+            this->explosion_zone = explosion_hit->zone;
+        }
         this->hasBeenHit(event.weapon, event.attacker);
+        this->explosion_points = -1;
+        this->explosion_zone.clear();
         
         event.target->weapon_shooted_at_me = nullptr;
+        if (explosion_hit != nullptr) {
+            return;
+        }
         if (event.target->object->alive == true) {
             if (event.weapon->obj->entity_type == EntityType::tracer) {
                 // Impact d'une traçante (version CD-ROM, vers 4965A) : effet 9 sans distance pour le joueur en vue cockpit, effet 10 sinon.
                 if (this == this->mission->player && this->mission->cockpit_view) {
-                    //printf("SOUND: joueur touche en vue cockpit, PLAYER_HIT\n");
                     this->mission->playEffect(SoundEffectIds::PLAYER_HIT);
                 } else {
-                    //printf("SOUND: objet %s touche, GUN_IMPACT_1 (joueur %d, vue cockpit %d)\n", this->actor_name.c_str(), this == this->mission->player, this->mission->cockpit_view);
                     this->mission->playEffect(SoundEffectIds::GUN_IMPACT_1, this->object->position);
                 }
             } else {
                 this->mission->explosions.push_back(new SCExplosion(event.weapon->obj->explos->objct, event.weapon->obj->position));
-                SCExplosion *explosion = new SCExplosion(this->object->entity->explos->objct, this->object->position);
-                this->mission->explosions.push_back(explosion);
+                if (this->object->entity->explos != nullptr) {
+                    SCExplosion *explosion = new SCExplosion(this->object->entity->explos->objct, this->object->position);
+                    this->mission->explosions.push_back(explosion);
+                }
                 this->mission->playEffect(SoundEffectIds::EXPLOSION_1, this->object->position);
             }
         }
@@ -531,6 +697,9 @@ void SCMissionActors::onMissionUpdate(const MissionUpdateEvent &event) {
         this->weapons_shooted.clear();
     }
     if (this->is_destroyed == true && this->is_active == false) {
+        if (this->plane != nullptr && this != event.mission->player && (this->plane->crached || this->plane->on_ground)) {
+            this->plane->updateWreck();
+        }
         return;
     }
     if (this->object == nullptr) {
@@ -605,13 +774,17 @@ void SCMissionActors::onMissionUpdate(const MissionUpdateEvent &event) {
     ai_actor->object->azymuth = 360 - (uint16_t)(ai_actor->plane->azimuthf / 10.0f);
     ai_actor->object->roll = (uint16_t)(ai_actor->plane->twist / 10.0f);
     ai_actor->object->pitch = (uint16_t)(ai_actor->plane->elevationf / 10.0f);
-    if (ai_actor->is_destroyed == true && ai_actor->object->position.y < mission->area->getY(ai_actor->object->position.x, ai_actor->object->position.z)) {
+    bool below_ground = ai_actor->object->position.y < mission->area->getY(ai_actor->object->position.x, ai_actor->object->position.z);
+    if (ai_actor->is_destroyed == true && (below_ground || ai_actor->plane->crached || ai_actor->plane->on_ground)) {
         ai_actor->object->alive = false;
         ai_actor->is_active = false;
-        if (ai_actor->plane != nullptr) {
+        printf("ACTOR %s#%d detruit et au sol : desactive (sous le sol %d, ecrase %d, pose %d), %zu tirs en vol\n", ai_actor->actor_name.c_str(), ai_actor->actor_id, below_ground ? 1 : 0, ai_actor->plane->crached ? 1 : 0, ai_actor->plane->on_ground ? 1 : 0, ai_actor->plane->weaps_object.size());
+        if (below_ground) {
             ai_actor->plane->makeCrashCrater();
         }
-        mission->explosions.push_back(new SCExplosion(ai_actor->object->entity->explos->objct, ai_actor->object->position));
+        if (ai_actor->object->entity->explos != nullptr && ai_actor->object->entity->explos->objct != nullptr) {
+            mission->explosions.push_back(new SCExplosion(ai_actor->object->entity->explos->objct, ai_actor->object->position));
+        }
         mission->playEffect(SoundEffectIds::EXPLOSION_4, ai_actor->object->position);
         if (ai_actor->object->entity->destroyed_object != nullptr && ai_actor->plane == nullptr) {
             ai_actor->object->entity = ai_actor->object->entity->destroyed_object;
@@ -789,8 +962,11 @@ void SCMissionActorsPlayer::hasBeenHit(SCSimulatedObject *weapon, SCMissionActor
     if (weapon->obj == nullptr || weapon->obj->wdat == nullptr) {
         return;
     }
-    int damage = weapon->obj->wdat->damage;
-    if (this->plane != nullptr) {
+    this->mission->player_hit = true;
+    int damage = this->mission->hitPoints(this, weapon);
+    bool component_damage = this->mission->usesComponentDamage();
+    bool zone_damage = this->mission->usesZoneDamage(this);
+    if (this->plane != nullptr && !component_damage && !zone_damage) {
         int nb_systems = this->plane->system_health.size();
         int system_to_hit = std::rand() % nb_systems;
         std::string system_name;
@@ -812,9 +988,16 @@ void SCMissionActorsPlayer::hasBeenHit(SCSimulatedObject *weapon, SCMissionActor
             i++;
         }
     }
-    this->health -= damage;
-    
-    if (this->health <= 0 && this->object->alive) {
+    bool lost = false;
+    if (component_damage) {
+        lost = this->takeDamage(weapon);
+    } else if (zone_damage) {
+        lost = this->mission->damageByZone(this, weapon, damage);
+    } else {
+        this->health -= damage;
+        lost = this->health <= 0;
+    }
+    if (lost) {
         this->object->alive = false;
         if (this->object->entity->explos != nullptr) {
             SCExplosion *explosion = new SCExplosion(this->object->entity->explos->objct, this->object->position);

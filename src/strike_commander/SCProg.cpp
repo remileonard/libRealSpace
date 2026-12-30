@@ -1,5 +1,6 @@
 #include "precomp.h"
 #include "../engine/gametimer.h"
+#include "SCAIBrain.h"
 
 // Table des instructions des scripts de mission de Strike Commander : numéro → fonction membre.
 std::map<uint8_t, SCProg::Instruction> SCProg::buildInstructionTable() {
@@ -18,6 +19,14 @@ std::map<uint8_t, SCProg::Instruction> SCProg::buildInstructionTable() {
     table[OP_SET_OBJ_TAKE_OFF] = &SCProg::opSetObjTakeOff;
     table[OP_SET_OBJ_LAND] = &SCProg::opSetObjLand;
     table[OP_SET_OBJ_FLY_TO_WP] = &SCProg::opSetObjFlyToWp;
+    table[OP_SET_OBJ_FLY_TO_WP_ALT] = &SCProg::opSetObjFlyToWp;
+    table[OP_IS_SCENE_ENABLED] = &SCProg::opIsSceneEnabled;
+    table[OP_SET_OBJ_FLY_TO_AREA_CENTER] = &SCProg::opSetObjFlyToAreaCenter;
+    table[OP_SET_OBJ_HUNT_AREA] = &SCProg::opSetObjHuntArea;
+    table[OP_SET_OBJ_ALTITUDE] = &SCProg::opSetObjAltitude;
+    table[OP_SET_OBJ_SPEED] = &SCProg::opSetObjSpeed;
+    table[OP_SET_OBJ_LEADER] = &SCProg::opSetObjLeader;
+    table[OP_SET_OBJ_WING_LEAD] = &SCProg::opSetObjWingLead;
     table[OP_SET_OBJ_FLY_TO_AREA] = &SCProg::opSetObjFlyToArea;
     table[OP_SET_OBJ_DESTROY_TARGET] = &SCProg::opSetObjDestroyTarget;
     table[OP_SET_OBJ_DEFEND_TARGET] = &SCProg::opSetObjDefendTarget;
@@ -53,6 +62,17 @@ std::map<uint8_t, SCProg::Instruction> SCProg::buildInstructionTable() {
     table[OP_SET_FLAG_TO_FALSE] = &SCProg::opSetFlagToFalse;
     table[OP_TEST_FLAG] = &SCProg::opTestFlag;
     table[OP_MUL_VALUE_WITH_WORK] = &SCProg::opMulValueWithWork;
+    table[OP_RANDOM_TO_WORK] = &SCProg::opRandomToWork;
+    table[OP_ADD_VALUE_TO_WORK] = &SCProg::opAddValueToWork;
+    table[OP_ADD_FLAG_TO_WORK] = &SCProg::opAddFlagToWork;
+    table[OP_SUB_VALUE_FROM_WORK] = &SCProg::opSubValueFromWork;
+    table[OP_SUB_FLAG_FROM_WORK] = &SCProg::opSubFlagFromWork;
+    table[OP_SUB_WORK_FROM_FLAG] = &SCProg::opSubWorkFromFlag;
+    table[OP_AND_FLAG_WITH_WORK] = &SCProg::opAndFlagWithWork;
+    table[OP_MUL_FLAG_WITH_WORK] = &SCProg::opMulFlagWithWork;
+    table[OP_CMP_WORK_WITH_FLAG] = &SCProg::opCmpWorkWithFlag;
+    table[OP_BRANCH_IF_LESS_EQUAL] = &SCProg::opBranchIfLessEqual;
+    table[OP_BRANCH] = &SCProg::opBranch;
     table[OP_ENABLE_SCENE] = &SCProg::opEnableScene;
     table[OP_DISABLE_SCENE] = &SCProg::opDisableScene;
     return table;
@@ -596,26 +616,255 @@ void SCProg::opEnableScene(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    int scene_id = 0;
     for (auto scen : this->mission->mission->mission_data.scenes) {
-        if (scene_id == instruction.arg) {
+        if (scen->area_id == (int16_t)instruction.arg) {
+            if (scen->is_enabled != 1) {
+                printf("PROG %d: OP_ENABLE_SCENE, scene de la zone %d -> %d\n", this->prog_id, instruction.arg, 1);
+            }
             scen->is_enabled = 1;
-            break;
+            return;
         }
-        scene_id++;
     }
+    printf("PROG %d: OP_ENABLE_SCENE, aucune scene pour la zone %d\n", this->prog_id, instruction.arg);
 }
 
 void SCProg::opDisableScene(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    int scene_id = 0;
     for (auto scen : this->mission->mission->mission_data.scenes) {
-        if (scene_id == instruction.arg) {
+        if (scen->area_id == (int16_t)instruction.arg) {
+            if (scen->is_enabled != 0) {
+                printf("PROG %d: OP_DISABLE_SCENE, scene de la zone %d -> %d\n", this->prog_id, instruction.arg, 0);
+            }
             scen->is_enabled = 0;
-            break;
+            return;
         }
-        scene_id++;
     }
+    printf("PROG %d: OP_DISABLE_SCENE, aucune scene pour la zone %d\n", this->prog_id, instruction.arg);
+}
+
+int16_t SCProg::flagValue(uint16_t number) {
+    std::vector<int16_t> &flags = this->mission->mission->mission_data.flags;
+    if (number >= flags.size()) {
+        return 0;
+    }
+    return flags[number];
+}
+
+void SCProg::opRandomToWork(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    int draw = std::rand() % 32768;
+    this->work_register = (int16_t)(draw * (instruction.arg + 1) / 32768);
+    printf("PROG %d: OP_RANDOM_TO_WORK %d -> %d\n", this->prog_id, instruction.arg, this->work_register);
+}
+
+void SCProg::opAddValueToWork(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    this->work_register = (int16_t)(this->work_register + (int16_t)instruction.arg);
+}
+
+void SCProg::opAddFlagToWork(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    this->work_register = (int16_t)(this->work_register + this->flagValue(instruction.arg));
+}
+
+void SCProg::opSubValueFromWork(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    this->work_register = (int16_t)(this->work_register - (int16_t)instruction.arg);
+}
+
+void SCProg::opSubFlagFromWork(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    this->work_register = (int16_t)(this->work_register - this->flagValue(instruction.arg));
+}
+
+void SCProg::opSubWorkFromFlag(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    std::vector<int16_t> &flags = this->mission->mission->mission_data.flags;
+    if (instruction.arg >= flags.size()) {
+        return;
+    }
+    int16_t before = flags[instruction.arg];
+    flags[instruction.arg] = (int16_t)(before - this->work_register);
+    if (flags[instruction.arg] != before) {
+        printf("PROG %d: OP_SUB_WORK_FROM_FLAG FLAG[%d] %d -> %d\n", this->prog_id, instruction.arg, before, flags[instruction.arg]);
+    }
+}
+
+void SCProg::opAndFlagWithWork(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    this->work_register = (int16_t)(this->work_register & this->flagValue(instruction.arg));
+}
+
+void SCProg::opMulFlagWithWork(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    this->work_register = (int16_t)(this->work_register * this->flagValue(instruction.arg));
+}
+
+void SCProg::opCmpWorkWithFlag(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    int16_t value = this->flagValue(instruction.arg);
+    this->compare_flag = prog_compare_return_values::PROG_CMP_UNSET;
+    if (this->work_register == value) {
+        this->compare_flag |= PROG_CMP_EQUAL;
+    }
+    if (this->work_register < value) {
+        this->compare_flag |= PROG_CMP_LESS;
+    }
+    if (this->work_register > value) {
+        this->compare_flag |= PROG_CMP_GREATER;
+    }
+}
+
+void SCProg::opBranchIfLessEqual(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    if (this->compare_flag & prog_compare_return_values::PROG_CMP_LESS_EQUAL) {
+        this->jumpTo(instruction.arg);
+    }
+}
+
+void SCProg::opBranch(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    this->jumpTo(instruction.arg);
+}
+
+void SCProg::opIsSceneEnabled(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    this->compare_flag &= ~prog_compare_return_values::PROG_CMP_EQUAL;
+    for (auto scene : this->mission->mission->mission_data.scenes) {
+        if (scene->area_id == (int16_t)instruction.arg) {
+            if (scene->is_enabled != 0) {
+                this->compare_flag |= prog_compare_return_values::PROG_CMP_EQUAL;
+            }
+            return;
+        }
+    }
+    printf("PROG %d: OP_IS_SCENE_ENABLED, aucune scene pour la zone %d\n", this->prog_id, instruction.arg);
+}
+
+uint8_t SCProg::secondArg() {
+    bool has_second = this->pc + 1 < this->prog.size() && this->prog[this->pc + 1].opcode == OP_SPOT_DATA;
+    return has_second ? (uint8_t)this->prog[this->pc + 1].arg : 0xFF;
+}
+
+int32_t SCProg::numValue(uint16_t number) {
+    std::vector<int32_t> &nums = this->mission->mission->mission_data.nums;
+    if (number >= nums.size()) {
+        return 0;
+    }
+    return nums[number];
+}
+
+void SCProg::opSetObjFlyToAreaCenter(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    std::vector<AREA *> &areas = this->mission->mission->mission_data.areas;
+    if (instruction.arg >= areas.size()) {
+        printf("PROG %d: OP_SET_OBJ_FLY_TO_AREA_CENTER, zone %d absente\n", this->prog_id, instruction.arg);
+        this->task_state = 0;
+        return;
+    }
+    Vector3D position = this->actor->plane != nullptr ? this->actor->plane->position : this->actor->object->position;
+    if (areas[instruction.arg]->contains(position)) {
+        this->task_state = 0;
+        return;
+    }
+    this->task_state = this->actor->setObjective(OP_SET_OBJ_FLY_TO_AREA_CENTER, instruction.arg) ? 1 : 0;
+    if (this->actor->current_command == OP_SET_OBJ_FLY_TO_AREA_CENTER && this->actor->current_command_arg == instruction.arg) {
+        this->actor->current_command_arg2 = this->secondArg();
+    }
+}
+
+void SCProg::opSetObjHuntArea(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    this->task_state = this->actor->setObjective(OP_SET_OBJ_HUNT_AREA, instruction.arg) ? 1 : 0;
+    if (this->actor->current_command == OP_SET_OBJ_HUNT_AREA && this->actor->current_command_arg == instruction.arg) {
+        this->actor->current_command_arg2 = this->secondArg();
+        if (this->actor->brain != nullptr) {
+            this->actor->brain->setHuntArea(instruction.arg, this->actor->current_command_arg2);
+        }
+    }
+}
+
+void SCProg::opSetObjAltitude(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    if (this->actor->brain == nullptr) {
+        this->task_state = 0;
+        return;
+    }
+    this->actor->brain->setNavAltitude((float)this->numValue(instruction.arg));
+    this->task_state = this->actor->current_command_executed ? 0 : 1;
+}
+
+void SCProg::opSetObjSpeed(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    if (this->actor->brain == nullptr) {
+        this->task_state = 0;
+        return;
+    }
+    this->actor->brain->setNavSpeed((float)this->numValue(instruction.arg));
+    this->task_state = this->actor->current_command_executed ? 0 : 1;
+}
+
+void SCProg::opSetObjLeader(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    MISN_PART *part = this->actor->object;
+    if (part != nullptr) {
+        part->follow_ally = (uint8_t)instruction.arg;
+    }
+    SCMissionActors *leader = this->findActor(instruction.arg);
+    if (this->actor->brain == nullptr || leader == nullptr) {
+        printf("PROG %d: OP_SET_OBJ_LEADER %d, allie par defaut pose, objet absent ou sans IA\n", this->prog_id, instruction.arg);
+        this->task_state = 0;
+        return;
+    }
+    this->actor->brain->setLeader(leader);
+    this->task_state = this->actor->current_command_executed ? 0 : 1;
+}
+
+void SCProg::opSetObjWingLead(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    SCMissionActors *lead = this->findActor(instruction.arg);
+    if (this->actor->brain == nullptr || lead == nullptr) {
+        this->task_state = 0;
+        return;
+    }
+    this->actor->brain->setWingLead(lead);
+    this->task_state = this->actor->current_command_executed ? 0 : 1;
 }

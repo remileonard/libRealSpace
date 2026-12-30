@@ -90,8 +90,11 @@ void SCMissionScene::spawnCast() {
                                 actor->plane->x = actor->object->position.x;
                                 actor->plane->y = actor->object->position.y;
                                 actor->plane->z = actor->object->position.z;
-                                if (abs(ground_y - actor->object->position.y) <= 10 ) {
-                                    actor->object->position.y = ground_y;
+                                float rest_y = ground_y + actor->plane->ground_clearance;
+                                if (fabsf(rest_y - actor->object->position.y) <= 10.0f) {
+                                    actor->object->position.y = rest_y;
+                                    actor->plane->y = rest_y;
+                                    printf("SCENE: %s#%d pose au sol, altitude %.1f\n", actor->actor_name.c_str(), actor->actor_id, rest_y);
                                 }
                                 actor->plane->on_ground = actor->object->speed == 0;
                                 if (actor->plane->on_ground) {

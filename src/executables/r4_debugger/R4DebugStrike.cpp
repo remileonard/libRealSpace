@@ -4,7 +4,7 @@
 //
 #include "R4DebugStrike.h"
 
-R4DebugStrike::R4DebugStrike() : debug_(this) {
+R4DebugStrike::R4DebugStrike() : debug_(this, true) {
 }
 
 R4DebugStrike::~R4DebugStrike() {
@@ -14,6 +14,7 @@ void R4DebugStrike::setMission(char const *missionName) {
     const bool reload = this->debug_.prepareMission(missionName);
     R4Strike::setMission(missionName);
     this->debug_.missionStarted(reload);
+    this->debug_.ensureCountermeasures(this->player_plane);
 }
 
 void R4DebugStrike::runFrame() {

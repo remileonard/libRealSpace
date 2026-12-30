@@ -38,31 +38,37 @@ void SCMission::cleanup() {
         delete this->camera_director;
         this->camera_director = nullptr;
     }
-    if (this->mission != nullptr) {
-        delete this->mission;
-        this->mission = nullptr;
+    this->release(this->scenes);
+    this->global_scene = nullptr;
+    this->current_scene = nullptr;
+    size_t actor_count = this->release(this->actors);
+    this->player = nullptr;
+    size_t weapon_count = this->release(this->removed_weapons);
+    this->launched_weapon = nullptr;
+    size_t pilot_count = this->release(this->ejected_pilots);
+    size_t explosion_count = this->release(this->explosions) + this->release(this->finished_explosions);
+    size_t profile_count = this->release(this->profiles);
+    this->release(this->waypoints);
+    this->release(this->added_parts);
+    delete this->mission;
+    this->mission = nullptr;
+    size_t entity_count = this->release(this->entities);
+    this->ejection_entities.clear();
+    this->decoy_entities.clear();
+    this->sun = nullptr;
+    delete this->area;
+    this->area = nullptr;
+    delete this->world;
+    this->world = nullptr;
+    if (actor_count > 0 || entity_count > 0) {
+        printf("MISSION: %s liberee, %zu acteurs, %zu profils, %zu tirs termines, %zu pilotes ejectes, %zu explosions, %zu entites\n", this->mission_name.c_str(), actor_count, profile_count, weapon_count, pilot_count, explosion_count, entity_count);
     }
-    if (this->area != nullptr) {
-        delete this->area;
-        this->area = nullptr;
-    }
-    
-    for (auto actor : this->actors) {
-        delete actor;
-    }
-    this->actors.clear();
-    this->actors.shrink_to_fit();
-    for (auto wp : this->waypoints) {
-        delete wp;
-    }
-    this->waypoints.clear();
-    this->waypoints.shrink_to_fit();
     this->messageBus.reset();
 }
 // Cockpit_ReadControlsFrame_8F720 : avions du camp ennemi (+0x50 == 0xFF) -> PilotProfile_RescaleSkillByDifficulty_12FC9,
 // FL, AG, AA du fichier decales a droite de word_7235F (0 = intacts, 1 = moitie, 2 = quart)
 void SCMission::applyDifficulty() {
-    int shift = (std::clamp)(this->difficulty, 0, 2);
+    int shift = (std::clamp)((int)this->difficulty, (int)ENEMY_ACE, (int)ENEMY_ROOKIE);
     for (auto actor : this->actors) {
         if (actor->plane == nullptr || actor->profile == nullptr || actor->team_id != 255) {
             continue;
@@ -81,6 +87,7 @@ RSProf *SCMission::LoadProfile(std::string name) {
         profile->InitFromRAM(profile_tre->data, profile_tre->size);
     } else {
         printf("Unable to load profile %s\n", name.c_str());
+        delete profile;
         return nullptr;
     }
     return profile;
@@ -126,8 +133,9 @@ void SCMission::respawnActor(SCMissionActors *actor) {
         return;
     }
     for (auto weapon : actor->plane->weaps_object) {
-        this->onWeaponRemoved(weapon);
+        this->keepRemovedWeapon(weapon);
     }
+    actor->plane->weaps_object.clear();
     delete actor->plane;
     actor->plane = nullptr;
     delete actor->pilot;
@@ -135,30 +143,73 @@ void SCMission::respawnActor(SCMissionActors *actor) {
     this->createAiPlane(actor);
 }
 
+SCPlane *SCMission::createPlane(MISN_PART *part) {
+    return new SCJetpPlane(this->area, part);
+}
+
+void SCMission::createPlayer(SCMissionActors *actor) {
+    MISN_PART *part = actor->object;
+    actor->plane = this->createPlane(part);
+    for (auto &sys : part->entity->sysm) {
+        for (auto &subsys : sys.second) {
+            actor->plane->system_health[sys.first][subsys.first] = subsys.second;
+        }
+    }
+    actor->plane->yaw = (360 - part->azymuth) * 10.0f;
+    actor->plane->simple_simulation = false;
+    part->weapon_load.shrink_to_fit();
+    if (part->weapon_load.size() > 0) {
+        std::string weapon_path_name = Assets.object_root_path + part->weapon_load + ".IFF";
+        std::transform(weapon_path_name.begin(), weapon_path_name.end(), weapon_path_name.begin(), ::toupper);
+        TreEntry *weapon_entry = Assets.GetEntryByName(weapon_path_name.c_str());
+        part->entity->weaps.clear();
+        part->entity->weaps.shrink_to_fit();
+        part->entity->loadWeaponLoad(weapon_entry->data, weapon_entry->size);
+        printf("MISSION: emport impose du joueur %s\n", part->weapon_load.c_str());
+    }
+    actor->plane->InitLoadout();
+    actor->plane->pilot = actor;
+    this->actors.push_back(actor);
+    this->player = actor;
+    part->entity->cockpit_name = this->cockpitFor(part->entity, part->member_name);
+    actor->on_nav_map = true;
+}
+
+std::string SCMission::cockpitFromTable(const std::string &plane) {
+    return "";
+}
+
+std::string SCMission::cockpitFor(RSEntity *entity, const std::string &plane) {
+    std::string name = entity->cockpit_name;
+    const char *source = "avion";
+    if (name.empty()) {
+        name = this->cockpitFromTable(plane);
+        source = "tableau du jeu";
+    }
+    if (name.empty()) {
+        for (const RSCameraDef &camera : this->world->cameras) {
+            if (camera.typeCode == RSCAM_CKPT) {
+                name = camera.cockpitArt;
+            }
+        }
+        source = "monde de la mission";
+    }
+    std::transform(name.begin(), name.end(), name.begin(), ::toupper);
+    printf("MISSION: cockpit de %s : '%s' (%s)\n", plane.c_str(), name.c_str(), source);
+    return name;
+}
+
+SCPilot *SCMission::createPilot() {
+    return new SCPilot();
+}
+
 void SCMission::createAiPlane(SCMissionActors *actor) {
     MISN_PART *part = actor->object;
-    actor->pilot = new SCPilot();
+    actor->pilot = this->createPilot();
     actor->pilot->actor = actor;
     BoudingBox *bb = actor->object->entity->GetBoudingBpx();
 
-    actor->plane = new SCJetpPlane(
-        actor->object->entity->jdyn->max_g,
-        -(float)actor->object->entity->jdyn->max_g / 2.0f,
-        40.0f,
-        60.0f,
-        (float)actor->object->entity->jdyn->pitch_rate_limit_dps / 2.0f,
-        (float)actor->object->entity->jdyn->rate_limit_dps / 2.0f,
-        actor->object->entity->wing_area,
-        (float)actor->object->entity->weight_in_kg,
-        (float)actor->object->entity->jdyn->fuel_capacity,
-        (float)actor->object->entity->thrust_in_newton,
-        sqrtf(actor->object->entity->wing_area / ((float)M_PI * 0.83f * actor->object->entity->jdyn->induced_drag_k)),
-        actor->object->entity->jdyn->induced_drag_k,
-        (int)actor->object->entity->jdyn->stall_speed_ms,
-        this->area,
-        part->position.x,
-        part->position.y,
-        part->position.z);
+    actor->plane = this->createPlane(part);
     actor->plane->yaw = (360 - part->azymuth) * 10.0f;
     for (auto &sys : actor->object->entity->sysm) {
         for (auto &subsys : sys.second) {
@@ -174,7 +225,6 @@ void SCMission::createAiPlane(SCMissionActors *actor) {
         part->entity->weaps.shrink_to_fit();
         part->entity->parseREAL_OBJT_JETP(weapon_entry->data, weapon_entry->size);
     }
-    actor->plane->object = part;
     actor->plane->InitLoadout();
     actor->plane->pilot = actor;
     
@@ -200,7 +250,6 @@ void SCMission::createAiPlane(SCMissionActors *actor) {
         actor->plane->vz = -20;
         float spawn_yaw = tenthOfDegreeToRad(actor->plane->yaw);
         float spawn_speed = (float)part->speed;
-        // départ en vol : au moins 150 noeuds le long du nez, sinon l'avion décroche
         float min_air_speed = this->minAirSpeed(actor->plane);
         if (spawn_speed < min_air_speed) {
             printf("MISSION: %s part en vol a %.0f m d'altitude, vitesse %.1f m/s portee a %.1f m/s\n", part->member_name.c_str(), part->position.y - ground, spawn_speed, min_air_speed);
@@ -220,7 +269,7 @@ void SCMission::createAiPlane(SCMissionActors *actor) {
 }
 void SCMission::loadMission() {
     
-    this->difficulty = Config::getInstance().getInt("Gameplay", "difficulty", 0);
+    this->difficulty = Config::getInstance().getInt("Gameplay", "difficulty", ENEMY_ACE);
     std::string miss_file_name = Assets.mission_root_path + this->mission_name; 
     std::transform(miss_file_name.begin(), miss_file_name.end(), miss_file_name.begin(), ::toupper);
     TreEntry *mission_tre = Assets.GetEntryByName(miss_file_name.c_str());
@@ -249,6 +298,9 @@ void SCMission::loadMission() {
                                 this->world->light_direction[0], this->world->light_direction[1],
                                 this->world->light_direction[2]);
     }
+    if (this->world->has_sun) {
+        this->sun = LoadEntity("SUN");
+    }
     std::string area_fn = this->world->tera+".PAK";
     std::transform(area_fn.begin(), area_fn.end(), area_fn.begin(), ::toupper);
     this->area = new RSArea();
@@ -272,7 +324,7 @@ void SCMission::loadMission() {
         }
         for (auto cast : mission->mission_data.casting) {
             if (part->id == search_id) {
-                SCMissionActors *actor = new SCMissionActors();
+                SCMissionActors *actor = nullptr;
                 if (cast->actor == "PLAYER") {
                     actor = new SCMissionActorsPlayer();
                     if (part->area_id != 255 && part->placement == 0) {
@@ -285,6 +337,8 @@ void SCMission::loadMission() {
                     actor = new SCMissionActorsStrikeBase();
                 } else if (part->entity != nullptr && part->entity->entity_type == EntityType::swpn) {
                     actor = new SCMissionActorsSwpn();
+                } else {
+                    actor = new SCMissionActors();
                 }
                 if (cast->actor == "TEAM0") {
                     cast->actor = GameState.wingman;
@@ -296,6 +350,9 @@ void SCMission::loadMission() {
                 actor->creation_part = *part;
                 actor->health = part->entity->health;
                 actor->profile = this->LoadProfile(cast->actor);
+                if (actor->profile != nullptr) {
+                    this->profiles.push_back(actor->profile);
+                }
                 actor->mission = this;
                 if (actor->object->on_is_activated != 255) {
                     for (auto op: *this->mission->mission_data.prog[actor->object->on_is_activated]) {
@@ -325,52 +382,7 @@ void SCMission::loadMission() {
                     }
                     this->actors.push_back(actor);
                 } else if (actor->profile != nullptr && cast->actor == "PLAYER") {
-                    /*actor->plane = new SCPlane(10.0f, -7.0f, 40.0f, 40.0f, 30.0f, 100.0f, 390.0f, 18000.0f, 8000.0f,
-                                                23000.0f, 32.0f, .93f, 120, this->area, part->position.x,
-                                                part->position.y, part->position.z);*/
-                    BoudingBox *bb = actor->object->entity->GetBoudingBpx();
-                    actor->plane = new SCJetpPlane(
-                        actor->object->entity->jdyn->max_g,
-                        -actor->object->entity->jdyn->max_g/2.0f,
-                        40.0f,
-                        60.0f,
-                        (float) actor->object->entity->jdyn->pitch_rate_limit_dps/2.0f,
-                        (float) actor->object->entity->jdyn->rate_limit_dps/2.0f,
-                        actor->object->entity->wing_area,
-                        (float) actor->object->entity->weight_in_kg,
-                        (float) actor->object->entity->jdyn->fuel_capacity,
-                        (float) actor->object->entity->thrust_in_newton,
-                        sqrtf(actor->object->entity->wing_area / ((float)M_PI * 0.83f * actor->object->entity->jdyn->induced_drag_k)),
-                        actor->object->entity->jdyn->induced_drag_k,
-                        (int) actor->object->entity->jdyn->stall_speed_ms,
-                        this->area,
-                        part->position.x,
-                        part->position.y,
-                        part->position.z
-                    );
-                    for (auto &sys: actor->object->entity->sysm) {
-                        for (auto &subsys: sys.second) {
-                            actor->plane->system_health[sys.first][subsys.first] = subsys.second;
-                        }
-                    }
-                    actor->plane->yaw = (360 - part->azymuth) * 10.0f;
-                    actor->plane->simple_simulation = false;
-                    part->weapon_load.shrink_to_fit();
-                    if (part->weapon_load.size() > 0) {
-                        std::string weapon_path_name = Assets.object_root_path + part->weapon_load + ".IFF";
-                        std::transform(weapon_path_name.begin(), weapon_path_name.end(), weapon_path_name.begin(), ::toupper);
-                        TreEntry *weapon_entry = Assets.GetEntryByName(weapon_path_name.c_str());
-                        part->entity->weaps.clear();
-                        part->entity->weaps.shrink_to_fit();
-                        part->entity->parseREAL_OBJT_JETP(weapon_entry->data, weapon_entry->size);
-                        printf("MISSION: emport impose du joueur %s\n", part->weapon_load.c_str());
-                    }
-                    actor->plane->object = part;
-                    actor->plane->InitLoadout();
-                    actor->plane->pilot = actor;
-                    this->actors.push_back(actor);
-                    this->player = actor;
-                    actor->on_nav_map = true;
+                    this->createPlayer(actor);
                 } else {
                     this->actors.push_back(actor);
                 }
@@ -381,11 +393,14 @@ void SCMission::loadMission() {
         }
     }
     for (auto area_actor: this->area->objects) {
-        SCMissionActors *actor = new SCMissionActors();
+        SCMissionActors *actor = nullptr;
         if (area_actor.entity != nullptr && area_actor.entity->entity_type == EntityType::swpn) {
             actor = new SCMissionActorsSwpn();
+        } else {
+            actor = new SCMissionActors();
         }
         MISN_PART *part = new MISN_PART();
+        this->added_parts.push_back(part);
         part->id = cpt_actor++;
         part->member_name = area_actor.name;
         part->member_name_destroyed = area_actor.destroyedName;
@@ -459,10 +474,12 @@ void SCMission::loadMission() {
     if (this->player->on_is_activated.size() > 0) {
         SCProg *p = this->createProg(this->player, this->player->on_is_activated, this->player->object->on_is_activated);
         p->execute();
+        delete p;
     }
     if (this->player->on_mission_start.size() > 0 && this->player->prog_executed == false) {
         SCProg *p = this->createProg(this->player, this->player->on_mission_start, this->player->object->on_missions_init);
         p->execute();
+        delete p;
         this->player->prog_executed = true;
     }
     for (auto spot: this->mission->mission_data.spots) {
@@ -474,6 +491,7 @@ void SCMission::loadMission() {
     }
 
     if (this->player != nullptr && this->player->plane != nullptr) {
+        this->camera_director->useStrikeCameras(this->area);
         this->camera_director->init(this->world, this->player);
     }
     this->startScenes();
@@ -495,7 +513,7 @@ int SCMission::vocKey(SoundEffectIds id) {
 
 // Vrai si l'effet est joué en son numérique : il en a un, et digital_fx est choisi ou l'effet n'a pas de séquence XMIDI.
 bool SCMission::digitalChosen(SoundEffectIds id) {
-    return this->sound.effect(id) != nullptr && (this->digital_fx || this->sound.fxEffect(id) < 0);
+    return this->sound.effect(id) != nullptr && (this->digital_fx || (!this->effects_by_option && this->sound.fxEffect(id) < 0));
 }
 
 // Son tenu par un émetteur (canon, tourelle, moteur) : démarré s'il ne joue pas, sinon position et gain mis à jour. loop : le son
@@ -510,6 +528,9 @@ void SCMission::playOrUpdateEffect(SoundEffectIds id, const void *emitter, Vecto
             this->traceEffect("son tenu", id, distance, "numerique");
         }
         this->Mixer.playOrUpdateEffectAt(this->vocKey(id), sound->data, sound->size, emitter, position, distance, loop, gain);
+        return;
+    }
+    if (this->isSynthMuted()) {
         return;
     }
     if (starting) {
@@ -537,9 +558,12 @@ void SCMission::playEffect(SoundEffectIds id, Vector3D position) {
     float distance = (position - this->Renderer.getCamera()->getPosition()).Length();
     int fx = this->sound.fxEffect(id);
     MemSound *sound = this->sound.effect(id);
-    if (sound != nullptr && (this->digital_fx || fx < 0)) {
+    if (sound != nullptr && (this->digital_fx || (!this->effects_by_option && fx < 0))) {
         this->traceEffect("effet", id, distance, "numerique");
         this->Mixer.playEffectAt(fx, sound->data, sound->size, position, distance);
+        return;
+    }
+    if (this->isSynthMuted()) {
         return;
     }
     this->traceEffect("effet", id, distance, fx < 0 ? "aucun" : "synthese");
@@ -554,9 +578,12 @@ void SCMission::traceEffect(const char *kind, SoundEffectIds id, float distance,
 void SCMission::playEffect(SoundEffectIds id) {
     int fx = this->sound.fxEffect(id);
     MemSound *sound = this->sound.effect(id);
-    if (sound != nullptr && (this->digital_fx || fx < 0)) {
+    if (sound != nullptr && (this->digital_fx || (!this->effects_by_option && fx < 0))) {
         this->traceEffect("effet sans distance", id, 0.0f, "numerique");
         this->Mixer.playSoundVocAtDistance(sound->data, sound->size, 0.0f);
+        return;
+    }
+    if (this->isSynthMuted()) {
         return;
     }
     this->traceEffect("effet sans distance", id, 0.0f, fx < 0 ? "aucun" : "synthese");
@@ -581,6 +608,10 @@ void SCMission::onWeaponSpawned(SCSimulatedObject *weapon) {
     }
     if (weapon->shooter != nullptr && weapon->shooter == this->player) {
         this->radio_events.player_fired = true;
+        bool followed = weapon->obj->entity_type == EntityType::missiles || weapon->obj->entity_type == EntityType::bomb;
+        if (followed && this->launched_weapon == nullptr) {
+            this->launched_weapon = weapon;
+        }
     }
 }
 
@@ -589,6 +620,10 @@ void SCMission::onWeaponSpawned(SCSimulatedObject *weapon) {
 void SCMission::noteDestroyed(SCMissionActors *victim, SCSimulatedObject *weapon, SCMissionActors *attacker) {
     if (attacker == nullptr || victim == this->player) {
         return;
+    }
+    if (weapon != nullptr && attacker == this->player) {
+        this->player_victim = victim;
+        this->player_victim_direction = Vector3D(weapon->vx, weapon->vy, weapon->vz);
     }
     this->friend_kill_pending = false;
     if (weapon == nullptr && attacker == this->player) {
@@ -605,6 +640,160 @@ void SCMission::noteDestroyed(SCMissionActors *victim, SCSimulatedObject *weapon
     }
     printf("AI radio : %s detruit par %s (ami=%d ennemi=%d obus=%d avion du joueur=%d)\n", victim->actor_name.c_str(), attacker->actor_name.c_str(), this->radio_events.friend_killed ? 1 : 0, this->radio_events.enemy_killed ? 1 : 0, this->radio_events.gun_kill ? 1 : 0, this->radio_events.player_struck ? 1 : 0);
 }
+std::vector<SCMission::PlaneBox> SCMission::planeBoxes(SCMissionActors *actor, Vector3D position) {
+    SCPlane *plane = actor->plane;
+    Vector3D right(plane->ptw.v[0][0], plane->ptw.v[0][1], plane->ptw.v[0][2]);
+    Vector3D up(plane->ptw.v[1][0], plane->ptw.v[1][1], plane->ptw.v[1][2]);
+    Vector3D nose(-plane->ptw.v[2][0], -plane->ptw.v[2][1], -plane->ptw.v[2][2]);
+    std::vector<PlaneBox> boxes;
+    for (auto &hit_box : actor->object->entity->hit_boxes) {
+        PlaneBox box;
+        box.zone = hit_box.zone;
+        box.axes[0] = right;
+        box.axes[1] = nose;
+        box.axes[2] = up;
+        box.center = position;
+        for (int axis = 0; axis < 3; axis++) {
+            float middle = (hit_box.minimum[axis] + hit_box.maximum[axis]) / 2.0f;
+            box.half[axis] = (hit_box.maximum[axis] - hit_box.minimum[axis]) / 2.0f;
+            box.center = box.center + box.axes[axis] * middle;
+        }
+        boxes.push_back(box);
+    }
+    return boxes;
+}
+
+bool SCMission::boxesTouch(const PlaneBox &first, const PlaneBox &second) {
+    std::vector<Vector3D> directions;
+    for (int i = 0; i < 3; i++) {
+        directions.push_back(first.axes[i]);
+        directions.push_back(second.axes[i]);
+        for (int j = 0; j < 3; j++) {
+            Vector3D a = first.axes[i];
+            Vector3D b = second.axes[j];
+            directions.push_back(a.CrossProduct(&b));
+        }
+    }
+    Vector3D gap(second.center.x - first.center.x, second.center.y - first.center.y, second.center.z - first.center.z);
+    for (Vector3D direction : directions) {
+        if (direction.Length() < 0.001f) {
+            continue;
+        }
+        float reach = 0.0f;
+        for (int i = 0; i < 3; i++) {
+            Vector3D a = first.axes[i];
+            Vector3D b = second.axes[i];
+            reach += fabsf(a.DotProduct(&direction)) * first.half[i] + fabsf(b.DotProduct(&direction)) * second.half[i];
+        }
+        if (fabsf(gap.DotProduct(&direction)) > reach) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool SCMission::planesTouch(SCMissionActors *first, SCMissionActors *second, float seconds, std::string &first_zone, std::string &second_zone) {
+    Vector3D first_position(first->plane->x, first->plane->y, first->plane->z);
+    Vector3D second_position(second->plane->x, second->plane->y, second->plane->z);
+    Vector3D first_velocity = first->plane->worldVelocity();
+    Vector3D second_velocity = second->plane->worldVelocity();
+    Vector3D gap = second_position - first_position;
+    Vector3D closing = second_velocity - first_velocity;
+    float reach = first->object->entity->extent_radius + second->object->entity->extent_radius;
+    if (gap.Length() > reach + closing.Length() * seconds) {
+        return false;
+    }
+    float closest = 0.0f;
+    float speed_squared = closing.DotProduct(&closing);
+    if (speed_squared > 0.0f) {
+        closest = std::clamp(-gap.DotProduct(&closing) / speed_squared, 0.0f, seconds);
+    }
+    const float moments[] = {
+        0.0f,
+        closest,
+    };
+    for (float moment : moments) {
+        std::vector<PlaneBox> first_boxes = this->planeBoxes(first, first_position + first_velocity * moment);
+        std::vector<PlaneBox> second_boxes = this->planeBoxes(second, second_position + second_velocity * moment);
+        for (auto &first_box : first_boxes) {
+            for (auto &second_box : second_boxes) {
+                if (boxesTouch(first_box, second_box)) {
+                    first_zone = first_box.zone;
+                    second_zone = second_box.zone;
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+void SCMission::checkMidairCollisions(float seconds) {
+    if (!this->midair_collisions || !this->usesComponentDamage() || this->player == nullptr || this->player->plane == nullptr) {
+        return;
+    }
+    if (!this->player->object->alive || this->player->plane->ejected || this->player->plane->crached) {
+        return;
+    }
+    for (auto actor : this->actors) {
+        if (actor == this->player || actor->plane == nullptr || !actor->is_active || actor->is_hidden || actor->is_destroyed || !actor->object->alive) {
+            continue;
+        }
+        std::string player_zone;
+        std::string actor_zone;
+        if (!this->planesTouch(this->player, actor, seconds, player_zone, actor_zone)) {
+            continue;
+        }
+        Vector3D sum = this->player->plane->worldVelocity() + actor->plane->worldVelocity();
+        float speed = sum.Length();
+        int points = (int)(CONTACT_DAMAGE * (std::min)(speed * speed / 200.0f, 10.0f));
+        printf("COLLISION: %s (%s) et %s (%s), %d points\n", this->player->actor_name.c_str(), player_zone.c_str(), actor->actor_name.c_str(), actor_zone.c_str(), points);
+        actor->collideWith(this->player, actor_zone, points);
+        this->player->collideWith(actor, player_zone, points);
+        if (!this->player->object->alive) {
+            return;
+        }
+    }
+}
+
+RSEntity *SCMission::ejectionEntity(std::string name) {
+    auto found = this->ejection_entities.find(name);
+    if (found != this->ejection_entities.end()) {
+        return found->second;
+    }
+    RSEntity *entity = this->LoadEntity(name);
+    this->ejection_entities[name] = entity;
+    return entity;
+}
+
+void SCMission::ejectPilot(SCMissionActors *actor) {
+    RSEntity *seat = this->ejectionEntity(actor->object->entity->eject_seat);
+    if (seat == nullptr) {
+        printf("EJECTION: objet %s introuvable\n", actor->object->entity->eject_seat.c_str());
+        return;
+    }
+    SCPlane *plane = actor->plane;
+    BoudingBox *box = actor->object->entity->GetBoudingBpx();
+    float radius = (std::max)(fabsf(box->max.x - box->min.x), fabsf(box->max.z - box->min.z)) / 2.0f;
+    Vector3D up(plane->ptw.v[1][0], plane->ptw.v[1][1], plane->ptw.v[1][2]);
+    Vector3D velocity = up * seat->eject_speed + plane->worldVelocity();
+    AIEjectedPilotSimulatedObject *pilot = new AIEjectedPilotSimulatedObject();
+    pilot->obj = seat;
+    pilot->mission = this;
+    if (!seat->release_object.empty()) {
+        pilot->released_obj = this->ejectionEntity(seat->release_object);
+    }
+    pilot->x = plane->x + up.x * radius / 2.0f;
+    pilot->y = plane->y + up.y * radius / 2.0f;
+    pilot->z = plane->z + up.z * radius / 2.0f;
+    pilot->vx = velocity.x;
+    pilot->vy = velocity.y;
+    pilot->vz = velocity.z;
+    pilot->elevationf = -1.5f;
+    this->ejected_pilots.push_back(pilot);
+    printf("EJECTION: %s#%d quitte son avion a %.0f m, %.0f m/s\n", actor->actor_name.c_str(), actor->actor_id, plane->y, velocity.Length());
+}
+
 void SCMission::onWeaponRemoved(SCSimulatedObject *weapon) {
     for (auto actor : this->actors) {
         if (actor->brain != nullptr && actor->brain->missile_threat == weapon) {
@@ -624,12 +813,48 @@ void SCMission::onWeaponRemoved(SCSimulatedObject *weapon) {
         }
     }
 }
+void SCMission::keepRemovedWeapon(SCSimulatedObject *weapon) {
+    this->onWeaponRemoved(weapon);
+    this->removed_weapons.push_back(weapon);
+}
+
+void SCMission::removeFinishedExplosions() {
+    size_t kept = 0;
+    for (size_t i = 0; i < this->explosions.size(); i++) {
+        if (this->explosions[i]->is_finished) {
+            this->finished_explosions.push_back(this->explosions[i]);
+        } else {
+            this->explosions[kept] = this->explosions[i];
+            kept++;
+        }
+    }
+    this->explosions.resize(kept);
+}
+
+RSEntity *SCMission::ownEntity(RSEntity *entity) {
+    this->entities.push_back(entity);
+    return entity;
+}
+
+RSEntity *SCMission::decoyEntity(const std::string &name) {
+    auto found = this->decoy_entities.find(name);
+    if (found != this->decoy_entities.end()) {
+        return found->second;
+    }
+    std::string path = "..\\..\\DATA\\OBJECTS\\" + name;
+    TreEntry *entry = Assets.GetEntryByName(path.c_str());
+    RSEntity *decoy = this->ownEntity(new RSEntity());
+    decoy->InitFromRAM(entry->data, entry->size, name.c_str());
+    this->decoy_entities[name] = decoy;
+    return decoy;
+}
+
 RSEntity *SCMission::createEntity() {
     return new RSEntity();
 }
 RSEntity * SCMission::LoadEntity(std::string name) {
     std::string tmpname = Assets.object_root_path + name + ".IFF";
-    RSEntity *objct = this->createEntity();
+    RSEntity *objct = this->ownEntity(this->createEntity());
     TreEntry *entry = Assets.GetEntryByName((char *)tmpname.c_str());
     if (entry != nullptr) {
         objct->InitFromRAM(entry->data, entry->size, tmpname);
@@ -705,6 +930,7 @@ void SCMission::update() {
     }
     while (this->ai_refresh_accumulator >= AI_REFRESH_INTERVAL) {
         this->ai_refresh_accumulator -= AI_REFRESH_INTERVAL;
+        this->checkMidairCollisions(AI_REFRESH_INTERVAL);
         this->player_tail_threat = this->player_tail_seen;
         this->player_tail_seen = nullptr;
         this->aa_missile_launched_last = this->aa_missile_launched;
@@ -910,7 +1136,110 @@ MissionReport SCMission::buildReport(const std::string &report_name) {
     return report;
 }
 
+std::string SCMission::selectHitZone(const std::vector<std::string> &zones) {
+    if (zones.empty()) {
+        return "";
+    }
+    return zones[0];
+}
+
+bool SCMission::usesHitBoxes(SCSimulatedObject *weapon, SCMissionActors *victim) {
+    return this->usesComponentDamage() && weapon->obj->entity_type == EntityType::tracer && victim->plane != nullptr && victim->object->entity->extent_radius > 0.0f;
+}
+
+bool SCMission::usesBlast(SCSimulatedObject *weapon) {
+    return this->usesComponentDamage() && weapon->obj->entity_type == EntityType::bomb && weapon->obj->explos != nullptr && weapon->obj->explos->x > 0;
+}
+
+bool SCMission::detonate(SCSimulatedObject *weapon, SCMissionActors *touched) {
+    (void)weapon;
+    (void)touched;
+    return false;
+}
+
+bool SCMission::usesZoneDamage(SCMissionActors *victim) {
+    (void)victim;
+    return false;
+}
+
+bool SCMission::damageByZone(SCMissionActors *victim, SCSimulatedObject *weapon, int points) {
+    (void)victim;
+    (void)weapon;
+    (void)points;
+    return false;
+}
+
+int SCMission::gunRoundsPerTracer(RSEntity *shot) {
+    if (this->gun_round_by_round || shot->tracer_info == nullptr || shot->tracer_info->damage_factor == 0) {
+        return 1;
+    }
+    return shot->tracer_info->damage_factor;
+}
+
+int SCMission::hitPoints(SCMissionActors *victim, SCSimulatedObject *weapon) {
+    (void)victim;
+    return weapon->obj->wdat->damage;
+}
+
+bool SCMission::isSynthMuted() {
+    return this->effects_by_option && !this->synth_fx;
+}
+
+bool SCMission::isEngineAudible() {
+    if (!this->effects_by_option) {
+        return true;
+    }
+    if (!this->engine_on) {
+        return false;
+    }
+    return this->digitalChosen(SoundEffectIds::ENGINE_MIL) || (this->synth_fx && this->sound.fxEffect(SoundEffectIds::ENGINE_MIL) >= 0);
+}
+
+bool SCMission::applyAudioOptions() {
+    Config &config = Config::getInstance();
+    bool digital = config.getBool("Sound", "digital_fx", true);
+    bool synth = config.getBool("Sound", "sound_fx", true);
+    bool speech = config.getBool("Sound", "speech", true);
+    bool engine = config.getBool("Sound", "engine", true);
+    bool music = config.getBool("Sound", "music", true);
+    bool effects_changed = digital != this->digital_fx || synth != this->synth_fx || speech != this->speech_on;
+    this->effects_by_option = true;
+    this->digital_fx = digital;
+    this->synth_fx = synth;
+    this->speech_on = speech;
+    this->engine_on = engine;
+    if (music != this->music_on) {
+        this->music_on = music;
+        if (music) {
+            this->resumeMusic();
+        } else {
+            this->Mixer.stopMusic(true);
+        }
+    }
+    printf("SON: musique %d, voix %d, effets de synthese %d, effets numeriques %d, moteur %d\n", music, speech, synth, digital, engine);
+    return effects_changed;
+}
+
+void SCMission::resumeMusic() {
+    const int eject_tune = 10;
+    const int shot_down_tune = 11;
+    const int landing_tune = 20;
+    int tune = this->mission->mission_data.tune;
+    if (this->music_wanted == eject_tune || this->music_wanted == shot_down_tune || this->music_wanted == landing_tune) {
+        tune = this->music_wanted;
+    }
+    this->musicRequest(tune, "musique rallumee");
+}
+
 void SCMission::musicRequest(int tune, const char *reason) {
+    bool repeated = tune == this->music_wanted;
+    this->music_wanted = tune;
+    if (!this->music_on) {
+        if (!repeated) {
+            printf("MUSIC request %d (%s) muette, musique coupee\n", tune, reason);
+        }
+        return;
+    }
     printf("MUSIC request %d (%s) current=%u requested=%u\n", tune, reason, this->Mixer.getMusicID(),
            this->Mixer.getRequestedMusicID());
     this->Mixer.playMusic((uint32_t)tune);

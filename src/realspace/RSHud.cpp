@@ -131,9 +131,9 @@ void RSHud::parseREAL_CHUD_LARG_ASPD_SHAP(uint8_t* data, size_t size){
         data = tmpdata;
         size = csize;
     }
-    uint8_t* tmp = new uint8_t[size];
+    uint8_t* tmp = this->newBuffer(size);
     memcpy(tmp, data+8, size-8);
-    RLEShape* shape = new RLEShape();
+    RLEShape* shape = this->newShape();
     shape->init(tmp, size-8);
     this->tmp_hud->ASPD->SHAP = shape;
 }
@@ -185,9 +185,9 @@ void RSHud::parseREAL_CHUD_LARG_ALTI_SHAP(uint8_t* data, size_t size){
         data = tmpdata;
         size = csize;
     }
-    uint8_t* tmp = new uint8_t[size];
+    uint8_t* tmp = this->newBuffer(size);
     memcpy(tmp, data+8, size-8);
-    RLEShape* shape = new RLEShape();
+    RLEShape* shape = this->newShape();
     shape->init(tmp, size-8);
     this->tmp_hud->ALTI->SHAP = shape;
 }
@@ -201,9 +201,9 @@ void RSHud::parseREAL_CHUD_LARG_ALTI_SHP2(uint8_t* data, size_t size){
         data = tmpdata;
         size = csize;
     }
-    uint8_t* tmp = new uint8_t[size];
+    uint8_t* tmp = this->newBuffer(size);
     memcpy(tmp, data+8, size-8);
-    RLEShape* shape = new RLEShape();
+    RLEShape* shape = this->newShape();
     shape->init(tmp, size-8);
     this->tmp_hud->ALTI->SHP2 = shape;
 }
@@ -238,9 +238,9 @@ void RSHud::parseREAL_CHUD_LARG_LADD_VECT_SHAP(uint8_t* data, size_t size){
         data = tmpdata;
         size = csize;
     }
-    uint8_t* tmp = new uint8_t[size];
+    uint8_t* tmp = this->newBuffer(size);
     memcpy(tmp, data+8, size-8);
-    RLEShape* shape = new RLEShape();
+    RLEShape* shape = this->newShape();
     shape->init(tmp, size-8);
     this->tmp_hud->LADD->VECT->SHAP = shape;
 }
@@ -309,9 +309,9 @@ void RSHud::parseREAL_CHUD_LARG_HEAD_SHAP(uint8_t* data, size_t size){
         data = tmpdata;
         size = csize;
     }
-    uint8_t* tmp = new uint8_t[size];
+    uint8_t* tmp = this->newBuffer(size);
     memcpy(tmp, data+8, size-8);
-    RLEShape* shape = new RLEShape();
+    RLEShape* shape = this->newShape();
     shape->init(tmp, size-8);
     this->tmp_hud->HEAD->SHAP = shape;
 }
@@ -325,9 +325,9 @@ void RSHud::parseREAL_CHUD_LARG_HEAD_SHP2(uint8_t* data, size_t size){
         data = tmpdata;
         size = csize;
     }
-    uint8_t* tmp = new uint8_t[size];
+    uint8_t* tmp = this->newBuffer(size);
     memcpy(tmp, data+8, size-8);
-    RLEShape* shape = new RLEShape();
+    RLEShape* shape = this->newShape();
     shape->init(tmp, size-8);
     this->tmp_hud->HEAD->SHP2 = shape;
 }
@@ -354,9 +354,9 @@ void RSHud::parseREAL_CHUD_LARG_COLL_SHAP(uint8_t* data, size_t size){
         data = tmpdata;
         size = csize;
     }
-    uint8_t* tmp = new uint8_t[size];
+    uint8_t* tmp = this->newBuffer(size);
     memcpy(tmp, data+8, size-8);
-    RLEShape* shape = new RLEShape();
+    RLEShape* shape = this->newShape();
     shape->init(tmp, size-8);
     this->tmp_hud->COLL->SHAP = shape;
 }
@@ -383,9 +383,9 @@ void RSHud::parseREAL_CHUD_LARG_STAL_SHAP(uint8_t* data, size_t size){
         data = tmpdata;
         size = csize;
     }
-    uint8_t* tmp = new uint8_t[size];
+    uint8_t* tmp = this->newBuffer(size);
     memcpy(tmp, data+8, size-8);
-    RLEShape* shape = new RLEShape();
+    RLEShape* shape = this->newShape();
     shape->init(tmp, size-8);
     this->tmp_hud->STAL->SHAP = shape;
 
@@ -413,9 +413,9 @@ void RSHud::parseREAL_CHUD_LARG_FUEL_SHAP(uint8_t* data, size_t size){
         data = tmpdata;
         size = csize;
     }
-    uint8_t* tmp = new uint8_t[size];
+    uint8_t* tmp = this->newBuffer(size);
     memcpy(tmp, data+8, size-8);
-    RLEShape* shape = new RLEShape();
+    RLEShape* shape = this->newShape();
     shape->init(tmp, size-8);
     this->tmp_hud->FUEL->SHAP = shape;
 }
@@ -434,9 +434,9 @@ void RSHud::parseREAL_CHUD_LARG_LCOS_INFO(uint8_t* data, size_t size){
 }
 void RSHud::parseREAL_CHUD_LARG_LCOS_SHAP(uint8_t* data, size_t size){
     uint8_t *tmpdata = data;
-    RSImageSet *img_set = new RSImageSet();
-    PakArchive pak;
-    uint8_t* data2 = (uint8_t*) malloc(size);
+    RSImageSet *img_set = this->newImageSet();
+    PakArchive &pak = *this->newArchive();
+    uint8_t* data2 = this->newBuffer(size);
     memcpy(data2, data, size);
     if (data2[0]=='L' && data2[1]=='Z'){
         pak.InitFromRAM("SHAPE", data2, size);
@@ -463,9 +463,9 @@ void RSHud::parseREAL_CHUD_LARG_TARG_INFO(uint8_t* data, size_t size){
 }
 void RSHud::parseREAL_CHUD_LARG_TARG_SHAP(uint8_t* data, size_t size){
     uint8_t *tmpdata = data;
-    RSImageSet *img_set = new RSImageSet();
-    PakArchive pak;
-    uint8_t* data2 = (uint8_t*) malloc(size);
+    RSImageSet *img_set = this->newImageSet();
+    PakArchive &pak = *this->newArchive();
+    uint8_t* data2 = this->newBuffer(size);
     memcpy(data2, data, size);
     if (data2[0]=='L' && data2[1]=='Z'){
         pak.InitFromRAM("SHAPE", data2, size);
@@ -499,9 +499,9 @@ void RSHud::parseREAL_CHUD_LARG_MISD_SHAP(uint8_t* data, size_t size){
         data = tmpdata;
         size = csize;
     }
-    uint8_t* tmp = new uint8_t[size];
+    uint8_t* tmp = this->newBuffer(size);
     memcpy(tmp, data+8, size-8);
-    RLEShape* shape = new RLEShape();
+    RLEShape* shape = this->newShape();
     shape->init(tmp, size-8);
     this->tmp_hud->MISD->SHAP = shape;
 }
@@ -543,9 +543,9 @@ void RSHud::parseREAL_CHUD_LARG_CROS_SHAP(uint8_t* data, size_t size){
         data = tmpdata;
         size = csize;
     }
-    uint8_t* tmp = new uint8_t[size];
+    uint8_t* tmp = this->newBuffer(size);
     memcpy(tmp, data+8, size-8);
-    RLEShape* shape = new RLEShape();
+    RLEShape* shape = this->newShape();
     shape->init(tmp, size-8);
     this->tmp_hud->CROS->SHAP = shape;
 }
@@ -572,9 +572,9 @@ void RSHud::parseREAL_CHUD_LARG_CCIP_SHAP(uint8_t* data, size_t size){
         data = tmpdata;
         size = csize;
     }
-    uint8_t* tmp = new uint8_t[size];
+    uint8_t* tmp = this->newBuffer(size);
     memcpy(tmp, data+8, size-8);
-    RLEShape* shape = new RLEShape();
+    RLEShape* shape = this->newShape();
     shape->init(tmp, size-8);
     this->tmp_hud->CCIP->SHAP = shape;
 }
@@ -601,9 +601,9 @@ void RSHud::parseREAL_CHUD_LARG_CCRP_SHAP(uint8_t* data, size_t size){
         data = tmpdata;
         size = csize;
     }
-    uint8_t* tmp = new uint8_t[size];
+    uint8_t* tmp = this->newBuffer(size);
     memcpy(tmp, data+8, size-8);
-    RLEShape* shape = new RLEShape();
+    RLEShape* shape = this->newShape();
     shape->init(tmp, size-8);
     this->tmp_hud->CCRP->SHAP = shape;
 }
@@ -630,9 +630,9 @@ void RSHud::parseREAL_CHUD_LARG_STRF_SHAP(uint8_t* data, size_t size){
         data = tmpdata;
         size = csize;
     }
-    uint8_t* tmp = new uint8_t[size];
+    uint8_t* tmp = this->newBuffer(size);
     memcpy(tmp, data+8, size-8);
-    RLEShape* shape = new RLEShape();
+    RLEShape* shape = this->newShape();
     shape->init(tmp, size-8);
     this->tmp_hud->STRF->SHAP = shape;
 }
@@ -771,7 +771,73 @@ RSHud::RSHud() {
 
 }
 RSHud::~RSHud() {
+    this->releaseHud(this->small_hud);
+    this->releaseHud(this->large_hud);
+    for (auto shape : this->shapes) {
+        delete shape;
+    }
+    for (auto set : this->image_sets) {
+        set->releaseShapes();
+        delete set;
+    }
+    for (auto archive : this->archives) {
+        archive->release();
+        delete archive;
+    }
+    for (auto buffer : this->buffers) {
+        free(buffer);
+    }
+}
 
+void RSHud::releaseHud(CHUD *hud) {
+    if (hud == nullptr) {
+        return;
+    }
+    if (hud->LADD != nullptr) {
+        delete hud->LADD->VECT;
+    }
+    delete hud->HINF;
+    delete hud->ASPD;
+    delete hud->ALTI;
+    delete hud->LADD;
+    delete hud->HEAD;
+    delete hud->COLL;
+    delete hud->STAL;
+    delete hud->FUEL;
+    delete hud->LCOS;
+    delete hud->TARG;
+    delete hud->MISD;
+    delete hud->CIRC;
+    delete hud->CROS;
+    delete hud->CCIP;
+    delete hud->CCRP;
+    delete hud->STRF;
+    delete hud->TTAG;
+    delete hud;
+}
+
+uint8_t *RSHud::newBuffer(size_t size) {
+    uint8_t *buffer = (uint8_t *)malloc(size);
+    this->buffers.push_back(buffer);
+    return buffer;
+}
+
+PakArchive *RSHud::newArchive() {
+    PakArchive *archive = new PakArchive();
+    this->archives.push_back(archive);
+    return archive;
+}
+
+RLEShape *RSHud::newShape() {
+    RLEShape *shape = new RLEShape();
+    this->shapes.push_back(shape);
+    return shape;
+}
+
+RSImageSet *RSHud::newImageSet() {
+    RSImageSet *set = new RSImageSet();
+    this->image_sets.push_back(set);
+    return set;
 }
 void RSHud::InitFromRam(uint8_t* data, size_t size) {
     IFFSaxLexer lexer;

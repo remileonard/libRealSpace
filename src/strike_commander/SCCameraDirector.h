@@ -8,6 +8,10 @@
 #include "SCProceduralCamera.h"
 
 class RSWorld;
+class RSArea;
+class SCSimulatedObject;
+class SCVictimCamera;
+class SCWeaponCamera;
 class SCMissionActors;
 class SCMission;
 
@@ -52,9 +56,18 @@ struct CameraViewDesc {
 class SCCameraDirector {
 public:
     SCCameraDirector();
-    ~SCCameraDirector();
+    virtual ~SCCameraDirector();
 
-    void init(RSWorld *world, SCMissionActors *player_entity);
+    virtual void init(RSWorld *world, SCMissionActors *player_entity);
+    void useStrikeCameras(RSArea *area);
+    bool hasStrikeCameras() const;
+    void changeDistance(float meters);
+    void turn(float heading, float pitch);
+    void follow(SCMissionActors *actor);
+    bool startVictimCamera(SCMissionActors *victim, Vector3D direction);
+    bool startWeaponCamera(SCSimulatedObject *weapon, bool from_outside);
+    bool isActiveFinished() const;
+    bool isActiveSlowMotion() const;
 
     // Appelé par onEvent() sur chaque MissionUpdateEvent (dt réel) ; simple
     // délégation polymorphe à la caméra active (jamais nullptr).
@@ -84,8 +97,9 @@ public:
     // désynchroniser : le directeur reste la seule source de vérité.
     RSCameraType     activeCameraType() const;
     SCMissionActors *activeSubject() const;
+    SCMissionActors *activeTarget() const;
 
-private:
+protected:
     void onEvent(const EventMessage &event);
     // Aiguilleur : une CameraViewRequest -> retrouve la SCProceduralCamera
     // correspondante (par nom pour une séquence COMP, par typeCode pour une
@@ -99,14 +113,14 @@ private:
     // RSCameraDef du monde, cf. init()). nullptr si le type n'est pas
     // (encore) câblé côté C++ (CKPT/VICT/WEAP/CONT) — l'entrée du fichier
     // est alors ignorée plutôt que de planter.
-    SCProceduralCamera *createProceduralCamera(const RSCameraDef *def) const;
+    virtual SCProceduralCamera *createProceduralCamera(const RSCameraDef *def) const;
 
     SCProceduralCamera *findCameraByType(RSCameraType type_code) const;
     SCProceduralCamera *findCameraByName(const std::string &name) const;
 
     // Bascule sur `cam` (jamais nullptr) : activate() seulement si on
     // change réellement de caméra, publie le changement de vue.
-    void activateCamera(SCProceduralCamera *cam, SCMissionActors *subject, SCMissionActors *target);
+    void activateCamera(SCProceduralCamera *cam, SCMissionActors *subject, SCMissionActors *target, bool restart);
     void activateSimpleView(View view);
 
     // Résout une entité par nom ASCII ("PLAYER" ...) pour OP_IA_BIND_ENTITY /
@@ -118,6 +132,9 @@ private:
     long long subscription_id{-1};   // MessageBus::SubscriptionId
 
     RSWorld  *world{nullptr};
+    RSArea *strike_area{nullptr};
+    SCVictimCamera *victim_camera{nullptr};
+    SCWeaponCamera *weapon_camera{nullptr};
     SCMissionActors *player_entity{nullptr};
 
     View            current_view{View::FRONT};

@@ -102,6 +102,7 @@ void DebugGame::loadSC() {
         SCStrike::registerType<DebugStrike>();
         SCConvPlayer::registerType<DebugConvPlayer>();
         SCGameFlow::registerType<DebugGameFlow>();
+        SCGameFlow::save_extension = ".SAV";
         SCGameFlow *main = SCGameFlow::create();
         SCState &GameState = SCState::getInstance();
         GameState.Reset();
@@ -168,6 +169,7 @@ void DebugGame::loadSCCD() {
         SCStrike::registerType<DebugStrike>();
         SCConvPlayer::registerType<DebugConvPlayer>();
         SCGameFlow::registerType<DebugGameFlow>();
+        SCGameFlow::save_extension = ".SAV";
         SCGameFlow *main = SCGameFlow::create();
         SCState &GameState = SCState::getInstance();
         GameState.Reset();
@@ -288,6 +290,7 @@ void DebugGame::loadTO() {
         SCStrike::registerType<DebugStrike>();
         SCConvPlayer::registerType<TOConvPlayer>();
         SCGameFlow::registerType<DebugTOGameFlow>();
+        SCGameFlow::save_extension = ".TO1";
         SCGameFlow *main = SCGameFlow::create();
         SCState &GameState = SCState::getInstance();
         GameState.Reset();

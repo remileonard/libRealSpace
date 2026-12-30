@@ -56,7 +56,7 @@ void RSObjViewer::parseVIEW_OBJS(uint8_t *data, size_t size) {
         showCase.displayName = stream.ReadString(20);
         showCase.displayName.shrink_to_fit();
         uint32_t fixedPointDist = stream.ReadInt32LE();
-        showCase.cameraDist = (fixedPointDist >> 8) + (fixedPointDist & 0xFF) / 255.0f;
+        showCase.cameraDist = (fixedPointDist >> 8) + (fixedPointDist & 0xFF) / 256.0f;
         // showCase.cameraDist = 200000;
         showCases.push_back(showCase);
     }

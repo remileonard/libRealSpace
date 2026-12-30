@@ -21,6 +21,17 @@ PakArchive::~PakArchive(){
     //delete[] this->data;
 }
 
+void PakArchive::release() {
+    for (auto entry : this->entries) {
+        delete entry;
+    }
+    this->entries.clear();
+    for (auto buffer : this->unpacked) {
+        delete[] buffer;
+    }
+    this->unpacked.clear();
+}
+
 
 
 void PakArchive::Parse(void){
@@ -81,6 +92,7 @@ void PakArchive::Parse(void){
             SpeechDecompressor decompressor;
             size_t decompressedSize = 0;
             entry->data = decompressor.Decompress(entry->data, entry->size, decompressedSize);
+            this->unpacked.push_back(entry->data);
             entry->size = decompressedSize;
             entry->type = 0;
         }
@@ -95,6 +107,7 @@ void PakArchive::Parse(void){
                 printf("Warning: PKWare decompression size mismatch: expected %d, got %zu\n", check_uncompressed_size, decompressedSize);
             }
             entry->data = decompressed;
+            this->unpacked.push_back(decompressed);
             uint16_t *check_size_ptr = (uint16_t *)(entry->data);
             entry->size = decompressedSize;
             entry->type = 0; // Reset type to 0 after decompression.

@@ -7,40 +7,19 @@
 //
 
 #include "precomp.h"
-#include <boost/filesystem.hpp>
 
 
-std::string SCMainMenu::findLatestSave() {
-    std::string best;
-    std::time_t bestTime = 0;
-    boost::system::error_code ec;
-    for (boost::filesystem::directory_iterator it(".", ec), end; !ec && it != end; it.increment(ec)) {
-        const boost::filesystem::path &p = it->path();
-        if (!boost::filesystem::is_regular_file(p, ec)) {
-            continue;
-        }
-        std::string ext = p.extension().string();
-        if (ext != ".SAV" && ext != ".sav") {
-            continue;
-        }
-        std::time_t t = boost::filesystem::last_write_time(p, ec);
-        if (ec) {
-            continue;
-        }
-        if (best.empty() || t > bestTime) {
-            best = p.filename().string();
-            bestTime = t;
-        }
-    }
-    return best;
+bool SCMainMenu::gensaveAvailable(void) {
+    return GameState.checkVersion(SCGameFlow::gensave_filename);
 }
 
 void SCMainMenu::OnContinue(void) {
-    std::string latest = findLatestSave();
-    if (latest.empty()) {
+    if (!this->gensaveAvailable()) {
+        printf("MENU: Continue, %s absent ou d'une autre version\n", SCGameFlow::gensave_filename.c_str());
         return;
     }
-    this->LoadGame(latest);
+    printf("MENU: Continue, chargement de %s\n", SCGameFlow::gensave_filename.c_str());
+    this->LoadGame(SCGameFlow::gensave_filename);
 }
 
 void SCMainMenu::OnLoadGame() { 
@@ -89,6 +68,7 @@ SCMainMenu::~SCMainMenu() {}
 void SCMainMenu::focus(void) {
     this->focused = true;
     if (!this->music_playing) {
+        this->buttons[BUTTON_CONTINUE]->setEnable(this->gensaveAvailable());
         Mixer.switchBank(0);
         Mixer.playMusic(23);
         this->music_playing = true;
@@ -113,13 +93,18 @@ void SCMainMenu::init(void) {
     timer = 4200;
 }
 void SCMainMenu::LoadGame(std::string filename) {
-    GameState.Load(filename);
-    SCGameFlow *gfl = SCGameFlow::create();
-    gfl->InitFromGameState();
-    Game->addActivity(gfl);
     if (this->frequest) {
         this->frequest->requested_file = "";
     }
+    if (!GameState.Load(filename)) {
+        return;
+    }
+    SCGameFlow *gfl = SCGameFlow::create();
+    gfl->InitFromGameState();
+    if (filename != SCGameFlow::gensave_filename) {
+        gfl->autoSave();
+    }
+    Game->addActivity(gfl);
 }
     
 void SCMainMenu::LoadButtons(void) {
@@ -142,7 +127,7 @@ void SCMainMenu::LoadButtons(void) {
                                                           &continuePosition);
     button->appearance[SCButton::APR_DOWN].InitWithPosition(subPak.GetEntry(5)->data, subPak.GetEntry(5)->size,
                                                             &continuePosition);
-    button->setEnable(!findLatestSave().empty());
+    button->setEnable(this->gensaveAvailable());
     buttons.push_back(button);
 
     button = new SCButton();

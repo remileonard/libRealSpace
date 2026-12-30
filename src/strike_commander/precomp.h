@@ -34,6 +34,7 @@
 #include "SCExplosion.h"
 #include "SCSimulatedObject.h"
 #include "SCPlane.h"
+#include "OldPlane.h"
 #include "SCJdynPlane.h"
 #include "SCSimplePlane.h"
 #include "SCVectorPlane.h"

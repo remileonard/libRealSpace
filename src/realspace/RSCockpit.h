@@ -65,6 +65,14 @@ struct InfoShape {
     RLEShape SHAP;
     RSImageSet ARTS;
 };
+struct MfdWeaponInfo {
+    Point2D arts{};
+    std::vector<Point2D> hardpoint_shapes;
+    std::vector<Point2D> hardpoint_counts;
+    Point2D selected_count{};
+    Point2D chaff{};
+    Point2D flare{};
+};
 struct InfoRSImageSet {
     std::vector<uint8_t> INFO;
     RSImageSet SHAP;
@@ -85,7 +93,7 @@ struct RAWSShape {
 
 struct RealObjs {
     std::vector<uint8_t> INFO;
-    RSEntity *OBJS;
+    RSEntity *OBJS{nullptr};
 };
 
 /**
@@ -113,6 +121,7 @@ struct Moni {
         InfoShape GCAM;
         InfoShape WEAP;
         InfoShape DAMG;
+        MfdWeaponInfo WEAP_INFO;
     } MFDS;
     struct Inst {
         RAWSShape RAWS;
@@ -150,6 +159,10 @@ class RSCockpit {
 
 protected:
     AssetManager *asset_manager;
+    std::vector<uint8_t *> buffers;
+    std::vector<PakArchive *> archives;
+    uint8_t *newBuffer(size_t size);
+    PakArchive *newArchive();
     std::vector<uint8_t> INFO;
     
     struct Chud {
@@ -158,6 +171,24 @@ protected:
     
     std::vector<uint8_t> FADE;
 
+public:
+    struct FadeSettings {
+        float positive_g{0.0f};
+        float positive_rate{0.0f};
+        float negative_g{0.0f};
+        float negative_rate{0.0f};
+        float recovery_rate{0.0f};
+        float reserve{0.0f};
+        float grey_end{0.0f};
+        Vector3D negative_color{0.0f, 0.0f, 0.0f};
+        float glare_level{0.0f};
+        float glare_angle{0.0f};
+        Vector3D glare_color{0.0f, 0.0f, 0.0f};
+    };
+    bool has_fade{false};
+    FadeSettings fade_settings;
+
+protected:
     // Chunks du FORM CKPT ; Pacific Strike a les siens (PSCockpitDef).
     virtual void parseCKPT(uint8_t* data, size_t size);
     void parseINFO(uint8_t* data, size_t size);

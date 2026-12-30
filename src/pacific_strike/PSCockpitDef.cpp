@@ -1,5 +1,13 @@
 #include "PSCockpitDef.h"
 
+PSCockpitDef::~PSCockpitDef() {
+    this->damage_shapes.releaseShapes();
+    for (auto instrument : this->instruments) {
+        instrument->SHAP.releaseShapes();
+        delete instrument;
+    }
+}
+
 void PSCockpitDef::parseCKPT(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
     std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
@@ -87,9 +95,9 @@ void PSCockpitDef::parseInstrumentINFO(PSCockpitInstrument *instrument, uint8_t 
 
 // Comme RSCockpit::parseMONI_INST_ALTI_SHAP : le chunk est un PAK d'images.
 void PSCockpitDef::parseInstrumentSHAP(PSCockpitInstrument *instrument, uint8_t *data, size_t size) {
-    uint8_t *copy = (uint8_t *)malloc(size);
+    uint8_t *copy = this->newBuffer(size);
     memcpy(copy, data, size);
-    PakArchive *pak = new PakArchive();
+    PakArchive *pak = this->newArchive();
     pak->InitFromRAM("SHAP", copy, size);
     instrument->SHAP.InitFromSubPakEntry(pak);
 }
@@ -133,9 +141,9 @@ void PSCockpitDef::parseDAMG_DATA(uint8_t *data, size_t size) {
 }
 
 void PSCockpitDef::parseDAMG_SHAP(uint8_t *data, size_t size) {
-    uint8_t *copy = (uint8_t *)malloc(size);
+    uint8_t *copy = this->newBuffer(size);
     memcpy(copy, data, size);
-    PakArchive *pak = new PakArchive();
+    PakArchive *pak = this->newArchive();
     pak->InitFromRAM("DAMG", copy, size);
     this->damage_shapes.InitFromSubPakEntry(pak);
 }

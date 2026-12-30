@@ -81,7 +81,9 @@ const std::vector<Group> &groups() {
              {"Game", "show_fog", "Fog", Kind::BOOL, When::NOW, 0, 1, 1, {}, {}},
              {"Game", "clouds_enabled", "Clouds", Kind::BOOL, When::NOW, 0, 1, 0, {}, {}},
              {"Game", "craters", "Craters", Kind::BOOL, When::MISSION, 0, 1, 1, {}, {}},
+             {"Game", "tracer_glow", "Tracer Glow", Kind::BOOL, When::MISSION, 0, 1, 1, {}, {}},
              {"Game", "object_gouraud", "Gouraud on the Objects", Kind::BOOL, When::NOW, 0, 1, 1, {}, {}},
+             {"Game", "cockpit_ambient", "Cockpit Ambient Light", Kind::FLOAT, When::NOW, 0, 1, 0.65f, {}, {}},
              {"Game", "object_detail", "Object Detail", Kind::CHOICE, When::RESTART, 0, 0, 0, {"0", "1", "2"}, {"0 (most detail)", "1", "2 (least detail)"}},
              {"Game", "world_detail", "World Detail", Kind::CHOICE, When::RESTART, 0, 0, 0, {"0", "1", "2"}, {"0 (most detail)", "1", "2 (least detail)"}},
              {"Game", "max_view_distance", "View Distance", Kind::INT, When::RESTART, 10000, 300000, 160000, {}, {}},
@@ -89,6 +91,7 @@ const std::vector<Group> &groups() {
              {"Game", "terrain_shadow_range", "Terrain Shadow Range", Kind::INT, When::MISSION, 1, 100, 50, {}, {}},
              {"Game", "terrain_flat", "Flat Terrain", Kind::BOOL, When::MISSION, 0, 1, 0, {}, {}},
              {"Gameplay", "difficulty", "Difficulty", Kind::CHOICE, When::MISSION, 0, 0, 0, {"0", "1", "2"}, {"0", "1", "2"}},
+             {"Gameplay", "gun_round_by_round", "Gun Rounds Counted One by One", Kind::BOOL, When::MISSION, 0, 1, 1, {}, {}},
          }},
         {"Video",
          {
@@ -110,9 +113,10 @@ const std::vector<Group> &groups() {
              {"R4nkine", "lod_scale", "LOD Scale", Kind::FLOAT, When::NOW, 0.05f, 4, 1, {}, {}},
              {"R4nkine", "shadows", "Shadows", Kind::BOOL, When::NOW, 0, 1, 0, {}, {}},
              {"R4nkine", "shadow_map_size", "Shadow Map", Kind::CHOICE, When::NOW, 0, 0, 1, {"1024", "2048", "4096"}, {"1024", "2048", "4096"}},
-             {"R4nkine", "shadow_distance", "Shadow Distance", Kind::FLOAT, When::NOW, 100, 20000, 1500, {}, {}},
+             {"R4nkine", "shadow_distance", "Shadow Distance", Kind::FLOAT, When::NOW, 100, 60000, 30000, {}, {}},
+             {"R4nkine", "shadow_cascades", "Shadow Cascades", Kind::CHOICE, When::NOW, 0, 0, 3, {"1", "2", "3", "4"}, {"1", "2", "3", "4"}},
              {"R4nkine", "shadow_strength", "Shadow on Unlit", Kind::FLOAT, When::NOW, 0, 1, 0.5f, {}, {}},
-             {"R4nkine", "tree_shadows", "Tree Shadows", Kind::BOOL, When::NOW, 0, 1, 0, {}, {}},
+             {"R4nkine", "batch_shadows", "Batch Shadows", Kind::BOOL, When::NOW, 0, 1, 0, {}, {}},
              {"R4nkine", "forests", "Forests", Kind::CHOICE, When::MISSION, 0, 0, 0, {"off", "noise", "textures"}, {"Off", "Green Terrain + Noise", "Woods of the Textures"}},
              {"R4nkine", "forest_density", "Forest Density", Kind::FLOAT, When::MISSION, 0, 3, 1, {}, {}},
              {"R4nkine", "tree_detail_km", "Detailed Trees (km)", Kind::FLOAT, When::MISSION, 0.5f, 10, 1.5f, {}, {}},
@@ -120,6 +124,7 @@ const std::vector<Group> &groups() {
              {"R4nkine", "buildings", "Buildings", Kind::BOOL, When::MISSION, 0, 1, 0, {}, {}},
              {"R4nkine", "replacement_models", "Replacement Models", Kind::BOOL, When::MISSION, 0, 1, 0, {}, {}},
              {"R4nkine", "replacement_fit", "Fit Replacement Models", Kind::BOOL, When::MISSION, 0, 1, 1, {}, {}},
+             {"Video", "guess_texture_lines", "Guessed Texture Lines (Pacific Strike)", Kind::BOOL, When::MISSION, 0, 1, 1, {}, {}},
              {"R4nkine", "texture_upscale", "Texture Upscale", Kind::CHOICE, When::MISSION, 0, 0, 0, {"none", "2xsai", "xbr2x", "xbr4x"}, {"None", "2xSaI", "xBR 2x", "xBR 4x"}},
              {"R4nkine", "texture_mipmaps", "Mipmaps", Kind::BOOL, When::MISSION, 0, 1, 0, {}, {}},
              {"R4nkine", "anisotropy", "Anisotropic Filter", Kind::CHOICE, When::RESTART, 0, 0, 0, {"1", "2", "4", "8", "16"}, {"Off", "2x", "4x", "8x", "16x"}},
@@ -209,7 +214,7 @@ const std::vector<ActionName> &actionNames() {
         {LOOK_LEFT, "Look Left"},
         {LOOK_RIGHT, "Look Right"},
         {LOOK_BEHIND, "Look Behind"},
-        {VIEW_COCKPIT, "View: Cockpit"},
+        {VIEW_COCKPIT, "View: External (Ctrl: Ground, Shift: Cockpit)"},
         {VIEW_TARGET, "View: Target"},
         {VIEW_BEHIND, "View: Behind"},
         {VIEW_WEAPONS, "View: Weapons"},
@@ -453,6 +458,7 @@ void applyNow() {
         r->show_fog = config.getBool("Game", "show_fog", true);
         r->show_clouds = config.getBool("Game", "clouds_enabled", false);
         r->object_gouraud = config.getBool("Game", "object_gouraud", true);
+        r->loadCockpitAmbient();
         r4bridge::textureQuality().upscale = r->settings().upscale;
         r4bridge::textureQuality().mipmaps = r->settings().mipmaps;
         SDL_GL_SetSwapInterval(r->settings().vsync ? 1 : 0);

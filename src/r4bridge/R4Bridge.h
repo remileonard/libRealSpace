@@ -72,7 +72,15 @@ r4::assets::Image upscaled(const r4::assets::Image &image, r4::assets::Upscale m
 // work(i) for i from 0 to count - 1, on all the cores; it returns when all are done
 void parallelFor(size_t count, const std::function<void(size_t)> &work);
 
+struct FaceSource {
+    bool quad = false;
+    uint16_t face = 0;
+    bool operator==(const FaceSource &other) const {
+        return quad == other.quad && face == other.face;
+    }
+};
+
 // An RSEntity as SCRenderer::drawModel draws it: its LODs, a color pass, a texture pass on LVL0 and a clear pass (property 2, additive).
-std::shared_ptr<r4::assets::Model> toModel(RSEntity *entity, const VGAPalette &palette, const std::vector<PaletteRange> &ranges, Lighting lighting = {}, Axes axes = Axes::R4);
+std::shared_ptr<r4::assets::Model> toModel(RSEntity *entity, const VGAPalette &palette, const std::vector<PaletteRange> &ranges, Lighting lighting = {}, Axes axes = Axes::R4, std::vector<std::vector<FaceSource>> *sources = nullptr);
 
 } // namespace r4bridge

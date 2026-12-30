@@ -9,6 +9,9 @@
 #include "PSConvplayer.h"
 #include "PSStrike.h"
 #include "PSAnimationPlayer.h"
+#include "PSShot.h"
+#include "PSStringParser.h"
+#include "PSTravelShot.h"
 
 PSGameFlow::PSGameFlow() {
     this->initInstructions();
@@ -41,9 +44,12 @@ void PSGameFlow::playConv(uint8_t convId) {
     this->pending_activities.push(conv);
 }
 
-// Copie de SCGameFlow::flyMission avec PSStrike.
+void PSGameFlow::autoSave(void) {
+    printf("PS GAMEFLOW: pas de sauvegarde automatique\n");
+}
+
 void PSGameFlow::flyMission(uint8_t missionid) {
-    PSStrike *fly = new PSStrike();
+    SCStrike *fly = SCStrike::create();
     fly->init();
     fly->player_loadout = this->player_loadout_pending;
     this->player_loadout_pending = false;
@@ -51,6 +57,116 @@ void PSGameFlow::flyMission(uint8_t missionid) {
     this->missionToFly = nullptr;
     fly_mission.push(fly);
     this->next_miss = GameState.mission_id;
+}
+
+void PSGameFlow::chargeFlightCosts(void) {
+}
+
+void PSGameFlow::applyMissionReport(void) {
+    const PSState::FlightReport &report = PSGameState.report;
+    PSGameState.launch_plan = PSLaunchPlan();
+    if (report.exit_code == PSState::EXIT_ABORTED) {
+        printf("PS GAMEFLOW: mission %s abandonnee, compte rendu ignore, retour au menu\n", report.mission_name.c_str());
+        this->next_miss = 0;
+        this->isGameOver = true;
+        return;
+    }
+    PSGameState.applyReport();
+    switch (report.exit_code) {
+    case PSState::EXIT_LANDED:
+        printf("PS GAMEFLOW: retour de %s, mission suivante %d\n", report.mission_name.c_str(), this->next_miss);
+        if (this->next_miss != MISSION_AFTER_AIRFIELD) {
+            this->playDeckReturn();
+        }
+        break;
+    case PSState::EXIT_RESCUED:
+        PSGameState.setFlag(PSState::FLAG_PLAYER_RESCUED, 1);
+        printf("PS GAMEFLOW: retour de %s, joueur recupere, drapeau %d pose\n", report.mission_name.c_str(), PSState::FLAG_PLAYER_RESCUED);
+        break;
+    case PSState::EXIT_KILLED:
+        PSGameState.setFlag(PSState::FLAG_PLAYER_KILLED, 1);
+        printf("PS GAMEFLOW: retour de %s, joueur tue, drapeau %d pose\n", report.mission_name.c_str(), PSState::FLAG_PLAYER_KILLED);
+        break;
+    default:
+        printf("PS GAMEFLOW: retour de %s, code de sortie %d sans effet connu\n", report.mission_name.c_str(), report.exit_code);
+        break;
+    }
+}
+
+void PSGameFlow::playDeckReturn(void) {
+    std::unordered_map<int, std::string> plane_files = {
+        {PSLaunchPlan::FLAG_PLANE_F4F, "F4F"},
+        {PSLaunchPlan::FLAG_PLANE_SBD, "SBD5"},
+        {PSLaunchPlan::FLAG_PLANE_TBD, "TBD"},
+        {PSLaunchPlan::FLAG_PLANE_HELLCAT, "HELLCAT"},
+        {PSLaunchPlan::FLAG_PLANE_CORSAIR, "CORSAIR"},
+        {PSLaunchPlan::FLAG_PLANE_TBF, "TBF"},
+        {PSLaunchPlan::FLAG_PLANE_HELLDIVER, "SB2C"}
+    };
+    std::string plane = "F4F";
+    for (auto &file : plane_files) {
+        if (PSGameState.getFlag(file.first) != 0) {
+            plane = file.second;
+        }
+    }
+    printf("PS GAMEFLOW: retour au hangar, avion %s\n", plane.c_str());
+    PSDeckReturnShot *shot = PSDeckReturnShot::create();
+    shot->init();
+    shot->setPlane(plane);
+    this->pending_activities.push(shot);
+}
+
+void PSGameFlow::playFuneral(void) {
+    PSShot *shot = PSShot::create();
+    shot->init();
+    shot->loadPalette("..\\..\\DATA\\MIDGAMES\\FUNERAL.PAL", 0);
+    shot->loadImages("..\\..\\DATA\\MIDGAMES\\FUNERAL.PAK", 24);
+    shot->setTicksPerImage(10);
+    shot->addVoice(3, 5);
+    shot->addVoice(3, 6);
+    this->pending_activities.push(shot);
+}
+
+void PSGameFlow::playDeckLaunch(void) {
+    TreEntry *stringsEntry = Assets.GetEntryByName(Assets.gameflow_root_path + "STRING.IFF");
+    PSStringParser strings;
+    strings.InitFromRam(stringsEntry->data, stringsEntry->size);
+    PSGameState.launch_plan.prepare(this->missionToFly != nullptr ? this->missionToFly : "", strings);
+    PSDeckLaunchShot *shot = PSDeckLaunchShot::create();
+    shot->init();
+    shot->setAircraft(PSGameState.launch_plan.aircraft);
+    this->pending_activities.push(shot);
+}
+
+void PSGameFlow::playTravel(int map_id) {
+    TreEntry *stringsEntry = Assets.GetEntryByName(Assets.gameflow_root_path + "STRING.IFF");
+    PSStringParser strings;
+    strings.InitFromRam(stringsEntry->data, stringsEntry->size);
+    TreEntry *mapsEntry = Assets.GetEntryByName(Assets.gameflow_root_path + "MAPDATA.IFF");
+    PSMapDataParser maps;
+    maps.InitFromRam(mapsEntry->data, mapsEntry->size);
+    const std::string &place = strings.places[PSGameState.getFlag(VAR_PLACE)];
+    const std::string &month = strings.months[PSGameState.getFlag(VAR_MONTH)];
+    std::string date = month + " " + std::to_string(PSGameState.getFlag(VAR_DAY)) + ", 19" + std::to_string(PSGameState.getFlag(VAR_YEAR));
+    const PSMapDataParser::RouteMap *route = maps.getMap(map_id);
+    printf("PS GAMEFLOW: TRAVEL %d, depart de %s, %s, carte %s\n", map_id, place.c_str(), date.c_str(), route != nullptr ? "presente" : "absente");
+    this->travel_skipped = false;
+    PSDepartureShot *departure = PSDepartureShot::create();
+    departure->init();
+    departure->setTexts(place, date);
+    departure->setSkipFlag(&this->travel_skipped);
+    this->pending_activities.push(departure);
+    if (route != nullptr) {
+        PSRouteMapShot *map = PSRouteMapShot::create();
+        map->init();
+        map->setRoute(*route);
+        map->setSkipFlag(&this->travel_skipped);
+        this->pending_activities.push(map);
+    }
+    PSArrivalShot *arrival = PSArrivalShot::create();
+    arrival->init();
+    arrival->setSkipFlag(&this->travel_skipped);
+    this->pending_activities.push(arrival);
 }
 
 // Table de Gameflow_RunScript_604D4 (§ 3.3). 27, 28, 33 et 39 sont des erreurs dans le jeu : absentes de la table.
@@ -98,11 +214,10 @@ void PSGameFlow::initInstructions() {
 
 // Copie de SCGameFlow::createScen : écran de Pacific Strike (PSScene).
 void PSGameFlow::createScen() {
-    if (this->zones != nullptr) {
-        this->zones->clear();
-    }
+    this->clearSceneZones();
     if (this->gameFlowParser.game.game[this->current_miss]->scen.size() > 0) {
         uint8_t optionScenID = this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen]->info.ID;
+        this->retireScene();
         this->scen = new PSScene(&this->optShps, &this->optPals);
         this->zones = this->scen->init(this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen], this->optionParser.opts[optionScenID], std::bind(&PSGameFlow::clicked, this, std::placeholders::_1, std::placeholders::_2));
     }
@@ -118,14 +233,14 @@ void PSGameFlow::opPlayScene(EFCT *instruction) {
 }
 
 // PLAY_ENDING (2) : Gameflow_PlayEndingOrFuneral_C798D. n de 1 à 5 : fin n (Gameflow_PlayEndText_E3517), fichier
-// PS_ENDING_n.IFF (strike_commander_re/analysis/pacific/PACIFIC_CINEMATIQUES.md § 12 et § 13) ; autre n : funérailles
-// (FUNERAL.PAK), pas encore portées.
+// PS_ENDING_n.IFF (strike_commander_re/analysis/pacific/PACIFIC_CINEMATIQUES.md § 12 et § 13).
 void PSGameFlow::opPlayEnding(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
     }
     if (instruction->value < 1 || instruction->value > 5) {
-        printf("PS GAMEFLOW: PLAY_ENDING %d, funerailles pas encore portees\n", instruction->value);
+        printf("PS GAMEFLOW: PLAY_ENDING %d, funerailles\n", instruction->value);
+        this->playFuneral();
         return;
     }
     PSAnimationPlayer *ending = PSAnimationPlayer::create();
@@ -181,6 +296,8 @@ void PSGameFlow::opReturnToMenu(EFCT *instruction) {
     }
     printf("PS GAMEFLOW: RETURN_TO_MENU\n");
     this->script_stopped = true;
+    this->next_miss = 0;
+    this->isGameOver = true;
 }
 
 // GOTO_NEXT_MISSION (15) : passage à la mission suivante et arrêt du script.
@@ -192,22 +309,22 @@ void PSGameFlow::opGotoNextMission(EFCT *instruction) {
     this->script_stopped = true;
 }
 
-// TRAVEL (18) : Gameflow_Travel_D3E8B (départ, carte, arrivée) ; écran pas encore porté.
+// TRAVEL (18) : Gameflow_Travel_D3E8B (départ, carte, arrivée).
 void PSGameFlow::opTravel(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
     }
-    printf("PS GAMEFLOW: TRAVEL %d, ecran pas encore porte\n", instruction->value);
+    this->playTravel(instruction->value);
 }
 
-// LAUNCH_MISSION (22) : Gameflow_LaunchMission_CAD9D ; compté comme un test pendant un saut. Écran du pont pas encore
-// porté : le niveau est ouvert à vrai.
+// LAUNCH_MISSION (22) : Gameflow_LaunchMission_CAD9D ; compté comme un test pendant un saut.
 void PSGameFlow::opLaunchMission(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         this->openTest(false, "LAUNCH_MISSION");
         return;
     }
-    printf("PS GAMEFLOW: LAUNCH_MISSION, mission %s, ecran pas encore porte\n", this->missionToFly != nullptr ? this->missionToFly : "(aucune)");
+    printf("PS GAMEFLOW: LAUNCH_MISSION, mission %s\n", this->missionToFly != nullptr ? this->missionToFly : "(aucune)");
+    this->playDeckLaunch();
     this->openTest(true, "LAUNCH_MISSION");
 }
 

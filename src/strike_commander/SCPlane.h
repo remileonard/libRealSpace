@@ -16,24 +16,6 @@
 #ifndef FALSE
 #define FALSE 0
 #endif
-static float ro[75] = {
-    .0023081f,                                                  /* 1000 feet	*/
-    .0022409f,  .0021752f,  .0021110f,  .0020482f,              /* 5000 feet	*/
-    .0019869f,  .0019270f,  .0018685f,  .0018113f,  .0017556f,  /* 10000 feet	*/
-    .0017011f,  .0016480f,  .0015961f,  .0015455f,  .0014962f,  /* 15000 feet	*/
-    .0014480f,  .0014011f,  .0013553f,  .0013107f,  .0012673f,  /* 20000 feet	*/
-    .0012249f,  .0011836f,  .0011435f,  .0011043f,  .0010663f,  /* 25000 feet	*/
-    .0010292f,  .00099311f, .00095801f, .00092387f, .00089068f, /* 30000 feet	*/
-    .00085841f, .00082704f, .00079656f, .00076696f, .00073820f, /* 35000 feet	*/
-    .00071028f, .00067800f, .00064629f, .00061608f, .00058727f, /* 40000 feet	*/
-    .00055982f, .00053365f, .00050871f, .00048493f, .00046227f, /* 45000 feet	*/
-    .00044067f, .00042008f, .00040045f, .00038175f, .00036391f, /* 50000 feet	*/
-    .00034692f, .00033072f, .00031527f, .00030055f, .00028652f, /* 55000 feet	*/
-    .00027314f, .00026039f, .00024824f, .00023665f, .00022561f, /* 60000 feet	*/
-    .00021508f, .00020505f, .00019548f, .00018336f, .00017767f, /* 65000 feet	*/
-    .00016938f, .00016148f, .00015395f, .00014678f, .00013993f, /* 70000 feet	*/
-    .00013341f, .00012719f, .00012126f, .00011561f, .00011022f, /* 75000 feet	*/
-};
 
 #define MEXPLODE 0
 #define TPS 20
@@ -70,56 +52,20 @@ class SCPlane {
 
 protected:
     int thrust{0};
-    float ELEVF_CSTE{0.0f};
-    float ROLLFF_CSTE{0.0f};
-    float LminDEF{0.0f};
-    float LmaxDEF{0.0f};
     /* maximum flap deflection	*/
-    float Fmax{0.0f};
-    float Smax{0.0f};
+    float Fmax{40.0f};
+    float Smax{60.0f};
 
-
-    float fuel_rate{0.0f};
-
-    float gefy{0.0f};
-    float Splf{0.0f};
-    float Spdf{0.0f};
-
-    float fuel_weight{0.0f};
-    
-    float ipi_AR{0.0f};
-    
-
-    float ELEVF{0.0f};
-    float ROLLF{0.0f};
-
-    /* TRUE if wing g-limit is hit	*/
-    short g_limit{0};
     /* fuel (0 - 12800)		*/
-    
-    /* upper limit on engines	*/
-    short max_throttle{0};
-    /* lower limit on engines	*/
-    short min_throttle{0};
 
-    /* minimum lift-up speed fps	*/
-    short MIN_LIFT_SPEED{0};
     short climbspeed{0};
 
     /* fps to knots conversion factor */
     float fps_knots{0.0f};
-    
 
-    int nocrash{1};
-    
     int IN_BOX(int llx, int urx, int llz, int urz);
-    int report_card(int descent, float roll, int vx, int vz, int wheels);
-    
-    float fuel_consump(float f, float b);
 
-    uint32_t last_time{0};
     uint32_t tick_counter{0};
-    uint32_t last_tick{0};
 
     /* TRUE if the wheels are down	*/
     short wheels{0};
@@ -150,24 +96,21 @@ protected:
     Vector3D gravity_vector {0.0f, 0.0f, 0.0f};
     Vector3D drag_vector {0.0f, 0.0f, 0.0f};
 
-
     Vector3D acceleration {0.0f, 0.0f, 0.0f};
-    
-
 
     float airspeed_in_ms {0.0f};
-    virtual void updatePosition();
-    virtual void updateAcceleration();
-    virtual void updateVelocity();
-    virtual void updateForces();
-    virtual void updateSpeedOfSound();
-    virtual void checkStatus();
-    virtual void computeLift();
-    virtual void computeDrag();
-    virtual void computeGravity();
-    virtual void computeThrust();
-    virtual void processInput();
-    virtual void updatePlaneStatus();
+    virtual void updatePosition() {}
+    virtual void updateAcceleration() {}
+    virtual void updateVelocity() {}
+    virtual void updateForces() {}
+    virtual void updateSpeedOfSound() {}
+    virtual void checkStatus() {}
+    virtual void computeLift() {}
+    virtual void computeDrag() {}
+    virtual void computeGravity() {}
+    virtual void computeThrust() {}
+    virtual void processInput() {}
+    virtual void updatePlaneStatus() {}
     bool stick_normalized{false};
     float stick_norm_x{0.0f};
     float stick_norm_y{0.0f};
@@ -186,6 +129,7 @@ protected:
      // Stocke le prédicteur de trajectoire
     SCWeaponPredictor* weapon_predictor = nullptr;
     Vector3D applyGunSpread(Vector3D velocity, float spreadDeg);
+    virtual Vector3D gunInitialVelocity(int weapon_hard_point_id);
     // Trajectoire actuellement affichée
     bool is_showing_trajectory{false};
     int trajectory_display_counter{0};
@@ -219,26 +163,17 @@ public:
                                          Vector3D reference_velocity, SCSimulatedObject **chosen_decoy);
     bool seekerAspectAllows(RSEntity *weapon, SCMissionActors *target);
     bool seekerLocks(RSEntity *weapon, SCMissionActors *target);
-    void updateWeaponTimers(float dt);
+    virtual void updateWeaponTimers(float dt);
     float mach{0.0f};
-    float mcc{0.0f};
-    float mratio{0.0f};
-    float ie_pi_AR{0.0f};
     float g_load{0.0f};
-    float Cdp{0.0f};
     float Lmax{0.0f};
     float Lmin{0.0f};
     float groundlevel{0.0f};
     // Hauteur de l'origine de l'avion au-dessus du bas de ses roues sorties : groundlevel = sol + ground_clearance (0 : l'origine au sol).
     float ground_clearance{0.0f};
-    float s{0.0f};
-    float b{0.0f};
-    float W{0.0f};
-    float Mthrust{0.0f};
     float inverse_mass{0.0f};
     float elevation_speedf{0.0f};
     float azimuth_speedf{0.0f};
-
 
     float m_old_yaw{0.0f};
     float m_old_pitch{0.0f};
@@ -248,8 +183,6 @@ public:
 
     float lift_force {0.0f};
     float drag_force {0.0f};
-    float gravity_drag_force {0.0f};
-    float lift_drag_force {0.0f};
     float gravity_force {0.0f};
 
     int tps{0};
@@ -261,11 +194,6 @@ public:
 
         /* angle of attack for wing		*/
     float ae{0.0f};
-    /* max and min coefficient of lift	*/
-    float max_cl{0.0f};
-    float min_cl{0.0f};
-    /* wing angle tilt due to flaps		*/
-    float tilt_factor{0.0f};
 
     /* last plane position	*/
     float last_px{0.0f};
@@ -283,21 +211,13 @@ public:
 
     /* the effect of gravity realtive to tps */
     float gravity{0.0f};
-    float drag{0.0f};
     float thrust_force{0.0f};
     
-    /* coefficients of lift and drag	*/
-    float uCl{0.0f};
-    float Cl{0.0f};
+    /* coefficient of drag	*/
     float Cd{0.0f};
-    float Cdc{0.0f};
-    float kl{0.0f};
-    /* ground effect, ro/2*Vz*s		*/
-    float qs{0.0f};
     /* TRUE if wing is stalling	*/
     short wing_stall{0};
-    /* air density / 2.0, speed of sound	*/
-    float ro2{0.0f};
+    /* speed of sound	*/
     float sos{0.0f};
 
     int control_stick_x{0};
@@ -319,7 +239,6 @@ public:
     float elevator{0.0f};
     RSArea *area{nullptr};
     bool infinite_ammo{false};
-    float lift{0.0f};
     std::vector <SCWeaponLoadoutHardPoint *> weaps_load;
     std::vector <SCSimulatedObject *> weaps_object;
     int selected_weapon{0};
@@ -343,11 +262,8 @@ public:
     bool disable_azimuth{false};
     int getThrust() const { return thrust; }
     int getWheelIndex() const { return wheel_index; }
-    SCPlane();
-    SCPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, float ELEVF_CSTE, float ROLLFF_CSTE, float s, float W,
-            float fuel_weight, float Mthrust, float b, float ie_pi_AR, int MIN_LIFT_SPEED,
-            RSArea *area, float x, float y, float z);
-    ~SCPlane();
+    SCPlane(RSArea *area, MISN_PART *part);
+    virtual ~SCPlane();
     virtual void init();
     virtual Vector3D worldVelocity();
     float indicatedAirspeed();
@@ -356,7 +272,9 @@ public:
     int GetThrottle();
     int damagePercent();
     void makeCrashCrater();
+    void updateWreck();
     void spawnDebris();
+    bool isPilotKilled();
     void playMissileLaunch(int weapon_id);
     void SetFlaps();
     void SetSpoilers();
@@ -372,7 +290,7 @@ public:
         this->stick_norm_x = x;
         this->stick_norm_y = y;
     }
-    virtual void Simulate();
+    virtual void Simulate() {}
     virtual void getPosition(Point3D *position);
     virtual void Render();
     virtual void RenderSimulatedObject();
@@ -380,6 +298,7 @@ public:
     virtual void Shoot(int weapon_hard_point_id, SCMissionActors *target, SCMission *mission);
     virtual void ShootDirect(int weapon_hard_point_id, SCMissionActors *target, SCMission *mission);
     virtual void InitLoadout();
+    void clearLoadout();
     void renderPlaneLined();
     // Nouvelle méthode pour simuler un tir
     Vector3D PredictShot(int weapon_hard_point_id, SCMissionActors *target);

@@ -54,6 +54,12 @@ const WingVortexEffect::WingTips &WingVortexEffect::wingTips(const RSEntity *ent
     return tips.emplace(entity, wt).first->second;
 }
 
+void WingVortexEffect::forgetPlanes() {
+    printf("[enhanced] trainees de l'ancienne mission oubliees : %zu avions, %zu modeles\n", trails.size(), tips.size());
+    trails.clear();
+    tips.clear();
+}
+
 void WingVortexEffect::forgetOldTrails(float now) {
     for (auto it = trails.begin(); it != trails.end();) {
         if (now - it->second.lastSeen > 6.0f) {

@@ -10,7 +10,11 @@
 #include "R4Mission.h"
 #include "R4Strike.h"
 
+#include "pacific_strike/PSMissionActors.h"
 #include "pacific_strike/PSStrike.h"
+
+#include <memory>
+#include <vector>
 
 class R4PSMission : public PSMission, public R4Mission {
 public:
@@ -18,6 +22,20 @@ public:
 
 protected:
     void placeOnGround(MISN_PART *part) override;
+
+private:
+    struct TurretPlace {
+        SCMissionActors *carrier{ nullptr };
+        RSEntity *entity{ nullptr };
+        PSMissionActorsTurret *turret{ nullptr };
+        std::shared_ptr<r4::scene::Group> node;
+        r4::Mat4 rest{ 1.0f };
+    };
+    std::vector<std::unique_ptr<TurretPlace>> turret_places_;
+    std::shared_ptr<r4::scene::Group> turret_layer_;
+    void placeTurrets();
+    void updateTurret(TurretPlace *place, r4::scene::Node &node);
+    static r4::Mat4 carrierMatrix(const SCMissionActors *carrier);
 };
 
 class R4PSStrike : public PSStrike, public R4Strike {
@@ -26,4 +44,5 @@ public:
 
 protected:
     SCMission *createMission(char const *missionName) override;
+    void afterCameraPlaced() override;
 };

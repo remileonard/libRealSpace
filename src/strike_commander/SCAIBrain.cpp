@@ -418,6 +418,7 @@ bool SCAIBrain::moraleReaction() {
     bool player_side = player != nullptr && owner->team_id == player->team_id;
     SCMissionActors *leader = this->leaderActor();
     bool leader_is_player = leader != nullptr && leader == player;
+    bool lead_is_player = leader_is_player || (wing_lead != nullptr && wing_lead == player);
     bool following = owner->current_command == OP_SET_OBJ_FOLLOW_ALLY;
     if (morale >= 4) {
         if (!player_side) {
@@ -435,7 +436,7 @@ bool SCAIBrain::moraleReaction() {
             printf("AI %s#%d morale=%d flees\n", owner->actor_name.c_str(), owner->actor_id, morale);
             return true;
         }
-        if (leader_is_player && !mood.disciplined && following) {
+        if (lead_is_player && !mood.disciplined && following) {
             if (last_attacker != nullptr && last_attacker == player && !mood.enemies_active) {
                 mood.mutiny = true;
                 air_target = player;
@@ -452,7 +453,7 @@ bool SCAIBrain::moraleReaction() {
             }
             return false;
         }
-        if (leader_is_player && (reaction_level == REACT_ENGAGED || reaction_level == REACT_MISSILE)) {
+        if (lead_is_player && (reaction_level == REACT_ENGAGED || reaction_level == REACT_MISSILE)) {
             this->say(6, false);
         }
         return false;
@@ -764,7 +765,162 @@ bool SCAIBrain::flyToWaypointOrder(uint8_t point_spot, uint8_t velocity_spot) {
     Vector3D point = point_spot < spots.size() ? spots[point_spot]->position : Vector3D(0.0f, 0.0f, 0.0f);
     Vector3D velocity = velocity_spot < spots.size() ? spots[velocity_spot]->position : Vector3D(0.0f, 0.0f, 0.0f);
     owner->current_objective = OP_SET_OBJ_FLY_TO_WP;
-    return this->returnToBase(point, velocity);
+    if (velocity.x == 0.0f && velocity.z == 0.0f) {
+        return this->returnToBase(point, velocity);
+    }
+    bool running = this->behaviorRunning();
+    if (!running && nav.reached && (nav.point - point).Length() < 1.0f) {
+        if (!owner->current_command_executed) {
+            printf("AI %s#%d point %d atteint, au cap voulu\n", owner->actor_name.c_str(), owner->actor_id, point_spot);
+        }
+        owner->current_command_executed = true;
+        objective_locked = false;
+        return false;
+    }
+    owner->current_command_executed = false;
+    if (running) {
+        this->tickBehavior();
+    } else {
+        this->applyNavigation(point, velocity, 2.0f);
+    }
+    return true;
+}
+
+bool SCAIBrain::flyToAreaCenterOrder(uint8_t area_id, uint8_t velocity_spot) {
+    std::vector<AREA *> &areas = owner->mission->mission->mission_data.areas;
+    std::vector<SPOT *> &spots = owner->mission->mission->mission_data.spots;
+    Vector3D point = area_id < areas.size() ? areas[area_id]->position : Vector3D(0.0f, 0.0f, 0.0f);
+    Vector3D velocity = velocity_spot < spots.size() ? spots[velocity_spot]->position : Vector3D(0.0f, 0.0f, 0.0f);
+    owner->current_objective = OP_SET_OBJ_FLY_TO_AREA_CENTER;
+    if (velocity.x == 0.0f && velocity.z == 0.0f) {
+        return this->returnToBase(point, velocity);
+    }
+    bool running = this->behaviorRunning();
+    if (!running && nav.reached && (nav.point - point).Length() < 1.0f) {
+        if (!owner->current_command_executed) {
+            printf("AI %s#%d centre de la zone %d atteint, au cap voulu\n", owner->actor_name.c_str(), owner->actor_id, area_id);
+        }
+        owner->current_command_executed = true;
+        objective_locked = false;
+        return false;
+    }
+    owner->current_command_executed = false;
+    if (running) {
+        this->tickBehavior();
+    } else {
+        this->applyNavigation(point, velocity, 2.0f);
+    }
+    return true;
+}
+
+void SCAIBrain::setHuntArea(uint8_t center_spot, uint8_t settings_spot) {
+    std::vector<SPOT *> &spots = owner->mission->mission->mission_data.spots;
+    Vector3D center = center_spot < spots.size() ? spots[center_spot]->position : Vector3D(0.0f, 0.0f, 0.0f);
+    Vector3D settings = settings_spot < spots.size() ? spots[settings_spot]->position : Vector3D(0.0f, 0.0f, 0.0f);
+    nav.reference = nullptr;
+    nav.center = center;
+    nav.radius = floorf(settings.x);
+    nav.speed = -settings.z;
+    nav.altitude = settings.y;
+    printf("AI %s#%d zone de chasse : centre spot %d, rayon %.0f, vitesse %.1f, altitude %.0f (spot %d)\n", owner->actor_name.c_str(), owner->actor_id, center_spot, nav.radius, nav.speed, nav.altitude, settings_spot);
+}
+
+void SCAIBrain::setNavAltitude(float altitude) {
+    if (nav.altitude != altitude) {
+        printf("AI %s#%d altitude de navigation %.0f -> %.0f\n", owner->actor_name.c_str(), owner->actor_id, nav.altitude, altitude);
+    }
+    nav.altitude = altitude;
+}
+
+void SCAIBrain::setNavSpeed(float speed) {
+    if (nav.speed != speed) {
+        printf("AI %s#%d vitesse de navigation %.1f -> %.1f\n", owner->actor_name.c_str(), owner->actor_id, nav.speed, speed);
+    }
+    nav.speed = speed;
+}
+
+void SCAIBrain::setLeader(SCMissionActors *leader) {
+    if (owner->current_command == OP_SET_OBJ_FOLLOW_ALLY && owner->current_command_arg != leader->actor_id) {
+        printf("AI %s#%d chef suivi %d -> %s#%d\n", owner->actor_name.c_str(), owner->actor_id, owner->current_command_arg, leader->actor_name.c_str(), leader->actor_id);
+        owner->current_command_arg = (uint8_t)leader->actor_id;
+    }
+    formation.leader_state = 0;
+}
+
+void SCAIBrain::setWingLead(SCMissionActors *lead) {
+    if (wing_lead != lead) {
+        printf("AI %s#%d chef designe (+0x147) %s#%d\n", owner->actor_name.c_str(), owner->actor_id, lead->actor_name.c_str(), lead->actor_id);
+    }
+    wing_lead = lead;
+}
+
+bool SCAIBrain::onGlidePath() {
+    const float aligned = cosf(degreeToRad(5.0f));
+    const float max_lateral_part = 0.15f;
+    Vector3D nose(owner->plane->forward.x, 0.0f, owner->plane->forward.z);
+    nose.Normalize();
+    Vector3D run = ground_ops.landing_target - ground_ops.origin;
+    run.y = 0.0f;
+    Vector3D left = ground_ops.landing_target - owner->plane->position;
+    left.y = 0.0f;
+    float total = run.DotProduct(&ground_ops.axis);
+    float along = left.DotProduct(&ground_ops.axis);
+    Vector3D lateral = left - ground_ops.axis * along;
+    return nose.DotProduct(&ground_ops.axis) >= aligned && lateral.Length() <= total * max_lateral_part && along >= total * 0.5f && along <= total * 1.25f;
+}
+
+void SCAIBrain::flyLandingApproach() {
+    SCPilot *pilot = owner->pilot;
+    pilot->target_waypoint = ground_ops.origin;
+    if (pilot->autopilotActive()) {
+        return;
+    }
+    if (fabsf(pilot->NosePitch()) < 15.0f) {
+        pilot->engageAutopilot(ground_ops.origin, ground_ops.axis * ground_ops.approach_speed);
+    } else {
+        pilot->SetPitchCommand(0.0f, 5.0f);
+    }
+}
+
+bool SCAIBrain::flyGlide() {
+    const float joining_distance = 800.0f;
+    const float turn_rate = 10.0f;
+    Vector3D left = ground_ops.landing_target - owner->plane->position;
+    float height = left.y;
+    left.y = 0.0f;
+    float along = left.DotProduct(&ground_ops.axis);
+    ground_ops.approach_speed = (std::max)(ground_ops.approach_speed - ground_ops.approach_braking * TICK_DURATION, ground_ops.landing_speed);
+    if (along <= ground_ops.approach_speed * TICK_DURATION) {
+        return true;
+    }
+    Vector3D lateral = left - ground_ops.axis * along;
+    Vector3D wanted = lateral + ground_ops.axis * (std::min)(along, joining_distance);
+    float gap = remainderf(wanted.Azimuth() - ground_ops.approach_heading.Azimuth(), 360.0f);
+    float heading = ground_ops.approach_heading.Azimuth() + (std::clamp)(gap, -turn_rate * TICK_DURATION, turn_rate * TICK_DURATION);
+    ground_ops.approach_heading = Vector3D(sinf(degreeToRad(heading)), 0.0f, cosf(degreeToRad(heading)));
+    float slope = height / along;
+    float ground_speed = ground_ops.approach_speed / sqrtf(1.0f + slope * slope);
+    Vector3D velocity = ground_ops.approach_heading * ground_speed;
+    velocity.y = slope * ground_speed;
+    owner->pilot->CmdKinematic(true, velocity, ground_ops.approach_heading, ground_ops.landing_pitch);
+    return false;
+}
+
+void SCAIBrain::startGlide() {
+    SCPilot *pilot = owner->pilot;
+    float distance = (ground_ops.landing_target - owner->plane->position).Length();
+    float gap = ground_ops.approach_speed * ground_ops.approach_speed - ground_ops.landing_speed * ground_ops.landing_speed;
+    const float braking_part = 0.7f;
+    ground_ops.approach_braking = (std::max)(gap / (2.0f * distance * braking_part), 0.0f);
+    ground_ops.approach_heading = Vector3D(owner->plane->forward.x, 0.0f, owner->plane->forward.z);
+    ground_ops.approach_heading.Normalize();
+    pilot->disengageAutopilot();
+    pilot->BeginGroundOps();
+    pilot->CmdGroundControls(0.0f, owner->plane->GetThrottle() / 10, owner->plane->GetFlaps(), 1, 0);
+    pilot->target_waypoint = ground_ops.landing_target;
+    ground_ops.time = 0.0f;
+    ground_ops.phase = 2;
+    printf("AI %s#%d descente vers la piste : %.0f m, %.0f m/s vers %.0f m/s\n", owner->actor_name.c_str(), owner->actor_id, distance, ground_ops.approach_speed, ground_ops.landing_speed);
 }
 
 // Goal_IsComplete 0xA4/0xA5 (distance horizontale <= 500 m) puis Goal_ReturnToBase
@@ -906,13 +1062,13 @@ bool SCAIBrain::acquireBestThreat(bool allow_new_target) {
             }
         }
     }
-    SCSimulatedObject *missile = owner->weapon_shooted_at_me;
-    if (missile != nullptr && missile->alive && missile->target == owner && missile->obj->entity_type == EntityType::missiles && missile->obj->wdat->target_domain == 1) {
+    for (SCSimulatedObject *missile : this->incomingMissiles()) {
         missile_candidates++;
         ThreatScore score = this->scoreMissile(missile);
         missile_threshold = owner->profile->ai.atrb.FL + score.aptitude;
         bool accepted = this->skillCheck(owner->profile->ai.atrb.FL, score.aptitude);
         int total = weight_a * score.a + weight_b * score.b;
+        printf("AI %s#%d missile %s de %s : B=%d si=%d score=%d %s\n", owner->actor_name.c_str(), owner->actor_id, missile->obj->name.c_str(), missile->shooter != nullptr ? missile->shooter->actor_name.c_str() : "?", score.b, score.aptitude, total, accepted ? "vu" : "pas vu");
         if (accepted) {
             missile_threat = missile;
             if (total > best_score) {
@@ -1120,6 +1276,13 @@ bool SCAIBrain::executeGoalAction() {
         break;
         case OP_SET_OBJ_FLY_TO_WP:
             return this->flyToWaypointOrder(owner->current_command_arg, owner->current_command_arg2);
+        case OP_SET_OBJ_FLY_TO_AREA_CENTER:
+            return this->flyToAreaCenterOrder(owner->current_command_arg, owner->current_command_arg2);
+        case OP_SET_OBJ_HUNT_AREA:
+            owner->current_command_executed = false;
+            owner->current_objective = OP_SET_OBJ_HUNT_AREA;
+            this->combatStep(false);
+            return true;
         case OP_SET_OBJ_FOLLOW_ALLY:
             return this->followAllyOrder(owner->current_command_arg);
         case OP_SET_OBJ_DESTROY_TARGET:
@@ -1219,6 +1382,25 @@ ThreatScore SCAIBrain::scoreGroundCandidate(SCMissionActors *candidate, Vector3D
         score.aptitude += 5;
     }
     return score;
+}
+
+std::vector<SCSimulatedObject *> SCAIBrain::incomingMissiles() {
+    std::vector<SCSimulatedObject *> missiles;
+    for (auto actor : owner->mission->actors) {
+        this->collectIncomingMissiles(actor->weapons_shooted, missiles);
+        if (actor->plane != nullptr) {
+            this->collectIncomingMissiles(actor->plane->weaps_object, missiles);
+        }
+    }
+    return missiles;
+}
+
+void SCAIBrain::collectIncomingMissiles(const std::vector<SCSimulatedObject *> &shots, std::vector<SCSimulatedObject *> &missiles) {
+    for (SCSimulatedObject *weapon : shots) {
+        if (weapon != nullptr && weapon->alive && weapon->target == owner && weapon->obj->entity_type == EntityType::missiles && weapon->obj->wdat->target_domain == 1) {
+            missiles.push_back(weapon);
+        }
+    }
 }
 
 ThreatScore SCAIBrain::scoreMissile(SCSimulatedObject *missile) {
@@ -1403,25 +1585,30 @@ bool SCAIBrain::testMissileLock(RSEntity *missile) {
     return locked == air_target;
 }
 
+int SCAIBrain::missilesInFlight(const std::vector<SCSimulatedObject *> &shots) {
+    int count = 0;
+    for (SCSimulatedObject *weapon : shots) {
+        if (weapon != nullptr && weapon->alive && weapon->obj->entity_type == EntityType::missiles) {
+            count++;
+        }
+    }
+    return count;
+}
+
 // AI_WeaponRecoveryBusy_9027 : delai apres un tir, t = secondes depuis le dernier tir (horloge +0x175 - +0x109)
 bool SCAIBrain::weaponRecoveryBusy() {
-    float elapsed = retarget.clock - (float) last_fire_second;
+    float elapsed = retarget.clock - last_fire_time;
     int flying = owner->profile->ai.atrb.FL;
     if (elapsed < (float) (flying - 13) && last_fired_weapon != 0x800 && last_fired_weapon != 0) {
         // missile encore en vol (categorie 8, lance par moi) ; Pilot_SkillCheck_B1 : un seul tolere
         bool tolerate = this->skillCheck(owner->profile->ai.atrb.TH, 0);
-        bool tolerated = false;
-        for (auto weapon : owner->weapons_shooted) {
-            if (weapon == nullptr || !weapon->alive || weapon->obj->entity_type != EntityType::missiles) {
-                continue;
-            }
-            if (!tolerated && tolerate) {
-                tolerated = true;
-                continue;
-            }
-            return true;
+        int in_flight = this->missilesInFlight(owner->weapons_shooted) + this->missilesInFlight(owner->plane->weaps_object);
+        int allowed = tolerate ? 1 : 0;
+        bool busy = in_flight > allowed;
+        if (busy) {
+            printf("AI %s#%d delai missile : %d missiles en vol, %d tolere, %.2f s depuis le tir (FL %d)\n", owner->actor_name.c_str(), owner->actor_id, in_flight, allowed, elapsed, flying);
         }
-        return false;
+        return busy;
     }
     if (last_fired_weapon == 0x800) {
         return elapsed < (float) (16 - owner->profile->ai.atrb.TH) / 8.0f;
@@ -1492,13 +1679,13 @@ bool SCAIBrain::behaviorSelector() {
         RSIntel &intel = owner->mission->intel;
         printf("AI %s#%d selector target=%s d=%.0f ahead=%.0f busy=%d elapsed=%.1f last_fired=0x%X loaded=0x%X missiles_allowed=%d mask=0x%X quality=%d snapped=%d tracked=%s trigger=%d (gun<%.0f long>%.0f short<%.0f)\n",
                owner->actor_name.c_str(), owner->actor_id, air_target->actor_name.c_str(), direction.Length(), owner->plane->forward.AngleBetween(direction),
-               busy ? 1 : 0, retarget.clock - (float) last_fire_second, last_fired_weapon, this->loadedWeaponMask(), intel.status_flag ? 1 : 0,
+               busy ? 1 : 0, retarget.clock - last_fire_time, last_fired_weapon, this->loadedWeaponMask(), intel.status_flag ? 1 : 0,
                busy ? 0 : weapon_mask, quality, snapped ? 1 : 0, station_tracked != nullptr ? station_tracked->actor_name.c_str() : "none", trigger ? 1 : 0,
                (float) intel.range_gun, (float) intel.range_medium, (float) intel.range_long);
     }
     if (trigger) {
         last_fired_weapon = weapon_mask;
-        last_fire_second = (int) floorf(retarget.clock);
+        last_fire_time = retarget.clock;
         pilot->Fire(weapon_mask, air_target);
         if (weapon_mask != 0x800 && air_target == owner->mission->player) {
             // AI_BehaviorSelector : arme autre que le canon tiree sur le joueur -> byte_6E4C0
@@ -1899,14 +2086,22 @@ void SCAIBrain::missileCountermeasures() {
             }
         }
     }
-    if (active_decoys < 20 && this->skillCheck(owner->profile->ai.atrb.FL, 0) && !this->weaponRecoveryBusy()) {
+    int flying = owner->profile->ai.atrb.FL;
+    float delay = (float) (16 - flying) / 8.0f + 0.5f;
+    float since = retarget.clock - last_decoy_attempt;
+    if (active_decoys < 20 && since >= delay) {
+        last_decoy_attempt = retarget.clock;
+        bool rolled = this->skillCheck(flying, 0);
         int weapon_id = missile_threat->obj->wdat->weapon_id;
         int missile_mask = weapon_id >= 1 ? (1 << (weapon_id - 1)) : 0;
         bool chaff = (missile_mask & 0x700) != 0;
-        owner->plane->DeployCountermeasure(chaff);
-        this->decide(chaff ? "leurre : paillettes" : "leurre : fusees");
+        printf("AI %s#%d leurre : essai apres %.2f s (delai %.2f s, FL %d), jet %s, %s, %d leurres en vol\n", owner->actor_name.c_str(), owner->actor_id, since, delay, flying, rolled ? "reussi" : "rate", chaff ? "paillettes" : "fusees", active_decoys);
+        if (rolled) {
+            owner->plane->DeployCountermeasure(chaff);
+            this->decide(chaff ? "leurre : paillettes" : "leurre : fusees");
+        }
     }
-    last_fire_second = (int) floorf(retarget.clock);
+    last_fire_time = retarget.clock;
 }
 
 void SCAIBrain::computeAttitudeError(Vector3D direction, float &heading_error, float &pitch_error) {
@@ -2011,6 +2206,10 @@ bool SCAIBrain::landingOrder(uint8_t approach_spot, uint8_t touchdown_spot) {
     RSEntity *entity = plane->object->entity;
     std::vector<SPOT *> &spots = owner->mission->mission->mission_data.spots;
     if (ground_ops.kind != GROUND_OP_LANDING) {
+        if (this->behaviorRunning()) {
+            this->tickBehavior();
+            return false;
+        }
         // Player_ResolveAttachPointN_5305A : index hors table -> (0, 0, 0)
         Vector3D approach(0.0f, 0.0f, 0.0f);
         Vector3D touchdown(0.0f, 0.0f, 0.0f);
@@ -2020,42 +2219,43 @@ bool SCAIBrain::landingOrder(uint8_t approach_spot, uint8_t touchdown_spot) {
         if (touchdown_spot < spots.size()) {
             touchdown = spots[touchdown_spot]->position;
         }
-        // LandingBehavior_Start_75746 : l'IA est teleportee au point d'approche
         ground_ops.origin = approach;
         // Landing_Phase1_SetupApproach_75D51
         ground_ops.landing_target = touchdown + Vector3D(0.0f, (float) entity->landing_aim_height, 0.0f);
         Vector3D delta = ground_ops.landing_target - ground_ops.origin;
         ground_ops.axis = this->runwayAxis(delta);
         ground_ops.landing_speed = (float) entity->landing_speed;
-        ground_ops.landing_duration = delta.Length() / ground_ops.landing_speed;
-        ground_ops.landing_dir = delta;
-        ground_ops.landing_dir.Normalize();
+        Vector3D flight = plane->worldVelocity();
+        flight.y = 0.0f;
+        ground_ops.approach_speed = (std::max)(flight.Length(), ground_ops.landing_speed);
         ground_ops.landing_counter = 0;
         ground_ops.landing_pitch = 0.0f;
         ground_ops.landing_leveled = false;
         ground_ops.time = 0.0f;
         ground_ops.kind = GROUND_OP_LANDING;
         this->pushBehavior(BEHAVIOR_LANDING);
-        ground_ops.phase = 2;
-        pilot->BeginGroundOps();
-        pilot->CmdGroundControls(0.0f, plane->GetThrottle() / 10, plane->GetFlaps(), 1, 0);
-        pilot->CmdPlaceAt(ground_ops.origin, ground_ops.axis, 0.0f);
-        pilot->target_waypoint = ground_ops.landing_target;
+        ground_ops.phase = 1;
         printf("AI %s#%d landing approach=%d touchdown=%d speed=%d aim=%d steps=%d\n", owner->actor_name.c_str(), owner->actor_id, approach_spot, touchdown_spot, entity->landing_speed, entity->landing_aim_height, entity->landing_pitch_steps);
         return false;
     }
     switch (ground_ops.phase) {
+        case 1: {
+            if (this->onGlidePath()) {
+                this->startGlide();
+            } else {
+                this->flyLandingApproach();
+            }
+            break;
+        }
         case 2: {
             // Landing_Phase2_Approach_76325
-            ground_ops.time += TICK_DURATION;
             ground_ops.landing_counter -= 1;
             if (ground_ops.landing_counter < entity->landing_pitch_steps) {
                 ground_ops.landing_counter = entity->landing_pitch_steps;
             } else {
                 ground_ops.landing_pitch += 1.0f;
             }
-            pilot->CmdKinematic(true, ground_ops.landing_dir * ground_ops.landing_speed, ground_ops.axis, ground_ops.landing_pitch);
-            if (ground_ops.time >= ground_ops.landing_duration) {
+            if (this->flyGlide()) {
                 ground_ops.time = 0.0f;
                 ground_ops.phase = 3;
             }
@@ -2395,6 +2595,20 @@ bool SCAIBrain::say(uint8_t message, bool urgent) {
     return sent;
 }
 
+void SCAIBrain::planeDestroyed() {
+    if (owner->plane == nullptr || owner->plane->ejected) {
+        return;
+    }
+    int rule = owner->profile->ai.atrb.EJ;
+    bool has_seat = !owner->object->entity->eject_seat.empty();
+    bool eject = has_seat && (rule == 1 || (rule != 2 && std::rand() % 100 < 30));
+    printf("AI %s#%d avion detruit : siege %d, regle %d, ejection %d\n", owner->actor_name.c_str(), owner->actor_id, has_seat, rule, eject);
+    if (eject) {
+        owner->mission->ejectPilot(owner);
+    }
+    this->say(eject ? 9 : 10, false);
+}
+
 // mayTalk (STR0B95, Radio_CanPlayMessage_CC7A) : bavardage VB pour les messages 6, 7, 8, 16, 17 et 32, sinon 16 ; meme message que le
 // precedent : -3 ; 0 ou pilote en etat 2 (+0x149) : refuse ; puis delai depuis le dernier message selon la valeur
 bool SCAIBrain::mayTalk(uint8_t message) {
@@ -2527,7 +2741,7 @@ void SCAIBrain::radioEvents() {
     RadioEvents &last = mission->radio_events_last;
     if (owner->team_id == 1) {
         bool leader_is_player = this->leaderActor() == player;
-        if (leader_is_player) {
+        if (leader_is_player || wing_lead == player) {
             this->radioCheck(player);
         }
         if (last_attacker == player && last.player_hit_friend && this->mayTalk(0x0E)) {

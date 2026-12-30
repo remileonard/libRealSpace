@@ -90,8 +90,26 @@ enum PSWeaponId : uint8_t {
 
 class PSEntity : public RSEntity {
 public:
+    struct ShipData {
+        bool present{ false };
+        float sink_level{ 0.0f };
+        float list_limit{ 0.0f };
+        float capsize_depth{ 0.0f };
+        float capsize_depth_rate{ 0.0f };
+        float capsize_list_rate{ 0.0f };
+        float sink_depth{ 0.0f };
+        float sink_rate{ 0.0f };
+        float pitch_limit{ 0.0f };
+        float pitch_step{ 0.0f };
+        float list_step{ 0.0f };
+        float depth_step{ 0.0f };
+    };
+    ShipData ship_data;
+    float torpedo_run_seconds{ 0.0f };
+    float torpedo_speed_ms{ 0.0f };
     // Chunk KIND : type cherché par les scripts de mission ; 22 quand le chunk est absent (PACIFIC.EXE).
     PSKind kind{ PS_KIND_NONE };
+    std::string display_name;
     // Numéro d'arme du WDAT de Pacific Strike ; wdat->weapon_id reçoit l'arme de libRealSpace qui se tire de la même
     // façon (canon, bombe, missile).
     PSWeaponId ps_weapon_id{ PS_WEAPON_NONE };
@@ -103,12 +121,12 @@ public:
     Vector3D deck_point_a;
     Vector3D deck_point_b;
     static PSWeaponId weaponId(RSEntity *weapon);
-    void loadWeaponLoad(uint8_t *data, size_t size);
+    void loadWeaponLoad(uint8_t *data, size_t size) override;
     // Chunk THRS de Pacific Strike (19 octets, AircraftDynamics_ReadThrustChunk_B81AC) : puissance du moteur (ch),
     // plafond (m), un u32 non employé par la poussée, vitesse de décrochage (m/s, sa moitié = vitesse plancher de la poussée).
     float engine_power_hp{ 0.0f };
     float ceiling_m{ 0.0f };
-    float thrs_field_6{ 0.0f };
+    float ground_nose_down_speed_ms{ 0.0f };
     float stall_speed_ms{ 0.0f };
     // JDYN champ 23 (mot, octet 61) : vitesse de référence de l'hélice (m/s) ; champ 26 (u32 entier, octet 67) :
     // altitude à partir de laquelle le moteur perd de la puissance (m).
@@ -116,6 +134,14 @@ public:
     float rated_altitude_m{ 0.0f };
     // Chunk GARC d'un SWPN (Swpn_LoadModel_B0710) : secteur de tir de la tourelle en degrés, dans le repère de son
     // montage ; un axe dont une borne atteint 180 ou -180 est libre. Gisement positif vers la gauche.
+    std::vector<CHLD *> turret_mounts;
+    std::vector<CHLD *> gear;
+    int gearSteps() const override;
+    RSEntity *gearModel(int step) const override;
+    ~PSEntity();
+    std::string gunner_turret;
+    std::string gunner_cockpit;
+    std::vector<Vector3D> extra_barrels;
     bool has_gun_arc{ false };
     float arc_elevation_max{ 180.0f };
     float arc_elevation_min{ -180.0f };
@@ -125,12 +151,15 @@ public:
 protected:
     void parseREAL_OBJT(uint8_t *data, size_t size) override;
     void parseREAL_OBJT_JETP(uint8_t *data, size_t size);
+    void parseREAL_OBJT_JETP_TCPT(uint8_t *data, size_t size);
     void parseREAL_OBJT_GRND(uint8_t *data, size_t size);
     void parseREAL_OBJT_ORNT(uint8_t *data, size_t size);
     void parseREAL_OBJT_SWPN(uint8_t *data, size_t size);
     void parseREAL_OBJT_SWPN_GARC(uint8_t *data, size_t size);
     void parseREAL_OBJT_SWPN_DATA(uint8_t *data, size_t size);
+    void parseREAL_OBJT_SWPN_XBRL(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_CHLD(uint8_t *data, size_t size);
+    void parseREAL_OBJT_JETP_GEAR(uint8_t *data, size_t size);
     void parseREAL_OBJT_XMIT(uint8_t *data, size_t size);
     void parseREAL_OBJT_BOMB(uint8_t *data, size_t size);
     void parseREAL_OBJT_MISS(uint8_t *data, size_t size);
@@ -143,9 +172,12 @@ protected:
     void parseREAL_OBJT_EJEC(uint8_t *data, size_t size);
     void parseREAL_OBJT_SHIP(uint8_t *data, size_t size);
     void parseREAL_OBJT_CARR(uint8_t *data, size_t size);
+    void parseREAL_OBJT_SHIP_SHPD(uint8_t *data, size_t size);
+    void parseREAL_OBJT_TORP_RTRP(uint8_t *data, size_t size);
     void parseREAL_OBJT_TORP(uint8_t *data, size_t size);
     void parseREAL_OBJT_NPLM(uint8_t *data, size_t size);
     void parseREAL_OBJT_KIND(uint8_t *data, size_t size);
+    void parseREAL_OBJT_HNME(uint8_t *data, size_t size);
     void parseREAL_OBJT_CARR_CARD(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_DYNM(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_DYNM_THRS(uint8_t *data, size_t size) override;

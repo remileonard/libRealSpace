@@ -117,7 +117,6 @@ void SCFlightOptions::init() {
     this->loadScreen(SCREEN_AUDIO, "AUDIOPT.SHP");
     this->loadScreen(SCREEN_EXIT_GAME, "RESTART.SHP");
 
-    std::function<void()> none = std::bind(&SCFlightOptions::noAction, this);
     std::function<void()> back = std::bind(&SCFlightOptions::goTo, this, SCREEN_MAIN);
 
     // CONFIGURATION (MAINOPT.SHP)
@@ -133,12 +132,12 @@ void SCFlightOptions::init() {
                     std::bind(&SCFlightOptions::goTo, this, SCREEN_CAMERAS));
     this->addButton(SCREEN_MAIN, 106, 87, 66, 11, MAIN_AUDIO_UP, MAIN_AUDIO_DOWN,
                     std::bind(&SCFlightOptions::goTo, this, SCREEN_AUDIO));
-    this->addButton(SCREEN_MAIN, 211, 61, 66, 11, MAIN_ROOKIE_UP, MAIN_ROOKIE_DOWN, none);
-    this->addButton(SCREEN_MAIN, 211, 74, 66, 11, MAIN_VETERAN_UP, MAIN_VETERAN_DOWN, none);
-    this->addButton(SCREEN_MAIN, 211, 87, 66, 11, MAIN_ACE_UP, MAIN_ACE_DOWN, none);
+    this->addButton(SCREEN_MAIN, 211, 61, 66, 11, MAIN_ROOKIE_UP, MAIN_ROOKIE_DOWN, std::bind(&SCFlightOptions::onPreset, this, PRESET_ROOKIE));
+    this->addButton(SCREEN_MAIN, 211, 74, 66, 11, MAIN_VETERAN_UP, MAIN_VETERAN_DOWN, std::bind(&SCFlightOptions::onPreset, this, PRESET_VETERAN));
+    this->addButton(SCREEN_MAIN, 211, 87, 66, 11, MAIN_ACE_UP, MAIN_ACE_DOWN, std::bind(&SCFlightOptions::onPreset, this, PRESET_ACE));
     this->addButton(SCREEN_MAIN, 18, 114, 48, 11, MAIN_SAVE_UP, MAIN_SAVE_DOWN,
                     std::bind(&SCFlightOptions::onSave, this));
-    this->addButton(SCREEN_MAIN, 73, 114, 59, 11, MAIN_DEFAULT_UP, MAIN_DEFAULT_DOWN, none);
+    this->addButton(SCREEN_MAIN, 73, 114, 59, 11, MAIN_DEFAULT_UP, MAIN_DEFAULT_DOWN, std::bind(&SCFlightOptions::onDefault, this));
     this->addButton(SCREEN_MAIN, 139, 114, 49, 11, MAIN_EXIT_UP, MAIN_EXIT_DOWN,
                     std::bind(&SCFlightOptions::requestClose, this));
     this->addButton(SCREEN_MAIN, 211, 114, 66, 11, MAIN_EXIT_GAME_UP, MAIN_EXIT_GAME_DOWN,
@@ -148,12 +147,12 @@ void SCFlightOptions::init() {
     this->terrain_gouraud_button =
         this->addToggleButton(SCREEN_DETAIL, 22, 67, 73, 11, DETAIL_TERRAIN_GOURAUD_UP, DETAIL_TERRAIN_GOURAUD_DOWN,
                               std::bind(&SCFlightOptions::onTerrainGouraud, this));
-    this->addButton(SCREEN_DETAIL, 22, 80, 73, 11, DETAIL_TRANSITION_UP, DETAIL_TRANSITION_DOWN, none);
-    this->addButton(SCREEN_DETAIL, 22, 93, 73, 11, DETAIL_INTEREST_UP, DETAIL_INTEREST_DOWN, none);
-    this->addButton(SCREEN_DETAIL, 22, 106, 73, 11, DETAIL_RIVERS_UP, DETAIL_RIVERS_DOWN, none);
-    this->addButton(SCREEN_DETAIL, 22, 119, 73, 11, DETAIL_FIELDS_UP, DETAIL_FIELDS_DOWN, none);
-    this->addButton(SCREEN_DETAIL, 22, 132, 73, 11, DETAIL_CITIES_UP, DETAIL_CITIES_DOWN, none);
-    this->addButton(SCREEN_DETAIL, 22, 145, 73, 11, DETAIL_RUNWAYS_UP, DETAIL_RUNWAYS_DOWN, none);
+    this->addTerrainTexture(TERRAIN_GROUP_TRANSITION, 80, DETAIL_TRANSITION_UP, DETAIL_TRANSITION_DOWN);
+    this->addTerrainTexture(TERRAIN_GROUP_INTEREST, 93, DETAIL_INTEREST_UP, DETAIL_INTEREST_DOWN);
+    this->addTerrainTexture(TERRAIN_GROUP_RIVERS, 106, DETAIL_RIVERS_UP, DETAIL_RIVERS_DOWN);
+    this->addTerrainTexture(TERRAIN_GROUP_FIELDS, 119, DETAIL_FIELDS_UP, DETAIL_FIELDS_DOWN);
+    this->addTerrainTexture(TERRAIN_GROUP_CITIES, 132, DETAIL_CITIES_UP, DETAIL_CITIES_DOWN);
+    this->runways_button = this->addToggleButton(SCREEN_DETAIL, 22, 145, 73, 11, DETAIL_RUNWAYS_UP, DETAIL_RUNWAYS_DOWN, std::bind(&SCFlightOptions::onRunways, this));
     this->object_gouraud_button =
         this->addToggleButton(SCREEN_DETAIL, 226, 67, 73, 11, DETAIL_OBJECT_GOURAUD_UP, DETAIL_OBJECT_GOURAUD_DOWN,
                               std::bind(&SCFlightOptions::onObjectGouraud, this));
@@ -171,46 +170,49 @@ void SCFlightOptions::init() {
     }
     this->addButton(SCREEN_DETAIL, 244, 132, 38, 11, DETAIL_EXIT_UP, DETAIL_EXIT_DOWN, back);
 
-    // FLIGHT (FLITOPT.SHP) : CALIBRATE JOYSTICK prend sa paire par défaut.
-    this->addButton(SCREEN_FLIGHT, 121, 62, 76, 17, FLIGHT_MIDAIR_COLLISIONS_UP, FLIGHT_MIDAIR_COLLISIONS_DOWN, none);
-    this->addButton(SCREEN_FLIGHT, 121, 81, 76, 17, FLIGHT_EASY_LANDINGS_UP, FLIGHT_EASY_LANDINGS_DOWN, none);
-    this->addButton(SCREEN_FLIGHT, 121, 100, 76, 17, FLIGHT_SHOW_WEAPONS_UP, FLIGHT_SHOW_WEAPONS_DOWN, none);
-    this->addButton(SCREEN_FLIGHT, 121, 119, 76, 11, FLIGHT_STALLS_UP, FLIGHT_STALLS_DOWN, none);
-    this->addButton(SCREEN_FLIGHT, 93, 146, 136, 11, FLIGHT_CALIBRATE_JOYSTICK_UP, FLIGHT_CALIBRATE_JOYSTICK_DOWN,
-                    none);
+    // FLIGHT (FLITOPT.SHP)
+    this->addFlightOption(FLIGHT_OPTION_MIDAIR_COLLISIONS, 62, 17, FLIGHT_MIDAIR_COLLISIONS_UP, FLIGHT_MIDAIR_COLLISIONS_DOWN);
+    this->addFlightOption(FLIGHT_OPTION_EASY_LANDINGS, 81, 17, FLIGHT_EASY_LANDINGS_UP, FLIGHT_EASY_LANDINGS_DOWN);
+    this->addFlightOption(FLIGHT_OPTION_SHOW_WEAPONS, 100, 17, FLIGHT_SHOW_WEAPONS_UP, FLIGHT_SHOW_WEAPONS_DOWN);
+    this->addFlightOption(FLIGHT_OPTION_STALLS, 119, 11, FLIGHT_STALLS_UP, FLIGHT_STALLS_DOWN);
+    this->cleanCamerasPanel();
+    this->cleanFlightPanel();
+    this->addRealisticButton();
     this->addButton(SCREEN_FLIGHT, 131, 176, 59, 11, FLIGHT_EXIT_UP, FLIGHT_EXIT_DOWN, back);
 
     // GAMEPLAY (GAMEOPT.SHP)
-    this->addButton(SCREEN_GAMEPLAY, 48, 70, 73, 17, GAMEPLAY_UNLIMITED_AMMO_UP, GAMEPLAY_UNLIMITED_AMMO_DOWN, none);
-    this->addButton(SCREEN_GAMEPLAY, 48, 90, 73, 17, GAMEPLAY_EASY_GUN_HITS_UP, GAMEPLAY_EASY_GUN_HITS_DOWN, none);
+    this->unlimited_ammo_button = this->addToggleButton(SCREEN_GAMEPLAY, 48, 70, 73, 17, GAMEPLAY_UNLIMITED_AMMO_UP, GAMEPLAY_UNLIMITED_AMMO_DOWN, std::bind(&SCFlightOptions::onUnlimitedAmmo, this));
+    this->rookie_button = this->addToggleButton(SCREEN_GAMEPLAY, 197, 74, 66, 11, GAMEPLAY_ROOKIE_UP, GAMEPLAY_ROOKIE_DOWN, std::bind(&SCFlightOptions::onEnemyIntelligence, this, SCMission::ENEMY_ROOKIE));
+    this->veteran_button = this->addToggleButton(SCREEN_GAMEPLAY, 197, 87, 66, 11, GAMEPLAY_VETERAN_UP, GAMEPLAY_VETERAN_DOWN, std::bind(&SCFlightOptions::onEnemyIntelligence, this, SCMission::ENEMY_VETERAN));
+    this->ace_button = this->addToggleButton(SCREEN_GAMEPLAY, 197, 100, 66, 11, GAMEPLAY_ACE_UP, GAMEPLAY_ACE_DOWN, std::bind(&SCFlightOptions::onEnemyIntelligence, this, SCMission::ENEMY_ACE));
+    this->easy_gun_hits_button = this->addToggleButton(SCREEN_GAMEPLAY, 48, 90, 73, 17, GAMEPLAY_EASY_GUN_HITS_UP, GAMEPLAY_EASY_GUN_HITS_DOWN, std::bind(&SCFlightOptions::onEasyGunHits, this));
+    this->showState(this->easy_gun_hits_button, config.getBool("Gameplay", "easy_gun_hits", true));
     this->addButton(SCREEN_GAMEPLAY, 129, 122, 59, 11, GAMEPLAY_EXIT_UP, GAMEPLAY_EXIT_DOWN, back);
 
     // COCKPIT (COCKOPT.SHP)
-    this->addButton(SCREEN_COCKPIT, 45, 62, 111, 11, COCKPIT_LADDER_UP, COCKPIT_LADDER_DOWN, none);
-    this->addButton(SCREEN_COCKPIT, 45, 75, 111, 11, COCKPIT_TAPES_UP, COCKPIT_TAPES_DOWN, none);
-    this->addButton(SCREEN_COCKPIT, 45, 88, 111, 11, COCKPIT_AUTO_TARGET_UP, COCKPIT_AUTO_TARGET_DOWN, none);
-    this->addButton(SCREEN_COCKPIT, 45, 101, 111, 11, COCKPIT_360_TARGET_LOCK_UP, COCKPIT_360_TARGET_LOCK_DOWN, none);
-    this->addButton(SCREEN_COCKPIT, 45, 114, 111, 11, COCKPIT_SMART_TARGETING_UP, COCKPIT_SMART_TARGETING_DOWN, none);
-    this->addButton(SCREEN_COCKPIT, 162, 62, 111, 11, COCKPIT_SUN_GLARE_UP, COCKPIT_SUN_GLARE_DOWN, none);
-    this->addButton(SCREEN_COCKPIT, 162, 75, 111, 11, COCKPIT_G_EFFECTS_UP, COCKPIT_G_EFFECTS_DOWN, none);
-    this->addButton(SCREEN_COCKPIT, 162, 88, 111, 11, COCKPIT_SMART_RADAR_UP, COCKPIT_SMART_RADAR_DOWN, none);
-    this->addButton(SCREEN_COCKPIT, 162, 101, 111, 11, COCKPIT_360_AA_RADAR_UP, COCKPIT_360_AA_RADAR_DOWN, none);
-    this->addButton(SCREEN_COCKPIT, 162, 114, 111, 11, COCKPIT_SMART_RAW_SCOPE_UP, COCKPIT_SMART_RAW_SCOPE_DOWN, none);
+    this->addCockpitOption(COCKPIT_OPTION_LADDER, 45, 62, COCKPIT_LADDER_UP, COCKPIT_LADDER_DOWN);
+    this->addCockpitOption(COCKPIT_OPTION_TAPES, 45, 75, COCKPIT_TAPES_UP, COCKPIT_TAPES_DOWN);
+    this->addCockpitOption(COCKPIT_OPTION_AUTO_TARGET, 45, 88, COCKPIT_AUTO_TARGET_UP, COCKPIT_AUTO_TARGET_DOWN);
+    this->addCockpitOption(COCKPIT_OPTION_360_TARGET_LOCK, 45, 101, COCKPIT_360_TARGET_LOCK_UP, COCKPIT_360_TARGET_LOCK_DOWN);
+    this->addCockpitOption(COCKPIT_OPTION_SMART_TARGETING, 45, 114, COCKPIT_SMART_TARGETING_UP, COCKPIT_SMART_TARGETING_DOWN);
+    this->addCockpitOption(COCKPIT_OPTION_SUN_GLARE, 162, 62, COCKPIT_SUN_GLARE_UP, COCKPIT_SUN_GLARE_DOWN);
+    this->addCockpitOption(COCKPIT_OPTION_G_EFFECTS, 162, 75, COCKPIT_G_EFFECTS_UP, COCKPIT_G_EFFECTS_DOWN);
+    this->addCockpitOption(COCKPIT_OPTION_SMART_RADAR, 162, 88, COCKPIT_SMART_RADAR_UP, COCKPIT_SMART_RADAR_DOWN);
+    this->addCockpitOption(COCKPIT_OPTION_360_RADAR, 162, 101, COCKPIT_360_AA_RADAR_UP, COCKPIT_360_AA_RADAR_DOWN);
+    this->addCockpitOption(COCKPIT_OPTION_SMART_RAWS, 162, 114, COCKPIT_SMART_RAW_SCOPE_UP, COCKPIT_SMART_RAW_SCOPE_DOWN);
     this->addButton(SCREEN_COCKPIT, 129, 142, 59, 11, COCKPIT_EXIT_UP, COCKPIT_EXIT_DOWN, back);
 
-    // CAMERAS (CAMROPT.SHP) : TERRAIN IN GUN CAMERA prend sa paire par défaut.
-    this->addButton(SCREEN_CAMERAS, 22, 60, 136, 11, CAMERAS_AUTO_SWITCHING_UP, CAMERAS_AUTO_SWITCHING_DOWN, none);
-    this->addButton(SCREEN_CAMERAS, 164, 60, 136, 11, CAMERAS_VICTIM_VIEW_UP, CAMERAS_VICTIM_VIEW_DOWN, none);
-    this->addButton(SCREEN_CAMERAS, 22, 73, 136, 11, CAMERAS_WEAPON_CAMERA_UP, CAMERAS_WEAPON_CAMERA_DOWN, none);
-    this->addButton(SCREEN_CAMERAS, 164, 73, 136, 11, CAMERAS_TERRAIN_IN_GUN_CAMERA_UP,
-                    CAMERAS_TERRAIN_IN_GUN_CAMERA_DOWN, none);
+    this->addCameraOption(CAMERA_OPTION_AUTO_SWITCHING, 22, 60, CAMERAS_AUTO_SWITCHING_UP, CAMERAS_AUTO_SWITCHING_DOWN);
+    this->addCameraOption(CAMERA_OPTION_VICTIM_VIEW, 164, 60, CAMERAS_VICTIM_VIEW_UP, CAMERAS_VICTIM_VIEW_DOWN);
+    this->addCameraOption(CAMERA_OPTION_WEAPON_CAMERA, 22, 73, CAMERAS_WEAPON_CAMERA_UP, CAMERAS_WEAPON_CAMERA_DOWN);
+    this->addCameraOption(CAMERA_OPTION_TERRAIN, 164, 73, CAMERAS_TERRAIN_IN_GUN_CAMERA_UP, CAMERAS_TERRAIN_IN_GUN_CAMERA_DOWN);
     this->addButton(SCREEN_CAMERAS, 129, 124, 59, 11, CAMERAS_EXIT_UP, CAMERAS_EXIT_DOWN, back);
 
-    // AUDIO (AUDIOPT.SHP) : paires par défaut.
-    this->addButton(SCREEN_AUDIO, 88, 63, 72, 11, AUDIO_MUSIC_UP, AUDIO_MUSIC_DOWN, none);
-    this->addButton(SCREEN_AUDIO, 88, 76, 72, 11, AUDIO_SOUND_FX_UP, AUDIO_SOUND_FX_DOWN, none);
-    this->addButton(SCREEN_AUDIO, 165, 63, 72, 11, AUDIO_SPEECH_UP, AUDIO_SPEECH_DOWN, none);
-    this->addButton(SCREEN_AUDIO, 165, 76, 72, 11, AUDIO_DIGITAL_FX_UP, AUDIO_DIGITAL_FX_DOWN, none);
+    this->addAudioOption(AUDIO_OPTION_MUSIC, 88, 63, AUDIO_MUSIC_UP, AUDIO_MUSIC_DOWN);
+    this->addAudioOption(AUDIO_OPTION_SOUND_FX, 88, 76, AUDIO_SOUND_FX_UP, AUDIO_SOUND_FX_DOWN);
+    this->addAudioOption(AUDIO_OPTION_SPEECH, 165, 63, AUDIO_SPEECH_UP, AUDIO_SPEECH_DOWN);
+    this->addAudioOption(AUDIO_OPTION_DIGITAL_FX, 165, 76, AUDIO_DIGITAL_FX_UP, AUDIO_DIGITAL_FX_DOWN);
+    this->addEngineButton();
     this->addButton(SCREEN_AUDIO, 129, 101, 59, 11, AUDIO_EXIT_UP, AUDIO_EXIT_DOWN, back);
 
     // EXIT GAME (RESTART.SHP) : élément vertical en mode 0.
@@ -224,8 +226,341 @@ void SCFlightOptions::init() {
                                                  std::bind(&SCFlightOptions::onExitVertical, this));
 }
 
+const char *const SCFlightOptions::FLIGHT_OPTION_KEYS[FLIGHT_OPTION_TOTAL] = {
+    "midair_collisions",
+    "easy_landings",
+    "show_weapons",
+    "stalls",
+};
+
+const bool SCFlightOptions::FLIGHT_OPTION_DEFAULTS[FLIGHT_OPTION_TOTAL] = {
+    true,
+    false,
+    true,
+    true,
+};
+
+void SCFlightOptions::addFlightOption(FlightOption option, int y, int height, int up, int down) {
+    this->flight_buttons[option] = this->addToggleButton(SCREEN_FLIGHT, 121, y, 76, height, up, down, std::bind(&SCFlightOptions::onFlightOption, this, option));
+    this->showState(this->flight_buttons[option], config.getBool("Gameplay", FLIGHT_OPTION_KEYS[option], FLIGHT_OPTION_DEFAULTS[option]));
+}
+
+void SCFlightOptions::onFlightOption(FlightOption option) {
+    const char *key = FLIGHT_OPTION_KEYS[option];
+    bool active = !config.getBool("Gameplay", key, FLIGHT_OPTION_DEFAULTS[option]);
+    config.setBool("Gameplay", key, active);
+    config.save("./assets/config.ini");
+    this->showState(this->flight_buttons[option], active);
+    printf("OPTIONS: %s %s, enregistre dans ./assets/config.ini\n", key, active ? "oui" : "non");
+}
+
+std::vector<uint8_t> SCFlightOptions::panelPixels(Screen screen) {
+    std::vector<uint8_t> pixels(PANEL_SCREEN_WIDTH * PANEL_SCREEN_HEIGHT, 255);
+    OptionsScreen &source = this->screens[screen];
+    if (!source.loaded) {
+        return pixels;
+    }
+    PakEntry *entry = source.pack.GetEntry(IMAGE_BACKGROUND);
+    RLEShape background;
+    background.init(entry->data, entry->size);
+    background.SetPosition(&source.panel.position);
+    background.buffer_size.x = PANEL_SCREEN_WIDTH;
+    background.buffer_size.y = PANEL_SCREEN_HEIGHT;
+    size_t read = 0;
+    background.Expand(pixels.data(), &read);
+    return pixels;
+}
+
+void SCFlightOptions::copyMetal(Screen screen, PanelArea area) {
+    std::vector<uint8_t> source = this->panelPixels(screen);
+    for (int y = area.top; y < area.bottom; y++) {
+        for (int x = area.left; x < area.right; x++) {
+            this->flight_metal[y * PANEL_SCREEN_WIDTH + x] = source[y * PANEL_SCREEN_WIDTH + x];
+        }
+    }
+}
+
+void SCFlightOptions::joinMetal(PanelArea area) {
+    for (int y = area.top; y < area.bottom; y++) {
+        uint8_t *row = this->flight_metal.data() + y * PANEL_SCREEN_WIDTH;
+        int cut = area.left + 1 + (y * 5) % (area.right - area.left - 1);
+        for (int x = area.left; x < cut; x++) {
+            row[x] = row[2 * area.left - 1 - x];
+        }
+        for (int x = area.right - 1; x >= cut; x--) {
+            row[x] = row[2 * area.right - 1 - x];
+        }
+    }
+}
+
+void SCFlightOptions::weaveMetal(PanelArea area, int rows_above, int rows_below) {
+    int height = area.bottom - area.top;
+    for (int y = area.top; y < area.bottom; y++) {
+        int step = y - area.top;
+        int source = area.top - 1 - step % rows_above;
+        if (rows_below > 0 && (step * 7) % height < step) {
+            source = area.bottom + step % rows_below;
+        }
+        for (int x = area.left; x < area.right; x++) {
+            this->flight_metal[y * PANEL_SCREEN_WIDTH + x] = this->flight_metal[source * PANEL_SCREEN_WIDTH + x];
+        }
+    }
+}
+
+void SCFlightOptions::cleanFlightPanel() {
+    const Screen needed[] = {
+        SCREEN_FLIGHT,
+        SCREEN_GAMEPLAY,
+        SCREEN_AUDIO,
+        SCREEN_MAIN,
+        SCREEN_DETAIL,
+        SCREEN_COCKPIT,
+        SCREEN_CAMERAS,
+    };
+    for (Screen screen : needed) {
+        if (!this->screens[screen].loaded) {
+            printf("OPTIONS: fond de l'ecran FLIGHT garde tel quel\n");
+            return;
+        }
+    }
+    this->flight_metal = this->panelPixels(SCREEN_FLIGHT);
+    this->copyMetal(SCREEN_GAMEPLAY, {14, 46, 108, 69});
+    this->copyMetal(SCREEN_GAMEPLAY, {14, 69, 47, 110});
+    this->copyMetal(SCREEN_AUDIO, {47, 69, 87, 110});
+    this->copyMetal(SCREEN_DETAIL, {97, 69, 108, 88});
+    this->copyMetal(SCREEN_CAMERAS, {87, 88, 108, 101});
+    this->copyMetal(SCREEN_MAIN, {87, 101, 108, 110});
+    this->copyMetal(SCREEN_GAMEPLAY, {14, 110, 108, 133});
+    this->joinMetal({87, 69, 97, 88});
+    this->copyMetal(SCREEN_GAMEPLAY, {211, 46, 306, 58});
+    this->copyMetal(SCREEN_AUDIO, {211, 58, 306, 62});
+    this->copyMetal(SCREEN_GAMEPLAY, {268, 60, 306, 113});
+    this->copyMetal(SCREEN_AUDIO, {240, 60, 268, 113});
+    this->copyMetal(SCREEN_DETAIL, {212, 60, 225, 88});
+    this->copyMetal(SCREEN_AUDIO, {211, 88, 240, 113});
+    this->copyMetal(SCREEN_GAMEPLAY, {211, 113, 306, 134});
+    this->copyMetal(SCREEN_COCKPIT, {211, 134, 306, 145});
+    this->joinMetal({225, 62, 240, 88});
+    this->copyMetal(SCREEN_COCKPIT, {94, 145, 128, 154});
+    this->copyMetal(SCREEN_DETAIL, {128, 145, 190, 150});
+    this->copyMetal(SCREEN_COCKPIT, {190, 145, 224, 154});
+    this->copyMetal(SCREEN_DETAIL, {14, 158, 100, 172});
+    this->copyMetal(SCREEN_DETAIL, {232, 158, 306, 172});
+    this->weaveMetal({128, 150, 190, 172}, 5, 3);
+    this->weaveMetal({100, 154, 128, 172}, 8, 3);
+    this->weaveMetal({190, 154, 232, 172}, 8, 3);
+    this->weaveMetal({94, 154, 100, 158}, 8, 0);
+}
+
+void SCFlightOptions::drawFlightMetal(FrameBuffer *frameBuffer) {
+    if (this->flight_metal.empty()) {
+        return;
+    }
+    const PanelArea areas[] = {
+        {14, 46, 108, 133},
+        {211, 46, 306, 145},
+        {94, 145, 224, 154},
+        {14, 154, 306, 172},
+    };
+    for (const PanelArea &area : areas) {
+        this->drawMetal(frameBuffer, this->flight_metal, area);
+    }
+}
+
+void SCFlightOptions::drawMetal(FrameBuffer *frameBuffer, const std::vector<uint8_t> &metal, const PanelArea &area) {
+    for (int y = area.top; y < area.bottom; y++) {
+        for (int x = area.left; x < area.right; x++) {
+            frameBuffer->plot_pixel(x, y, metal[y * PANEL_SCREEN_WIDTH + x]);
+        }
+    }
+}
+
+void SCFlightOptions::cleanCamerasPanel() {
+    if (!this->screens[SCREEN_CAMERAS].loaded || !this->screens[SCREEN_AUDIO].loaded || !this->screens[SCREEN_MAIN].loaded || !this->screens[SCREEN_GAMEPLAY].loaded) {
+        printf("OPTIONS: fond de l'ecran CAMERAS garde tel quel\n");
+        return;
+    }
+    this->flight_metal = this->panelPixels(SCREEN_CAMERAS);
+    this->copyMetal(SCREEN_AUDIO, {50, 92, 268, 100});
+    this->copyMetal(SCREEN_MAIN, {50, 100, 268, 113});
+    this->copyMetal(SCREEN_GAMEPLAY, {50, 113, 268, 116});
+    this->cameras_metal = this->flight_metal;
+    this->flight_metal.clear();
+}
+
+void SCFlightOptions::drawCamerasMetal(FrameBuffer *frameBuffer) {
+    if (!this->cameras_metal.empty()) {
+        this->drawMetal(frameBuffer, this->cameras_metal, {50, 92, 268, 116});
+    }
+}
+
+void SCFlightOptions::addRealisticButton() {
+    OptionsScreen &target = this->screens[SCREEN_FLIGHT];
+    TreEntry *entry = Assets.GetEntryByName("..\\..\\DATA\\FONTS\\NEWBUTNS.SHP");
+    if (!target.loaded || entry == nullptr) {
+        printf("OPTIONS: pas de case REALISTIC\n");
+        return;
+    }
+    this->new_buttons.InitFromRAM("NEWBUTNS.SHP", entry->data, entry->size);
+    this->realistic_button = target.panel.addToggleButton(122 - target.panel.position.x, 132 - target.panel.position.y, 73, 10, this->new_buttons.GetEntry(NEW_BUTTONS_REALISTIC_UP), this->new_buttons.GetEntry(NEW_BUTTONS_REALISTIC_DOWN), std::bind(&SCFlightOptions::onRealistic, this));
+    this->showState(this->realistic_button, config.getBool("Gameplay", "realistic_flight", false));
+}
+
+const char *const SCFlightOptions::AUDIO_OPTION_KEYS[AUDIO_OPTION_TOTAL] = {
+    "music",
+    "speech",
+    "sound_fx",
+    "digital_fx",
+    "engine",
+};
+
+void SCFlightOptions::addAudioOption(AudioOption option, int x, int y, int up, int down) {
+    this->audio_buttons[option] = this->addToggleButton(SCREEN_AUDIO, x, y, 72, 11, up, down, std::bind(&SCFlightOptions::onAudioOption, this, option));
+    this->showState(this->audio_buttons[option], config.getBool("Sound", AUDIO_OPTION_KEYS[option], true));
+}
+
+void SCFlightOptions::addEngineButton() {
+    OptionsScreen &target = this->screens[SCREEN_AUDIO];
+    if (!target.loaded || this->realistic_button == nullptr) {
+        printf("OPTIONS: pas de case ENGINE\n");
+        return;
+    }
+    this->audio_buttons[AUDIO_OPTION_ENGINE] = target.panel.addToggleButton(126 - target.panel.position.x, 89 - target.panel.position.y, 61, 11, this->new_buttons.GetEntry(NEW_BUTTONS_ENGINE_UP), this->new_buttons.GetEntry(NEW_BUTTONS_ENGINE_DOWN), std::bind(&SCFlightOptions::onAudioOption, this, AUDIO_OPTION_ENGINE));
+    this->showState(this->audio_buttons[AUDIO_OPTION_ENGINE], config.getBool("Sound", AUDIO_OPTION_KEYS[AUDIO_OPTION_ENGINE], true));
+}
+
+void SCFlightOptions::onAudioOption(AudioOption option) {
+    const char *key = AUDIO_OPTION_KEYS[option];
+    bool active = !config.getBool("Sound", key, true);
+    config.setBool("Sound", key, active);
+    config.save("./assets/config.ini");
+    this->showState(this->audio_buttons[option], active);
+    printf("OPTIONS: son %s %s, enregistre dans ./assets/config.ini\n", key, active ? "oui" : "non");
+}
+
+void SCFlightOptions::refreshGameplay() {
+    int level = config.getInt("Gameplay", "difficulty", SCMission::ENEMY_ACE);
+    this->showState(this->rookie_button, level == SCMission::ENEMY_ROOKIE);
+    this->showState(this->veteran_button, level == SCMission::ENEMY_VETERAN);
+    this->showState(this->ace_button, level == SCMission::ENEMY_ACE);
+    this->showState(this->unlimited_ammo_button, config.getBool("Gameplay", "unlimited_ammo", false));
+}
+
+const char *const SCFlightOptions::CAMERA_OPTION_KEYS[CAMERA_OPTION_TOTAL] = {
+    "auto_switching",
+    "victim_view",
+    "weapon_camera",
+    "terrain_in_gun_camera"
+};
+
+const bool SCFlightOptions::CAMERA_OPTION_DEFAULTS[CAMERA_OPTION_TOTAL] = {
+    true,
+    false,
+    false,
+    true
+};
+
+void SCFlightOptions::addCameraOption(CameraOption option, int x, int y, int up, int down) {
+    this->camera_buttons[option] = this->addToggleButton(SCREEN_CAMERAS, x, y, 136, 11, up, down, std::bind(&SCFlightOptions::onCameraOption, this, option));
+    this->showState(this->camera_buttons[option], config.getBool("Cameras", CAMERA_OPTION_KEYS[option], CAMERA_OPTION_DEFAULTS[option]));
+}
+
+void SCFlightOptions::onCameraOption(CameraOption option) {
+    const char *key = CAMERA_OPTION_KEYS[option];
+    bool active = !config.getBool("Cameras", key, CAMERA_OPTION_DEFAULTS[option]);
+    config.setBool("Cameras", key, active);
+    config.save("./assets/config.ini");
+    this->showState(this->camera_buttons[option], active);
+    printf("OPTIONS: %s %s, enregistre dans ./assets/config.ini\n", key, active ? "oui" : "non");
+}
+
+void SCFlightOptions::onUnlimitedAmmo() {
+    bool unlimited = !config.getBool("Gameplay", "unlimited_ammo", false);
+    config.setBool("Gameplay", "unlimited_ammo", unlimited);
+    config.save("./assets/config.ini");
+    this->refreshGameplay();
+    printf("OPTIONS: munitions illimitees %s, enregistre dans ./assets/config.ini\n", unlimited ? "oui" : "non");
+}
+
+void SCFlightOptions::onEnemyIntelligence(SCMission::EnemyIntelligence level) {
+    config.setInt("Gameplay", "difficulty", level);
+    config.save("./assets/config.ini");
+    this->refreshGameplay();
+    printf("OPTIONS: intelligence ennemie %d, enregistre dans ./assets/config.ini\n", level);
+}
+
+void SCFlightOptions::onEasyGunHits() {
+    bool easy = !config.getBool("Gameplay", "easy_gun_hits", true);
+    config.setBool("Gameplay", "easy_gun_hits", easy);
+    config.save("./assets/config.ini");
+    this->showState(this->easy_gun_hits_button, easy);
+    printf("OPTIONS: tir facile au canon %s, enregistre dans ./assets/config.ini\n", easy ? "oui" : "non");
+}
+
+void SCFlightOptions::onRealistic() {
+    bool realistic = !config.getBool("Gameplay", "realistic_flight", false);
+    config.setBool("Gameplay", "realistic_flight", realistic);
+    config.save("./assets/config.ini");
+    this->showState(this->realistic_button, realistic);
+    printf("OPTIONS: vol realiste %s, enregistre dans ./assets/config.ini\n", realistic ? "oui" : "non");
+}
+
+const char *const SCFlightOptions::COCKPIT_OPTION_KEYS[COCKPIT_OPTION_TOTAL] = {
+    "ladder",
+    "tapes",
+    "sun_glare",
+    "g_effects",
+    "auto_target",
+    "target_lock_360",
+    "smart_targeting",
+    "smart_radar",
+    "radar_360",
+    "smart_raws",
+};
+
+const bool SCFlightOptions::COCKPIT_OPTION_DEFAULTS[COCKPIT_OPTION_TOTAL] = {
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+};
+
+void SCFlightOptions::addCockpitOption(CockpitOption option, int x, int y, int up, int down) {
+    this->cockpit_buttons[option] = this->addToggleButton(SCREEN_COCKPIT, x, y, 111, 11, up, down, std::bind(&SCFlightOptions::onCockpitOption, this, option));
+    this->showState(this->cockpit_buttons[option], config.getBool("Cockpit", COCKPIT_OPTION_KEYS[option], COCKPIT_OPTION_DEFAULTS[option]));
+}
+
+void SCFlightOptions::setCockpitOption(CockpitOption option, bool active) {
+    const char *key = COCKPIT_OPTION_KEYS[option];
+    config.setBool("Cockpit", key, active);
+    this->showState(this->cockpit_buttons[option], active);
+    printf("OPTIONS: cockpit %s %s\n", key, active ? "oui" : "non");
+}
+
+void SCFlightOptions::onCockpitOption(CockpitOption option) {
+    bool active = !config.getBool("Cockpit", COCKPIT_OPTION_KEYS[option], COCKPIT_OPTION_DEFAULTS[option]);
+    this->setCockpitOption(option, active);
+    if (option == COCKPIT_OPTION_360_RADAR && active) {
+        this->setCockpitOption(COCKPIT_OPTION_SMART_RADAR, true);
+    }
+    if (option == COCKPIT_OPTION_SMART_RADAR && !active) {
+        this->setCockpitOption(COCKPIT_OPTION_360_RADAR, false);
+    }
+    config.save("./assets/config.ini");
+}
+
 void SCFlightOptions::open() {
     this->refreshDetail();
+    this->refreshGameplay();
+    for (int option = 0; option < CAMERA_OPTION_TOTAL; option++) {
+        this->showState(this->camera_buttons[option], config.getBool("Cameras", CAMERA_OPTION_KEYS[option], CAMERA_OPTION_DEFAULTS[option]));
+    }
     this->current = SCREEN_MAIN;
     this->screen_pending = false;
     this->close_pending = false;
@@ -311,6 +646,12 @@ void SCFlightOptions::draw(FrameBuffer *frameBuffer) {
     target.panel.draw(frameBuffer);
     if (this->current == SCREEN_DETAIL) {
         this->drawDetailPreview(frameBuffer);
+    }
+    if (this->current == SCREEN_FLIGHT) {
+        this->drawFlightMetal(frameBuffer);
+    }
+    if (this->current == SCREEN_CAMERAS) {
+        this->drawCamerasMetal(frameBuffer);
     }
 }
 
@@ -402,9 +743,42 @@ void SCFlightOptions::showSelected(std::vector<SCToggleButton *> &boxes, int sel
     }
 }
 
+void SCFlightOptions::addTerrainTexture(TerrainTextureGroup group, int y, int up, int down) {
+    this->terrain_texture_buttons[group] = this->addToggleButton(SCREEN_DETAIL, 22, y, 73, 11, up, down, std::bind(&SCFlightOptions::onTerrainTexture, this, group));
+}
+
+void SCFlightOptions::onTerrainTexture(TerrainTextureGroup group) {
+    bool shown = !this->area->isTextureGroupShown(group);
+    const char *key = RSArea::textureGroupKey(group);
+    this->area->setTextureGroupShown(group, shown);
+    config.setBool("Game", key, shown);
+    config.save("./assets/config.ini");
+    this->refreshDetail();
+    printf("OPTIONS: %s %s, enregistre dans ./assets/config.ini\n", key, shown ? "oui" : "non");
+}
+
+void SCFlightOptions::onRunways() {
+    bool detailed = !this->area->areRunwaysDetailed();
+    this->area->setRunwaysDetailed(detailed);
+    config.setBool("Game", "terrain_runways", detailed);
+    config.save("./assets/config.ini");
+    this->refreshDetail();
+    printf("OPTIONS: terrain_runways %s, enregistre dans ./assets/config.ini\n", detailed ? "oui" : "non");
+}
+
 void SCFlightOptions::refreshDetail() {
     this->detail_preview.terrain_gouraud = !this->area->isTerrainFlat();
     this->showState(this->terrain_gouraud_button, !this->area->isTerrainFlat());
+    for (int group = 0; group < TERRAIN_GROUP_OTHERS; group++) {
+        this->showState(this->terrain_texture_buttons[group], this->area->isTextureGroupShown((TerrainTextureGroup)group));
+    }
+    this->detail_preview.runways = this->area->areRunwaysDetailed();
+    this->showState(this->runways_button, this->area->areRunwaysDetailed());
+    this->detail_preview.transition = this->area->isTextureGroupShown(TERRAIN_GROUP_TRANSITION);
+    this->detail_preview.interest = this->area->isTextureGroupShown(TERRAIN_GROUP_INTEREST);
+    this->detail_preview.rivers = this->area->isTextureGroupShown(TERRAIN_GROUP_RIVERS);
+    this->detail_preview.fields = this->area->isTextureGroupShown(TERRAIN_GROUP_FIELDS);
+    this->detail_preview.cities = this->area->isTextureGroupShown(TERRAIN_GROUP_CITIES);
     this->detail_preview.object_gouraud = Renderer.object_gouraud;
     this->showState(this->object_gouraud_button, Renderer.object_gouraud);
     this->detail_preview.texture = Renderer.show_textured;
@@ -428,6 +802,203 @@ void SCFlightOptions::refreshDetail() {
 }
 
 // SAVE : écrit les réglages dans le fichier lu au démarrage par les main.cpp (config.load("./assets/config.ini")).
+const SCFlightOptions::PresetOption SCFlightOptions::PRESET_OPTIONS[] = {
+    {
+        "Gameplay",
+        "stalls",
+        {
+            false,
+            true,
+            true,
+        },
+    },
+    {
+        "Gameplay",
+        "easy_landings",
+        {
+            true,
+            true,
+            false,
+        },
+    },
+    {
+        "Gameplay",
+        "midair_collisions",
+        {
+            false,
+            true,
+            true,
+        },
+    },
+    {
+        "Gameplay",
+        "unlimited_ammo",
+        {
+            true,
+            false,
+            false,
+        },
+    },
+    {
+        "Gameplay",
+        "easy_gun_hits",
+        {
+            true,
+            true,
+            false,
+        },
+    },
+    {
+        "Cockpit",
+        "auto_target",
+        {
+            true,
+            true,
+            false,
+        },
+    },
+    {
+        "Cockpit",
+        "target_lock_360",
+        {
+            true,
+            true,
+            false,
+        },
+    },
+    {
+        "Cockpit",
+        "smart_targeting",
+        {
+            true,
+            true,
+            false,
+        },
+    },
+    {
+        "Cockpit",
+        "smart_radar",
+        {
+            true,
+            false,
+            false,
+        },
+    },
+    {
+        "Cockpit",
+        "radar_360",
+        {
+            true,
+            false,
+            false,
+        },
+    },
+    {
+        "Cockpit",
+        "smart_raws",
+        {
+            true,
+            false,
+            false,
+        },
+    },
+    {
+        "Cockpit",
+        "g_effects",
+        {
+            false,
+            true,
+            true,
+        },
+    },
+    {
+        "Cockpit",
+        "sun_glare",
+        {
+            false,
+            true,
+            true,
+        },
+    },
+};
+
+const SCMission::EnemyIntelligence SCFlightOptions::PRESET_INTELLIGENCE[PRESET_TOTAL] = {
+    SCMission::ENEMY_ROOKIE,
+    SCMission::ENEMY_VETERAN,
+    SCMission::ENEMY_ACE,
+};
+
+const char *const SCFlightOptions::PRESET_NAMES[PRESET_TOTAL] = {
+    "ROOKIE",
+    "VETERAN",
+    "ACE",
+};
+
+void SCFlightOptions::applyPreset(PresetLevel level) {
+    for (const PresetOption &option : PRESET_OPTIONS) {
+        config.setBool(option.section, option.key, option.values[level]);
+        printf("OPTIONS: %s %s\n", option.key, option.values[level] ? "oui" : "non");
+    }
+    config.setInt("Gameplay", "difficulty", PRESET_INTELLIGENCE[level]);
+}
+
+void SCFlightOptions::onPreset(PresetLevel level) {
+    printf("OPTIONS: niveau %s\n", PRESET_NAMES[level]);
+    this->applyPreset(level);
+    config.save("./assets/config.ini");
+    this->refreshButtons();
+}
+
+void SCFlightOptions::onDefault() {
+    printf("OPTIONS: reglages d'origine du jeu\n");
+    this->applyPreset(PRESET_ACE);
+    config.setBool("Gameplay", "show_weapons", false);
+    config.setBool("Gameplay", "realistic_flight", false);
+    config.setBool("Cockpit", "ladder", true);
+    config.setBool("Cockpit", "tapes", true);
+    for (int option = 0; option < CAMERA_OPTION_TOTAL; option++) {
+        config.setBool("Cameras", CAMERA_OPTION_KEYS[option], CAMERA_OPTION_DEFAULTS[option]);
+    }
+    for (int option = 0; option < AUDIO_OPTION_TOTAL; option++) {
+        config.setBool("Sound", AUDIO_OPTION_KEYS[option], true);
+    }
+    this->area->setTerrainFlat(false);
+    config.setBool("Game", "terrain_flat", false);
+    for (int group = 0; group < TERRAIN_GROUP_OTHERS; group++) {
+        this->area->setTextureGroupShown((TerrainTextureGroup)group, true);
+        config.setBool("Game", RSArea::textureGroupKey((TerrainTextureGroup)group), true);
+    }
+    this->area->setRunwaysDetailed(true);
+    config.setBool("Game", "terrain_runways", true);
+    Renderer.object_gouraud = true;
+    config.setBool("Game", "object_gouraud", true);
+    Renderer.show_textured = true;
+    config.setBool("Game", "show_texture", true);
+    this->onLod(0);
+    this->onHazing(0);
+    config.save("./assets/config.ini");
+    this->refreshButtons();
+}
+
+void SCFlightOptions::refreshButtons() {
+    for (int option = 0; option < FLIGHT_OPTION_TOTAL; option++) {
+        this->showState(this->flight_buttons[option], config.getBool("Gameplay", FLIGHT_OPTION_KEYS[option], FLIGHT_OPTION_DEFAULTS[option]));
+    }
+    for (int option = 0; option < COCKPIT_OPTION_TOTAL; option++) {
+        this->showState(this->cockpit_buttons[option], config.getBool("Cockpit", COCKPIT_OPTION_KEYS[option], COCKPIT_OPTION_DEFAULTS[option]));
+    }
+    for (int option = 0; option < CAMERA_OPTION_TOTAL; option++) {
+        this->showState(this->camera_buttons[option], config.getBool("Cameras", CAMERA_OPTION_KEYS[option], CAMERA_OPTION_DEFAULTS[option]));
+    }
+    for (int option = 0; option < AUDIO_OPTION_TOTAL; option++) {
+        this->showState(this->audio_buttons[option], config.getBool("Sound", AUDIO_OPTION_KEYS[option], true));
+    }
+    this->showState(this->easy_gun_hits_button, config.getBool("Gameplay", "easy_gun_hits", true));
+    this->showState(this->realistic_button, config.getBool("Gameplay", "realistic_flight", false));
+    this->refreshGameplay();
+    this->refreshDetail();
+}
+
 void SCFlightOptions::onSave() {
     config.save("./assets/config.ini");
     printf("OPTIONS: réglages enregistrés dans ./assets/config.ini\n");

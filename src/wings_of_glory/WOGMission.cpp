@@ -61,7 +61,7 @@ std::string WOGMission::playerPlaneName(const std::string &name) {
     return name;
 }
 
-std::string WOGMission::cockpitName(const std::string &plane) {
+std::string WOGMission::cockpitFromTable(const std::string &plane) {
     static const char *WOGPLANES[5] = {
         "PUP",
         "CAMEL",
@@ -139,25 +139,12 @@ SCProg *WOGMission::createProg(SCMissionActors *actor, std::vector<PROG> prog, u
 }
 
 SCPlane *WOGMission::createPlane(MISN_PART *part) {
-    RSEntity *entity = part->entity;
-    BoudingBox *box = entity->GetBoudingBpx();
-    float halfSpan = (box->max.z - box->min.z) / 2.0f;
-    float maxG = 0.0f;
-    float fuelKg = 0.0f;
-    float rollRate = 0.0f;
-    float pitchRate = 0.0f;
-    WOGEntity *wogEntity = dynamic_cast<WOGEntity *>(entity);
+    WOGEntity *wogEntity = dynamic_cast<WOGEntity *>(part->entity);
     // chargement de la mission (WPNS, WPNG ou WPNB), lu par WOGPlane::InitLoadout
     if (wogEntity != nullptr) {
         wogEntity->selectLoadout(this->loadout_type);
     }
-    if (wogEntity != nullptr && wogEntity->wog_jdyn != nullptr) {
-        maxG = (float)wogEntity->wog_jdyn->max_g;
-        fuelKg = wogEntity->wog_jdyn->fuel_kg;
-        rollRate = wogEntity->wog_jdyn->max_roll_rate_dps;
-        pitchRate = (float)wogEntity->wog_jdyn->max_alpha_command_deg;
-    }
-    return new WOGPlane(maxG, -maxG / 2.0f, 40.0f, 60.0f, pitchRate, rollRate, entity->wing_area, (float)entity->weight_in_kg, fuelKg, 0.0f, halfSpan, 0.83f, 0, this->area, part->position.x, part->position.y, part->position.z);
+    return new WOGPlane(this->area, part);
 }
 
 RSProf *WOGMission::LoadProfile(std::string name) {
@@ -206,69 +193,8 @@ float WOGMission::minAirSpeed(SCPlane *plane) {
     return wogPlane->stallSpeed();
 }
 
-void WOGMission::createAiPlane(SCMissionActors *actor) {
-    MISN_PART *part = actor->object;
-    actor->pilot = new WOGPilot();
-    actor->pilot->actor = actor;
-    actor->plane = this->createPlane(part);
-    actor->plane->yaw = (360 - part->azymuth) * 10.0f;
-    for (auto &sys : actor->object->entity->sysm) {
-        for (auto &subsys : sys.second) {
-            actor->plane->system_health[sys.first][subsys.first] = subsys.second;
-        }
-    }
-    part->weapon_load.shrink_to_fit();
-    if (part->weapon_load.size() > 0) {
-        std::string weapon_path_name = Assets.object_root_path + part->weapon_load + ".IFF";
-        std::transform(weapon_path_name.begin(), weapon_path_name.end(), weapon_path_name.begin(), ::toupper);
-        TreEntry *weapon_entry = Assets.GetEntryByName(weapon_path_name.c_str());
-        part->entity->weaps.clear();
-        part->entity->weaps.shrink_to_fit();
-        part->entity->parseREAL_OBJT_JETP(weapon_entry->data, weapon_entry->size);
-    }
-    actor->plane->object = part;
-    actor->plane->InitLoadout();
-    actor->plane->pilot = actor;
-
-    if (abs(this->area->getY(part->position.x, part->position.z) - part->position.y) <= 10) {
-        part->position.y = this->area->getY(part->position.x, part->position.z);
-    }
-    float ground = this->area->getY(part->position.x, part->position.z);
-    actor->plane->on_ground = part->speed == 0;
-    if (part->position.y - ground > 10.0f) {
-        actor->plane->on_ground = false;
-    }
-    if (part->position.y < ground) {
-        actor->plane->on_ground = true;
-    }
-    if (actor->plane->on_ground) {
-        if (actor->plane->GetWheel() == 0) {
-            actor->plane->SetWheel();
-        }
-    }
-    if (!actor->plane->on_ground) {
-        actor->plane->SetThrottle(100);
-        actor->pilot->target_climb = (int)(part->position.y);
-        actor->plane->vz = -20;
-        float spawn_yaw = tenthOfDegreeToRad(actor->plane->yaw);
-        float spawn_speed = (float)part->speed;
-        // départ en vol : au moins la vitesse de décrochage le long du nez
-        float min_air_speed = this->minAirSpeed(actor->plane);
-        if (spawn_speed < min_air_speed) {
-            printf("WOGMission: %s part en vol a %.0f m d'altitude, vitesse %.1f m/s portee a %.1f m/s\n", part->member_name.c_str(), part->position.y - ground, spawn_speed, min_air_speed);
-            spawn_speed = min_air_speed;
-        }
-        actor->plane->velocity = Vector3D(-sinf(spawn_yaw) * spawn_speed, 0.0f, -cosf(spawn_yaw) * spawn_speed);
-        actor->pilot->target_azimut = actor->plane->azimuthf / 10.0f;
-        actor->pilot->target_speed = -20;
-    } else {
-        actor->plane->SetThrottle(0);
-        actor->pilot->target_climb = 0;
-        actor->plane->vz = 0;
-        actor->pilot->target_azimut = actor->plane->azimuthf / 10.0f;
-        actor->pilot->target_speed = 0;
-    }
-    actor->pilot->plane = actor->plane;
+SCPilot *WOGMission::createPilot() {
+    return new WOGPilot();
 }
 
 void WOGMission::loadMission() {
@@ -331,7 +257,7 @@ void WOGMission::loadMission() {
         }
         if (part->entity == nullptr) {
             
-            part->entity = this->createEntity();
+            part->entity = this->ownEntity(this->createEntity());
             part->entity->name = part->member_name;
             part->entity->entity_type = EntityType::ornt;
             part->entity->health = 50;
@@ -339,7 +265,7 @@ void WOGMission::loadMission() {
         }
         for (auto cast : mission->mission_data.casting) {
             if (part->id == search_id) {
-                SCMissionActors *actor = new SCMissionActors();
+                SCMissionActors *actor = nullptr;
                 if (cast->actor == "PLAYER") {
                     actor = new SCMissionActorsPlayer();
                     if (part->area_id != 255 && part->placement == 0) {
@@ -352,6 +278,8 @@ void WOGMission::loadMission() {
                     actor = new SCMissionActorsStrikeBase();
                 } else if (part->entity != nullptr && part->entity->entity_type == EntityType::swpn) {
                     actor = new SCMissionActorsSwpn();
+                } else {
+                    actor = new SCMissionActors();
                 }
                 if (cast->actor == "TEAM0") {
                     cast->actor = GameState.wingman;
@@ -363,6 +291,9 @@ void WOGMission::loadMission() {
                 actor->creation_part = *part;
                 actor->health = part->entity->health;
                 actor->profile = this->LoadProfile(cast->actor);
+                if (actor->profile != nullptr) {
+                    this->profiles.push_back(actor->profile);
+                }
                 actor->mission = this;
                 if (actor->object->on_is_activated != 255) {
                     for (auto op : *this->mission->mission_data.prog[actor->object->on_is_activated]) {
@@ -392,33 +323,7 @@ void WOGMission::loadMission() {
                     }
                     this->actors.push_back(actor);
                 } else if (actor->profile != nullptr && cast->actor == "PLAYER") {
-                    // avion de Wings of Glory (createPlane)
-                    actor->plane = this->createPlane(part);
-                    for (auto &sys : actor->object->entity->sysm) {
-                        for (auto &subsys : sys.second) {
-                            actor->plane->system_health[sys.first][subsys.first] = subsys.second;
-                        }
-                    }
-                    actor->plane->yaw = (360 - part->azymuth) * 10.0f;
-                    actor->plane->simple_simulation = false;
-                    part->weapon_load.shrink_to_fit();
-                    if (part->weapon_load.size() > 0) {
-                        std::string weapon_path_name = Assets.object_root_path + part->weapon_load + ".IFF";
-                        std::transform(weapon_path_name.begin(), weapon_path_name.end(), weapon_path_name.begin(), ::toupper);
-                        TreEntry *weapon_entry = Assets.GetEntryByName(weapon_path_name.c_str());
-                        part->entity->weaps.clear();
-                        part->entity->weaps.shrink_to_fit();
-                        part->entity->parseREAL_OBJT_JETP(weapon_entry->data, weapon_entry->size);
-                        printf("MISSION: emport impose du joueur %s\n", part->weapon_load.c_str());
-                    }
-                    actor->plane->object = part;
-                    actor->plane->InitLoadout();
-                    actor->plane->pilot = actor;
-                    this->actors.push_back(actor);
-                    this->player = actor;
-                    
-                    part->entity->cockpit_name = cockpitName(part->member_name);
-                    actor->on_nav_map = true;
+                    this->createPlayer(actor);
                 } else {
                     this->actors.push_back(actor);
                 }
@@ -429,11 +334,14 @@ void WOGMission::loadMission() {
         }
     }
     for (auto area_actor : this->area->objects) {
-        SCMissionActors *actor = new SCMissionActors();
+        SCMissionActors *actor = nullptr;
         if (area_actor.entity != nullptr && area_actor.entity->entity_type == EntityType::swpn) {
             actor = new SCMissionActorsSwpn();
+        } else {
+            actor = new SCMissionActors();
         }
         MISN_PART *part = new MISN_PART();
+        this->added_parts.push_back(part);
         part->id = cpt_actor++;
         part->member_name = area_actor.name;
         part->member_name_destroyed = area_actor.destroyedName;
@@ -503,10 +411,12 @@ void WOGMission::loadMission() {
     if (this->player->on_is_activated.size() > 0) {
         SCProg *p = this->createProg(this->player, this->player->on_is_activated, this->player->object->on_is_activated);
         p->execute();
+        delete p;
     }
     if (this->player->on_mission_start.size() > 0 && this->player->prog_executed == false) {
         SCProg *p = this->createProg(this->player, this->player->on_mission_start, this->player->object->on_missions_init);
         p->execute();
+        delete p;
         this->player->prog_executed = true;
     }
     for (auto spot : this->mission->mission_data.spots) {

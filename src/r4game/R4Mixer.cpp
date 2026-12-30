@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 
 namespace {
 
@@ -74,6 +75,7 @@ void R4Mixer::init() {
     context_->setSpeedOfSound((float)cfg.getInt("Sound", "speed_of_sound", 1125));
     context_->setDoppler((float)cfg.getInt("Sound", "doppler", 1));
     initEngine(kRate);
+    xmi.observer = std::bind(&R4Mixer::onMusicMessage, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3);
     const std::string synth = cfg.getString("Sound", "sfx_synth", "auto");
     if (!renderEffects(synth == "opl" ? EffectSynth::OPL : synth == "mt32" ? EffectSynth::MT32 : EffectSynth::AUTO)) {
         renderEffects(EffectSynth::OPL);
@@ -87,6 +89,10 @@ void R4Mixer::init() {
             return;
         }
         render(out, frames);
+        for (int i = 0; i < frames; i++) {
+            lastSamples_[lastSample_] = ((float)out[2 * i] + (float)out[2 * i + 1]) / 65536.0f;
+            lastSample_ = (lastSample_ + 1) % lastSamples_.size();
+        }
         for (int i = 0; i < frames * 2; i++) {
             out[i] = (int16_t)(out[i] * musicVolume / MIX_MAX_VOLUME);
         }
@@ -94,6 +100,51 @@ void R4Mixer::init() {
     music_->source().group = GROUP_MUSIC;
     music_->source().play();
     lastUpdate_ = SDL_GetPerformanceCounter();
+}
+
+void R4Mixer::onMusicMessage(int status, int data1, int data2) {
+    monitor_.message(xmi.serveTicks, status, data1, data2);
+}
+
+void R4Mixer::clearMusicMonitor() {
+    std::lock_guard<std::recursive_mutex> lock(engineMutex);
+    monitor_.clear();
+}
+
+R4MusicState R4Mixer::musicState() {
+    std::lock_guard<std::recursive_mutex> lock(engineMutex);
+    if (isplaying) {
+        monitorRow_ = xmi.serveTicks / R4MusicMonitor::TICKS_PER_ROW;
+    }
+    R4MusicState state;
+    state.monitor = monitor_;
+    state.tick = xmi.serveTicks;
+    state.row = monitorRow_;
+    state.playing = isplaying;
+    state.sample_rate = sampleRate;
+    std::rotate_copy(lastSamples_.begin(), lastSamples_.begin() + (long)lastSample_, lastSamples_.end(), state.samples.begin());
+    const OplDevice *opl = dynamic_cast<const OplDevice *>(device.get());
+    if (opl == nullptr) {
+        return state;
+    }
+    state.has_opl = true;
+    for (int v = 0; v < AILAdlibDriver::VOICES; v++) {
+        if (opl->adl.v_state[v] == 0) {
+            continue;
+        }
+        state.opl_voices++;
+        const uint8_t channel = opl->adl.v_opl[v];
+        if (channel >= R4MusicState::OPL_CHANNELS) {
+            state.opl_waiting++;
+            continue;
+        }
+        R4MusicState::OplChannel &shown = state.opl[channel];
+        shown.active = true;
+        shown.released = opl->adl.v_state[v] == 2;
+        shown.midi_channel = opl->adl.v_chan[v];
+        shown.note = opl->adl.v_key[v];
+    }
+    return state;
 }
 
 // Each effect of SOUNDFX into PCM, on a new synthesizer for each one: an OPL (SOUNDFX.ADL, STRIKE.AD) or MT-32 emulated by munt
@@ -181,13 +232,9 @@ std::shared_ptr<r4::audio::Sound> R4Mixer::soundOf(const R4SoundPcm &pcm) {
     return r4::audio::Sound::fromPCM(pcm.samples.data(), pcm.samples.size(), 1, pcm.rate, pcm.loops ? pcm.loopStart : 0, pcm.loops ? pcm.loopEnd : 0);
 }
 
-std::shared_ptr<r4::audio::Sound> R4Mixer::vocSound(uint8_t *data, size_t size) {
+std::shared_ptr<r4::audio::Sound> R4Mixer::decodedVoc(uint8_t *data, size_t size) {
     if (data == nullptr || !context_) {
         return nullptr;
-    }
-    auto it = vocs_.find(data);
-    if (it != vocs_.end()) {
-        return it->second;
     }
     R4SoundPcm pcm;
     std::shared_ptr<r4::audio::Sound> sound = nullptr;
@@ -197,6 +244,18 @@ std::shared_ptr<r4::audio::Sound> R4Mixer::vocSound(uint8_t *data, size_t size) 
     if (!sound) {
         std::printf("R4Mixer: a VOC of %zu bytes cannot be read\n", size);
     }
+    return sound;
+}
+
+std::shared_ptr<r4::audio::Sound> R4Mixer::vocSound(uint8_t *data, size_t size) {
+    if (data == nullptr || !context_) {
+        return nullptr;
+    }
+    auto it = vocs_.find(data);
+    if (it != vocs_.end()) {
+        return it->second;
+    }
+    std::shared_ptr<r4::audio::Sound> sound = decodedVoc(data, size);
     vocs_[data] = sound;
     return sound;
 }
@@ -255,6 +314,10 @@ void R4Mixer::update() {
     r4::audio::Listener &listener = context_->listener();
     const r4::Vec3 before = listener.position();
     if (Camera *camera = SCRenderer::getInstance().getCamera()) {
+        const Point3D position = camera->getPosition();
+        if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z)) {
+            std::printf("R4Mixer: position de la camera non numerique (%f %f %f) donnee a l'ecouteur\n", position.x, position.y, position.z);
+        }
         listener.setPose(vec(camera->getPosition()), vec(camera->getForward()), vec(camera->getUp()));
     }
     // a change of view moves the camera far in one frame: no Doppler effect from it
@@ -298,9 +361,15 @@ void R4Mixer::update() {
     }
     for (auto &kv : channels_) {
         Channel &c = kv.second;
-        if (c.source && !c.source->isPlaying() && c.loopsLeft > 0) {
+        if (!c.source || c.source->isPlaying()) {
+            continue;
+        }
+        if (c.loopsLeft > 0) {
             c.loopsLeft--;
             c.source->play();
+        } else {
+            c.source.reset();
+            std::printf("R4Mixer: voix du canal %d terminee, liberee\n", kv.first);
         }
     }
 }
@@ -549,7 +618,7 @@ void R4Mixer::playSoundVoc(uint8_t *data, size_t vocSize) {
         RSMixer::playSoundVoc(data, vocSize);
         return;
     }
-    std::shared_ptr<r4::audio::Sound> sound = vocSound(data, vocSize);
+    std::shared_ptr<r4::audio::Sound> sound = decodedVoc(data, vocSize);
     const int c = freeChannel();
     if (!sound || c < 0) {
         return;
@@ -563,7 +632,7 @@ void R4Mixer::playSoundVoc(uint8_t *data, size_t vocSize, int channel, int loop)
         RSMixer::playSoundVoc(data, vocSize, channel, loop);
         return;
     }
-    std::shared_ptr<r4::audio::Sound> sound = vocSound(data, vocSize);
+    std::shared_ptr<r4::audio::Sound> sound = decodedVoc(data, vocSize);
     if (!sound) {
         return;
     }

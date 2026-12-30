@@ -7,9 +7,13 @@
 #include "PSPlane.h"
 #include "PSProg.h"
 #include "PSState.h"
+#include "PSDamage.h"
+#include "PSCameraDirector.h"
 #include "../strike_commander/SCAIBrain.h"
 
 PSMission::PSMission() {
+    delete this->camera_director;
+    this->camera_director = new PSCameraDirector();
     this->last_time = SDL_GetTicks();
     this->last_tick = 0;
     this->tick_counter = 0;
@@ -17,6 +21,8 @@ PSMission::PSMission() {
     this->digital_fx = Config::getInstance().getBool("Sound", "digital_fx", false);
 }
 PSMission::PSMission(std::string mission_name, std::unordered_map<std::string, RSEntity *> *objCache) {
+    delete this->camera_director;
+    this->camera_director = new PSCameraDirector();
     this->mission_name = mission_name;
     this->obj_cache = objCache;
     this->last_time = SDL_GetTicks();
@@ -26,6 +32,201 @@ PSMission::PSMission(std::string mission_name, std::unordered_map<std::string, R
     this->loadMission();
     this->digital_fx = Config::getInstance().getBool("Sound", "digital_fx", false);
     subscription_id = this->messageBus.subscribeEvent(std::bind(&PSMission::onEvent, this, std::placeholders::_1));
+}
+
+bool PSMission::applyFlightOptions() {
+    PSState &state = PSState::getInstance();
+    bool music = state.flightOption(PSState::OPTION_MUSIC, false) != 0;
+    bool effects = state.flightOption(PSState::OPTION_SOUND_EFFECTS, false) != 0;
+    bool speech = state.flightOption(PSState::OPTION_SPEECH, false) != 0;
+    bool engine = state.flightOption(PSState::OPTION_ENGINE_SOUND, false) != 0;
+    bool effects_changed = effects != this->synth_fx || speech != this->speech_on;
+    this->difficulty = state.flightOption(PSState::OPTION_ENEMY_AI, true);
+    this->applyDifficulty();
+    this->easy_gun_hits = false;
+    this->effects_by_option = true;
+    this->digital_fx = effects;
+    this->synth_fx = effects;
+    this->speech_on = speech;
+    this->engine_on = engine;
+    if (music != this->music_on) {
+        this->music_on = music;
+        if (music) {
+            this->resumeMusic();
+        } else {
+            this->Mixer.stopMusic(true);
+        }
+    }
+    printf("PSMission: musique %d, effets %d, voix %d, moteur %d, IA ennemie %d\n", music, effects, speech, engine, this->difficulty);
+    return effects_changed;
+}
+
+int PSMission::shellPointsOnPlane(int points, int flight_model) {
+    if (flight_model == PSPlane::FLIGHT_MODEL_ACE) {
+        return points;
+    }
+    return points / 2;
+}
+
+int PSMission::shellPointsOnShip(int points, int flight_model) {
+    int divisor = 4;
+    if (flight_model == PSPlane::FLIGHT_MODEL_ACE) {
+        divisor = 2;
+    } else if (flight_model == PSPlane::FLIGHT_MODEL_ROOKIE) {
+        divisor = 16;
+    }
+    return (std::max)(points / divisor, 1);
+}
+
+int PSMission::blastPoints(int points, int flight_model) {
+    if (flight_model == PSPlane::FLIGHT_MODEL_ACE) {
+        points *= 2;
+    } else if (flight_model == PSPlane::FLIGHT_MODEL_ROOKIE) {
+        points /= 2;
+    }
+    return (std::max)(points, 1);
+}
+
+std::string PSMission::selectHitZone(const std::vector<std::string> &zones) {
+    return PSDamage::selectZone(zones);
+}
+
+bool PSMission::isShip(SCMissionActors *actor) {
+    return dynamic_cast<PSMissionActorsShip *>(actor) != nullptr;
+}
+
+bool PSMission::usesHitBoxes(SCSimulatedObject *weapon, SCMissionActors *victim) {
+    (void)weapon;
+    RSEntity *entity = victim->object->entity;
+    if (entity == nullptr || entity->extent_radius <= 0.0f || entity->hit_boxes.empty()) {
+        return false;
+    }
+    return victim->plane != nullptr || PSMission::isShip(victim);
+}
+
+bool PSMission::usesZoneDamage(SCMissionActors *victim) {
+    return victim->plane != nullptr || PSMission::isShip(victim);
+}
+
+bool PSMission::usesBlast(SCSimulatedObject *weapon) {
+    return weapon->obj->entity_type != EntityType::tracer && weapon->obj->explos != nullptr && weapon->obj->explos->x > 0;
+}
+
+bool PSMission::blastZone(SCSimulatedObject *weapon, SCMissionActors *victim, float radius, std::string &zone) {
+    zone = "BIGSPHER";
+    RSEntity *entity = victim->object->entity;
+    if (!this->usesHitBoxes(weapon, victim)) {
+        return true;
+    }
+    Vector3D origin;
+    Vector3D right;
+    Vector3D up;
+    Vector3D back;
+    SCSimulatedObject::modelFrame(victim, origin, right, up, back);
+    Vector3D delta(weapon->x - origin.x, weapon->y - origin.y, weapon->z - origin.z);
+    float center[3];
+    center[0] = delta.DotProduct(&right);
+    center[1] = -delta.DotProduct(&back);
+    center[2] = delta.DotProduct(&up);
+    std::vector<std::string> zones;
+    for (auto &box : entity->hit_boxes) {
+        float squared = 0.0f;
+        for (int axis = 0; axis < 3; axis++) {
+            float nearest = (std::clamp)(center[axis], box.minimum[axis], box.maximum[axis]);
+            squared += (center[axis] - nearest) * (center[axis] - nearest);
+        }
+        if (squared <= radius * radius) {
+            zones.push_back(box.zone);
+        }
+    }
+    zone = PSDamage::selectZone(zones);
+    return !zone.empty();
+}
+
+bool PSMission::detonate(SCSimulatedObject *weapon, SCMissionActors *touched) {
+    RSEntity *bomb = weapon->obj;
+    Vector3D position(weapon->x, weapon->y, weapon->z);
+    float radius = (float)bomb->explos->x;
+    float power = (float)bomb->explos->y;
+    printf("BOMBE: %s explose a (%.0f, %.0f, %.0f), touche %s, choc %d, souffle %.0f sur %.0f m\n", bomb->name.c_str(), position.x, position.y, position.z, touched != nullptr ? touched->actor_name.c_str() : "rien", (int)bomb->contact_damage, power, radius);
+    if (touched != nullptr) {
+        if (bomb->explos->objct != nullptr) {
+            this->explosions.push_back(new SCExplosion(bomb->explos->objct, position));
+        }
+        this->playEffect(SoundEffectIds::EXPLOSION_1, position);
+        if (bomb->contact_damage > 0) {
+            weapon->hit_points = bomb->contact_damage;
+            touched->hasBeenHit(weapon, weapon->shooter);
+        }
+    }
+    for (auto actor : this->actors) {
+        if (actor->object == nullptr || actor->object->entity == nullptr || actor->is_destroyed || !actor->object->alive) {
+            continue;
+        }
+        if (!actor->is_active && actor != this->player) {
+            continue;
+        }
+        Vector3D center = actor->object->position;
+        if (actor->plane != nullptr) {
+            center = Vector3D(actor->plane->x, actor->plane->y, actor->plane->z);
+        }
+        float distance = (std::max)(0.0f, (center - position).Length() - actor->object->entity->extent_radius);
+        if (distance >= radius) {
+            continue;
+        }
+        std::string zone;
+        if (!this->blastZone(weapon, actor, radius, zone)) {
+            continue;
+        }
+        weapon->hit_zone = zone;
+        weapon->hit_points = (int)(power * (radius - distance) / radius);
+        actor->hasBeenHit(weapon, weapon->shooter);
+    }
+    return true;
+}
+
+bool PSMission::damageByZone(SCMissionActors *victim, SCSimulatedObject *weapon, int points) {
+    PSMissionActorsShip *ship = dynamic_cast<PSMissionActorsShip *>(victim);
+    if (ship != nullptr) {
+        return ship->takeZoneDamage(weapon, points);
+    }
+    PSPlane *plane = static_cast<PSPlane *>(victim->plane);
+    if (points > 0) {
+        plane->takeZoneDamage(weapon->hit_zone, points);
+    }
+    victim->health = plane->systemsLeft();
+    int percent = plane->damagePercent();
+    int limit = (int)victim->object->entity->damage_loss_percent;
+    printf("DEGATS: %s recoit %d points de %s sur %s, degats %d %%, perte a %d %%, pilote tue %d\n", victim->actor_name.c_str(), points, weapon->obj->name.c_str(), weapon->hit_zone.c_str(), percent, limit, plane->isPilotKilled() ? 1 : 0);
+    return percent >= limit;
+}
+
+int PSMission::hitPoints(SCMissionActors *victim, SCSimulatedObject *weapon) {
+    const int player_side = 1;
+    int points = weapon->hit_points >= 0 ? weapon->hit_points : SCMission::hitPoints(victim, weapon);
+    EntityType type = victim->object->entity->entity_type;
+    bool ship = type == EntityType::ship || type == EntityType::carr;
+    bool shell = weapon->obj->entity_type == EntityType::tracer;
+    if (victim->plane == nullptr && !ship && victim->object->entity->indestructible) {
+        return 0;
+    }
+    if (ship && shell && victim->team_id != player_side) {
+        return (std::max)(points / 2, 1);
+    }
+    if (victim->team_id != player_side || (victim->plane == nullptr && !ship)) {
+        return points;
+    }
+    int flight_model = PSState::getInstance().flightOption(PSState::OPTION_FLIGHT_MODEL, true);
+    int received = points;
+    if (!shell) {
+        received = PSMission::blastPoints(points, flight_model);
+    } else if (ship) {
+        received = PSMission::shellPointsOnShip(points, flight_model);
+    } else {
+        received = PSMission::shellPointsOnPlane(points, flight_model);
+    }
+    printf("DEGATS: %s touche par %s, %d points au lieu de %d, modele de vol %d\n", victim->actor_name.c_str(), weapon->obj->name.c_str(), received, points, flight_model);
+    return received;
 }
 
 PSMission::~PSMission() {
@@ -41,15 +242,12 @@ void PSMission::createTurrets(SCMissionActors *actor) {
     if (actor->object->entity == nullptr) {
         return;
     }
-    EntityType type = actor->object->entity->entity_type;
-    if (type != EntityType::jet && type != EntityType::ship && type != EntityType::carr) {
-        return;
-    }
-    for (auto child : actor->object->entity->chld) {
-        if (child->objct == nullptr || child->objct->entity_type != EntityType::swpn || child->objct->swpn_data == nullptr) {
+    for (auto child : static_cast<PSEntity *>(actor->object->entity)->turret_mounts) {
+        if (child->objct->swpn_data == nullptr) {
             continue;
         }
         MISN_PART *part = new MISN_PART();
+        this->added_parts.push_back(part);
         part->id = actor->object->id;
         part->member_name = child->objct->name;
         part->entity = child->objct;
@@ -67,9 +265,6 @@ void PSMission::createTurrets(SCMissionActors *actor) {
         turret->mount = child;
         PSEntity *entity = static_cast<PSEntity *>(child->objct);
         printf("PSMission: tourelle %s sur %s#%d, decalage nez %.3f haut %.3f droite %.3f m, tangage %.1f roulis %.1f lacet %.1f, secteur %s elevation [%.0f, %.0f] gisement [%.0f, %.0f], munitions %d, portee %d\n", child->name.c_str(), actor->actor_name.c_str(), actor->actor_id, child->z, child->y, child->x, child->pitch, child->roll, child->yaw, entity->has_gun_arc ? "GARC" : "absent", entity->arc_elevation_min, entity->arc_elevation_max, entity->arc_azimuth_min, entity->arc_azimuth_max, child->objct->swpn_data->weapons_round, child->objct->swpn_data->effective_range);
-        if (child->roll != 0.0f) {
-            printf("PSMission: tourelle %s, roulis de montage %.1f non applique\n", child->name.c_str(), child->roll);
-        }
         this->turrets.push_back(turret);
     }
 }
@@ -78,12 +273,16 @@ RSEntity *PSMission::createEntity() {
     return new PSEntity();
 }
 
+SCPlane *PSMission::createPlane(MISN_PART *part) {
+    return new PSPlane(this->area, part);
+}
+
 // Avion d'un objet de mission : copie de SCMission::createAiPlane, avec un PSPlane.
 void PSMission::createAiPlane(SCMissionActors *actor) {
     MISN_PART *part = actor->object;
-    actor->pilot = new SCPilot();
+    actor->pilot = this->createPilot();
     actor->pilot->actor = actor;
-    actor->plane = new PSPlane(actor->object->entity->jdyn->max_g, -(float)actor->object->entity->jdyn->max_g / 2.0f, 40.0f, 60.0f, (float)actor->object->entity->jdyn->pitch_rate_limit_dps / 2.0f, (float)actor->object->entity->jdyn->rate_limit_dps / 2.0f, actor->object->entity->wing_area, (float)actor->object->entity->weight_in_kg, (float)actor->object->entity->jdyn->fuel_capacity, (float)actor->object->entity->thrust_in_newton, sqrtf(actor->object->entity->wing_area / ((float)M_PI * 0.83f * actor->object->entity->jdyn->induced_drag_k)), actor->object->entity->jdyn->induced_drag_k, (int)actor->object->entity->jdyn->stall_speed_ms, this->area, part->position.x, part->position.y, part->position.z);
+    actor->plane = this->createPlane(part);
     actor->plane->yaw = (360 - part->azymuth) * 10.0f;
     for (auto &sys : actor->object->entity->sysm) {
         for (auto &subsys : sys.second) {
@@ -99,7 +298,6 @@ void PSMission::createAiPlane(SCMissionActors *actor) {
         part->entity->weaps.shrink_to_fit();
         static_cast<PSEntity *>(part->entity)->loadWeaponLoad(weapon_entry->data, weapon_entry->size);
     }
-    actor->plane->object = part;
     actor->plane->InitLoadout();
     actor->plane->pilot = actor;
     // Un objet placé dans une zone n'a ici que son décalage : le centre de la zone est ajouté à l'activation. Au sol
@@ -151,7 +349,7 @@ bool PSMission::isRunwayName(const std::string &name) {
 // Entité de type piste sans modèle ; sa boîte est calculée à l'activation depuis la région de piste du terrain qui
 // contient l'objet (SCMissionActors::activateTarget).
 RSEntity *PSMission::createRunwayEntity(MISN_PART *part) {
-    RSEntity *runway_entity = this->createEntity();
+    RSEntity *runway_entity = this->ownEntity(this->createEntity());
     runway_entity->name = part->member_name;
     runway_entity->entity_type = EntityType::rnwy;
     runway_entity->health = 50;
@@ -179,15 +377,64 @@ RSEntity *PSMission::createRunwayEntity(MISN_PART *part) {
     return runway_entity;
 }
 
+void PSMission::applyCampaign(const PSMissionParser::Campaign &campaign) {
+    if (!campaign.present) {
+        printf("PSMission: %s sans chunk CAMP\n", this->mission_name.c_str());
+        return;
+    }
+    if (PSState::getInstance().getFlag(PSState::FLAG_MISSION_EDITED) != 0) {
+        printf("PSMission: drapeau %d pose, chunk CAMP non applique\n", PSState::FLAG_MISSION_EDITED);
+        return;
+    }
+    if (campaign.sets_plane_stock) {
+        for (size_t i = 0; i < campaign.plane_stock.size(); i++) {
+            this->setGameFlag((uint16_t)(PSState::VAR_PLANE_STOCK + i), campaign.plane_stock[i]);
+            printf("PSMission: CAMP, variable %zu = %d\n", PSState::VAR_PLANE_STOCK + i, campaign.plane_stock[i]);
+        }
+    }
+    for (size_t i = 0; i < campaign.wingmen.size(); i++) {
+        this->setGameFlag((uint16_t)(PSState::VAR_WINGMEN + i), campaign.wingmen[i]);
+        printf("PSMission: CAMP, ailier %zu, variable %zu = %d\n", i + 1, PSState::VAR_WINGMEN + i, campaign.wingmen[i]);
+    }
+    this->setGameFlag(PSState::VAR_CAMP_71, campaign.variable_71);
+    printf("PSMission: CAMP, variable %d = %d\n", PSState::VAR_CAMP_71, campaign.variable_71);
+    for (size_t i = 0; i < campaign.variables_150.size(); i++) {
+        this->setGameFlag((uint16_t)(PSState::VAR_CAMP_150 + i), campaign.variables_150[i]);
+        printf("PSMission: CAMP, variable %zu = %d\n", PSState::VAR_CAMP_150 + i, campaign.variables_150[i]);
+    }
+    this->setGameFlag(PSState::FLAG_CAMP_6975, campaign.flag_6975);
+    printf("PSMission: CAMP, drapeau %d = %d\n", PSState::FLAG_CAMP_6975, campaign.flag_6975);
+}
+
+void PSMission::loadLaunchWeapons(const PSLaunchPlan &plan) {
+    RSEntity *entity = this->player->object->entity;
+    entity->weaps.clear();
+    for (const PSLaunchPlan::Load &load : plan.loads) {
+        RSEntity::WEAPS *weapon = new RSEntity::WEAPS();
+        weapon->name = load.name;
+        weapon->nb_weap = load.count;
+        weapon->objct = this->LoadEntity(load.name);
+        entity->addWeapon(weapon);
+    }
+    this->player->plane->InitLoadout();
+    printf("PSMission: %zu armes du depart chargees sur %s\n", plan.loads.size(), this->player->object->member_name.c_str());
+}
+
 // Copie de SCMission::loadMission, avec ce qui change pour Pacific Strike : lecture des scripts (PSMissionParser),
 // terrain compressé et régions de pistes (PSArea), avions (createAiPlane).
 void PSMission::loadMission() {
-    this->difficulty = Config::getInstance().getInt("Gameplay", "difficulty", 0);
+    this->difficulty = PSState::getInstance().flightOption(PSState::OPTION_ENEMY_AI, true);
     std::string miss_file_name = Assets.mission_root_path + this->mission_name;
     std::transform(miss_file_name.begin(), miss_file_name.end(), miss_file_name.begin(), ::toupper);
     TreEntry *mission_tre = Assets.GetEntryByName(miss_file_name.c_str());
-    this->mission = new PSMissionParser();
+    PSMissionParser *parser = new PSMissionParser();
+    this->mission = parser;
     this->mission->InitFromRAM(mission_tre->data, mission_tre->size);
+    const PSLaunchPlan &launch_plan = PSState::getInstance().launch_plan;
+    bool launched = launch_plan.active && launch_plan.mission_name == this->mission_name;
+    if (launched) {
+        launch_plan.applyTo(parser);
+    }
 
     TreEntry *intel_tre = Assets.GetEntryByName(Assets.intel_root_path + "INTEL.IFF");
     if (intel_tre != nullptr) {
@@ -218,6 +465,9 @@ void PSMission::loadMission() {
     for (auto &flag : PSState::getInstance().flags) {
         this->mission->mission_data.flags[flag.first] = flag.second;
     }
+    this->setGameFlag(PSState::FLAG_MISSION_COMPLETE, 0);
+    this->setGameFlag(PSState::VAR_SHIP_KILLED, 0);
+    this->applyCampaign(parser->campaign);
     for (auto &area_entity : this->area->objects) {
         area_entity.entity = LoadEntity(area_entity.name);
     }
@@ -237,7 +487,7 @@ void PSMission::loadMission() {
         }
         if (part->entity == nullptr) {
             // Entité vide : l'objet existe pour les scripts et les scènes, sans modèle ni avion.
-            part->entity = this->createEntity();
+            part->entity = this->ownEntity(this->createEntity());
             part->entity->name = part->member_name;
             part->entity->entity_type = EntityType::ornt;
             part->entity->health = 50;
@@ -245,7 +495,7 @@ void PSMission::loadMission() {
         }
         for (auto cast : mission->mission_data.casting) {
             if (part->id == search_id) {
-                SCMissionActors *actor = new PSMissionActors();
+                SCMissionActors *actor = nullptr;
                 if (cast->actor == "PLAYER") {
                     actor = new SCMissionActorsPlayer();
                     if (part->area_id != 255 && part->placement == 0) {
@@ -258,6 +508,10 @@ void PSMission::loadMission() {
                     actor = new SCMissionActorsStrikeBase();
                 } else if (part->entity != nullptr && part->entity->entity_type == EntityType::swpn) {
                     actor = new SCMissionActorsSwpn();
+                } else if (part->entity != nullptr && (part->entity->entity_type == EntityType::ship || part->entity->entity_type == EntityType::carr)) {
+                    actor = new PSMissionActorsShip();
+                } else {
+                    actor = new PSMissionActors();
                 }
                 if (cast->actor == "TEAM0") {
                     cast->actor = GameState.wingman;
@@ -273,6 +527,9 @@ void PSMission::loadMission() {
                     actor->health = part->entity->health;
                 }
                 actor->profile = this->LoadProfile(cast->actor);
+                if (actor->profile != nullptr) {
+                    this->profiles.push_back(actor->profile);
+                }
                 actor->mission = this;
                 if (actor->object->on_is_activated != 255 && actor->object->on_is_activated < prog_count) {
                     for (auto op : *this->mission->mission_data.prog[actor->object->on_is_activated]) {
@@ -303,30 +560,10 @@ void PSMission::loadMission() {
                     }
                     this->actors.push_back(actor);
                 } else if (actor->profile != nullptr && cast->actor == "PLAYER") {
-                    actor->plane = new PSPlane(actor->object->entity->jdyn->max_g, -(float)actor->object->entity->jdyn->max_g / 2.0f, 40.0f, 60.0f, (float)actor->object->entity->jdyn->pitch_rate_limit_dps / 2.0f, (float)actor->object->entity->jdyn->rate_limit_dps / 2.0f, actor->object->entity->wing_area, (float)actor->object->entity->weight_in_kg, (float)actor->object->entity->jdyn->fuel_capacity, (float)actor->object->entity->thrust_in_newton, sqrtf(actor->object->entity->wing_area / ((float)M_PI * 0.83f * actor->object->entity->jdyn->induced_drag_k)), actor->object->entity->jdyn->induced_drag_k, (int)actor->object->entity->jdyn->stall_speed_ms, this->area, part->position.x, part->position.y, part->position.z);
-                    for (auto &sys : actor->object->entity->sysm) {
-                        for (auto &subsys : sys.second) {
-                            actor->plane->system_health[sys.first][subsys.first] = subsys.second;
-                        }
+                    this->createPlayer(actor);
+                    if (launched) {
+                        this->loadLaunchWeapons(launch_plan);
                     }
-                    actor->plane->yaw = (360 - part->azymuth) * 10.0f;
-                    actor->plane->simple_simulation = false;
-                    part->weapon_load.shrink_to_fit();
-                    if (part->weapon_load.size() > 0) {
-                        std::string weapon_path_name = Assets.object_root_path + part->weapon_load + ".IFF";
-                        std::transform(weapon_path_name.begin(), weapon_path_name.end(), weapon_path_name.begin(), ::toupper);
-                        TreEntry *weapon_entry = Assets.GetEntryByName(weapon_path_name.c_str());
-                        part->entity->weaps.clear();
-                        part->entity->weaps.shrink_to_fit();
-                        static_cast<PSEntity *>(part->entity)->loadWeaponLoad(weapon_entry->data, weapon_entry->size);
-                        printf("PSMission: emport impose du joueur %s\n", part->weapon_load.c_str());
-                    }
-                    actor->plane->object = part;
-                    actor->plane->InitLoadout();
-                    actor->plane->pilot = actor;
-                    this->actors.push_back(actor);
-                    this->player = actor;
-                    actor->on_nav_map = true;
                 } else {
                     this->actors.push_back(actor);
                 }
@@ -351,11 +588,14 @@ void PSMission::loadMission() {
         if (area_actor.entity == nullptr) {
             continue;
         }
-        SCMissionActors *actor = new SCMissionActors();
+        SCMissionActors *actor = nullptr;
         if (area_actor.entity->entity_type == EntityType::swpn) {
             actor = new SCMissionActorsSwpn();
+        } else {
+            actor = new SCMissionActors();
         }
         MISN_PART *part = new MISN_PART();
+        this->added_parts.push_back(part);
         part->id = terrain_id++;
         part->member_name = area_actor.name;
         part->member_name_destroyed = area_actor.destroyedName;
@@ -424,10 +664,12 @@ void PSMission::loadMission() {
     if (this->player->on_is_activated.size() > 0) {
         SCProg *p = this->createProg(this->player, this->player->on_is_activated, this->player->object->on_is_activated);
         p->execute();
+        delete p;
     }
     if (this->player->on_mission_start.size() > 0 && this->player->prog_executed == false) {
         SCProg *p = this->createProg(this->player, this->player->on_mission_start, this->player->object->on_missions_init);
         p->execute();
+        delete p;
         this->player->prog_executed = true;
     }
     for (auto spot : this->mission->mission_data.spots) {
@@ -439,13 +681,63 @@ void PSMission::loadMission() {
         }
     }
     if (this->player != nullptr && this->player->plane != nullptr) {
+        this->camera_director->useStrikeCameras(this->area);
         this->camera_director->init(this->world, this->player);
     }
     this->startScenes();
     printf("PSMission: %zu acteurs, scene globale %s, scene courante %s\n", this->actors.size(), this->global_scene != nullptr ? "presente" : "absente", this->current_scene != nullptr ? "presente" : "absente");
 }
 void PSMission::update() {
+    for (auto &smoke : this->placed_smokes) {
+        smoke.part->position.y = smoke.height;
+    }
     SCMission::update();
+    this->createSmokes();
+}
+
+void PSMission::addSmoke(Vector3D position, uint16_t azymuth) {
+    PendingSmoke smoke;
+    smoke.position = position;
+    smoke.azymuth = azymuth;
+    this->pending_smokes.push_back(smoke);
+}
+
+void PSMission::createSmokes() {
+    if (this->pending_smokes.empty()) {
+        return;
+    }
+    if (this->smoke_entity == nullptr) {
+        this->smoke_entity = this->LoadEntity("SMOKEGEN");
+    }
+    std::vector<PendingSmoke> smokes;
+    smokes.swap(this->pending_smokes);
+    if (this->smoke_entity == nullptr) {
+        printf("PSMission: SMOKEGEN introuvable\n");
+        return;
+    }
+    for (auto &smoke : smokes) {
+        MISN_PART *part = new MISN_PART();
+        this->added_parts.push_back(part);
+        part->member_name = "SMOKEGEN";
+        part->entity = this->smoke_entity;
+        part->position = smoke.position;
+        part->azymuth = smoke.azymuth;
+        part->alive = false;
+        SCMissionActors *actor = new SCMissionActors();
+        actor->actor_name = "SMOKEGEN";
+        actor->actor_id = SMOKE_ACTOR_ID;
+        actor->object = part;
+        actor->mission = this;
+        actor->is_active = false;
+        actor->is_destroyed = true;
+        actor->is_hidden = false;
+        actor->startSmokeGenerator();
+        this->actors.push_back(actor);
+        PlacedSmoke placed;
+        placed.part = part;
+        placed.height = smoke.position.y;
+        this->placed_smokes.push_back(placed);
+    }
 }
 
 SCProg *PSMission::createProg(SCMissionActors *actor, std::vector<PROG> prog, uint8_t prog_id) {
@@ -573,7 +865,217 @@ bool PSMission::musicIsPunctuation(int tune) {
 }
 
 // World_OnObjectDestroyed_553B6, partie musique.
+void PSMission::setGameFlag(uint16_t number, int16_t value) {
+    PSState &state = PSState::getInstance();
+    state.setFlag(number, value);
+    this->mission->mission_data.flags[number] = state.getFlag(number);
+}
+
+bool PSMission::countsAsKill(EntityType type) {
+    switch (type) {
+    case EntityType::ornt:
+    case EntityType::jet:
+    case EntityType::swpn:
+    case EntityType::ground:
+    case EntityType::xmit:
+    case EntityType::ship:
+    case EntityType::carr:
+        return true;
+    default:
+        return false;
+    }
+}
+
+int PSMission::killPoints(SCMissionActors *actor) {
+    EntityType type = actor->object->entity->entity_type;
+    bool ally = actor->team_id == 1;
+    bool enemy = actor->team_id == 255;
+    if (type == EntityType::ship || type == EntityType::carr) {
+        int points = 50;
+        switch (static_cast<PSEntity *>(actor->object->entity)->kind) {
+        case PS_KIND_CARRIERS:
+            points = 1000;
+            break;
+        case PS_KIND_BATTLESHIPS:
+            points = 800;
+            break;
+        case PS_KIND_LIGHT_SHIPS:
+            points = 400;
+            break;
+        case PS_KIND_TRANSPORTS:
+            points = 200;
+            break;
+        case PS_KIND_CRUISERS:
+            points = 600;
+            break;
+        default:
+            break;
+        }
+        if (ally) {
+            return -3 * points;
+        }
+        return enemy ? points : 0;
+    }
+    if (type == EntityType::jet) {
+        if (ally) {
+            return -150;
+        }
+        return enemy ? 70 : 0;
+    }
+    if (type == EntityType::ornt) {
+        if (ally) {
+            return -100;
+        }
+        return enemy ? 50 : 20;
+    }
+    if (type == EntityType::swpn || type == EntityType::xmit) {
+        if (ally) {
+            return -100;
+        }
+        return enemy ? 50 : 25;
+    }
+    return 0;
+}
+
+float PSMission::optionsFactor() {
+    PSState &state = PSState::getInstance();
+    int factor = 256;
+    if (state.flightOption(PSState::OPTION_MIDAIR_COLLISIONS, false) == 0) {
+        factor -= 7;
+    }
+    if (state.flightOption(PSState::OPTION_UNLIMITED_AMMO, false) != 0) {
+        factor -= 76;
+    }
+    if (state.flightOption(PSState::OPTION_EASY_GUN_HITS, false) != 0) {
+        factor -= 12;
+    }
+    int enemy_ai = state.flightOption(PSState::OPTION_ENEMY_AI, true);
+    if (enemy_ai == 1) {
+        factor -= 25;
+    } else if (enemy_ai == 2) {
+        factor -= 51;
+    }
+    int flight_model = state.flightOption(PSState::OPTION_FLIGHT_MODEL, true);
+    if (flight_model == 1) {
+        factor -= 25;
+    } else if (flight_model == 2) {
+        factor -= 51;
+    }
+    if (state.flightOption(PSState::OPTION_PALETTE_EFFECTS, false) == 0) {
+        factor -= 5;
+    }
+    if (state.flightOption(PSState::OPTION_UNNAMED_49, false) == 0) {
+        factor -= 2;
+    }
+    return (float)(std::max)(factor, 0) / 256.0f;
+}
+
+void PSMission::markKilledPilot(SCMissionActors *actor) {
+    int pilot = PSState::getInstance().pilotIndex(actor->actor_name);
+    uint16_t death_flag = PSState::pilotDeathFlag(pilot);
+    if (death_flag == 0) {
+        return;
+    }
+    this->setGameFlag(PSState::pilotStatusVariable(pilot), PSState::PILOT_KILLED);
+    this->setGameFlag(death_flag, 1);
+    this->setGameFlag(PSState::FLAG_WINGMAN_KILLED, 1);
+    printf("PSMission: %s tue en vol, variable %d = %d, drapeaux %d et %d poses\n", actor->actor_name.c_str(), PSState::pilotStatusVariable(pilot), PSState::PILOT_KILLED, death_flag, PSState::FLAG_WINGMAN_KILLED);
+}
+
+void PSMission::countDestroyed(SCMissionActors *actor) {
+    if (actor == this->player || actor->object == nullptr || actor->object->entity == nullptr) {
+        return;
+    }
+    EntityType type = actor->object->entity->entity_type;
+    if (!countsAsKill(type)) {
+        return;
+    }
+    if (actor->plane != nullptr && !actor->plane->ejected) {
+        this->markKilledPilot(actor);
+    }
+    SCMissionActors *killer = actor->last_hit_by;
+    if (killer == nullptr) {
+        return;
+    }
+    bool in_team = std::find(this->team.begin(), this->team.end(), killer) != this->team.end();
+    if (in_team && killer->team_id != actor->team_id) {
+        PSState::FlightKills &kills = this->flight_kills[killer];
+        if (type == EntityType::jet) {
+            kills.air++;
+        } else if (type == EntityType::ship || type == EntityType::carr) {
+            kills.ships++;
+        } else {
+            kills.ground++;
+        }
+        printf("PSMission: victoire de %s sur %s#%d, %d air %d sol %d navires\n", killer->actor_name.c_str(), actor->actor_name.c_str(), actor->actor_id, kills.air, kills.ground, kills.ships);
+    }
+    if (killer != this->player) {
+        return;
+    }
+    int points = killPoints(actor);
+    float factor = optionsFactor();
+    this->flight_score += (float)points * factor;
+    printf("PSMission: %s#%d (camp %d) detruit par le joueur, %d points x %.3f, score du vol %.0f\n", actor->actor_name.c_str(), actor->actor_id, actor->team_id, points, factor, this->flight_score);
+    if (type == EntityType::carr && actor->team_id == 255 && PSState::getInstance().getFlag(PSState::FLAG_CARRIER_MEDAL_GIVEN) == 0) {
+        this->setGameFlag(PSState::FLAG_CARRIER_SUNK, 1);
+        printf("PSMission: porte-avions ennemi coule par le joueur, drapeau %d pose\n", PSState::FLAG_CARRIER_SUNK);
+    }
+}
+
+void PSMission::playerEjected(int wound) {
+    this->flight_score -= 150.0f;
+    printf("PSMission: ejection du joueur, blessure %d %%, score du vol %.0f\n", wound, this->flight_score);
+    if (wound > 0 && PSState::getInstance().getFlag(PSState::FLAG_WOUND_MEDAL_GIVEN) == 0) {
+        this->setGameFlag(PSState::FLAG_PLAYER_WOUNDED, 1);
+        printf("PSMission: joueur blesse, drapeau %d pose\n", PSState::FLAG_PLAYER_WOUNDED);
+    }
+}
+
+MissionReport PSMission::buildReport(const std::string &report_name) {
+    PSState &state = PSState::getInstance();
+    PSState::FlightReport &flight = state.report;
+    flight = PSState::FlightReport();
+    flight.exit_code = this->exit_code;
+    flight.mission_name = report_name;
+    for (size_t i = 0; i < flight.results.size(); i++) {
+        auto found = this->gameflow_registers.find((uint16_t)i);
+        if (found != this->gameflow_registers.end()) {
+            flight.results[i] = found->second;
+        }
+    }
+    for (auto member : this->team) {
+        PSState::FlightKills kills = this->flight_kills[member];
+        kills.pilot = member->actor_name;
+        kills.player = member == this->player;
+        flight.kills.push_back(kills);
+        printf("PSMission: compte rendu, %s, %d air %d sol %d navires, detruit %d\n", kills.pilot.c_str(), kills.air, kills.ground, kills.ships, member->object->alive ? 0 : 1);
+    }
+    if (std::find(this->team.begin(), this->team.end(), this->player) == this->team.end()) {
+        printf("PSMission: le joueur n'est pas dans TEAM (%zu participants)\n", this->team.size());
+    }
+    uint16_t victory_flag = (uint16_t)(256 + state.getFlag(PSState::VAR_VICTORY_FLAG));
+    bool victory = state.getFlag(victory_flag) != 0;
+    if (victory) {
+        this->flight_score += 350.0f;
+    }
+    bool complete = state.getFlag(PSState::FLAG_MISSION_COMPLETE) != 0;
+    bool penalty = flight.results[7] != 0 || !complete;
+    if (penalty) {
+        this->flight_score -= 100.0f;
+    }
+    flight.score = (int)(std::max)(this->flight_score, 0.0f);
+    if (flight.exit_code == PSState::EXIT_KILLED) {
+        this->setGameFlag(PSState::FLAG_PLAYER_KILLED, 1);
+    }
+    printf("PSMission: compte rendu de %s, sortie %d, drapeau %d = %d (+350), mission menee a son terme %d, penalite %d (-100), score %d\n", report_name.c_str(), flight.exit_code, victory_flag, victory ? 1 : 0, complete ? 1 : 0, penalty ? 1 : 0, flight.score);
+    MissionReport report;
+    report.exit_code = flight.exit_code;
+    report.mission_name = report_name;
+    return report;
+}
+
 void PSMission::onActorDestroyed(SCMissionActors *actor) {
+    this->countDestroyed(actor);
     SCPlane *player_plane = this->player->plane;
     if (actor == this->player || player_plane->crached || !this->player->object->alive) {
         return;

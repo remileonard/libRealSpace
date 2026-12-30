@@ -132,9 +132,9 @@ struct VGAPalette;
 
 struct HPTS {
     uint8_t id;
-    int32_t x;
-    int32_t y;
-    int32_t z;
+    float x;
+    float y;
+    float z;
 };
 
 // Chunk JDYN (FORM DYNM d'un JETP) : 28 champs sequentiels, 73 octets disque, encodage
@@ -262,6 +262,10 @@ public:
     std::vector<Triangle> triangles;
     std::vector<Quads *> quads;
     std::vector<WEAPS *> weaps;
+    std::vector<WEAPS *> owned_weaps;
+    std::vector<RSEntity *> children;
+    std::vector<uint8_t *> animation_data;
+    void addWeapon(WEAPS *weapon);
     std::vector<HPTS *> hpts;
     std::vector<CHLD *> chld;
     enum Property { SC_TRANSPARENT = 0x02 };
@@ -327,6 +331,8 @@ public:
     DYNN_MISS *dynn_miss{nullptr};
     SWPN_DATA *swpn_data{nullptr};
     TRCR_INFO *tracer_info{nullptr};
+    uint8_t tracer_head_color{0};
+    uint8_t tracer_tail_color{0};
     RSEntity *destroyed_object{nullptr};
     std::string destroyed_object_name;
     std::string cockpit_name;
@@ -334,6 +340,24 @@ public:
     float wing_area{0};
     JDYN *jdyn{nullptr};
     uint16_t life{0};
+    float lock_range{20000.0f};
+    float lock_cone{60.0f};
+    uint16_t chaff_count{0};
+    uint16_t flare_count{0};
+    struct HitBox {
+        std::string zone;
+        float minimum[3]{0.0f, 0.0f, 0.0f};
+        float maximum[3]{0.0f, 0.0f, 0.0f};
+    };
+    float extent_radius{0.0f};
+    std::vector<HitBox> hit_boxes;
+    bool indestructible{false};
+    uint16_t contact_damage{0};
+    std::string eject_seat;
+    float eject_speed{0.0f};
+    float release_delay{0.0f};
+    float release_height{0.0f};
+    std::string release_object;
     std::unordered_map<std::string, std::unordered_map<std::string, uint16_t>> sysm;
     // For rendering
     Point3D position;
@@ -348,17 +372,21 @@ public:
     virtual ~RSEntity();
 
     virtual void InitFromRAM(uint8_t *data, size_t size, std::string name);
+    void InitDynamicsFromRAM(uint8_t *data, size_t size);
     size_t NumImages(void);
     size_t NumVertice(void);
     size_t NumUVs(void);
     size_t NumLods(void);
     // Hook: lets a derived class pick the level of detail by the eye distance of the object origin
     virtual size_t selectLod(size_t requested, float distance) { return requested; }
+    virtual int gearSteps() const;
+    virtual RSEntity *gearModel(int step) const;
     size_t NumTriangles(void);
     inline bool IsPrepared(void) { return this->prepared; }
     BoudingBox *GetBoudingBpx(void);
     EntityType entity_type;
     void parseREAL_OBJT_JETP(uint8_t *data, size_t size);
+    virtual void loadWeaponLoad(uint8_t *data, size_t size);
     virtual void parseREAL_OBJT_JETP_WEAP(uint8_t *data, size_t size);
     BoudingBox bb;
     // rayon de l'objet (FORM POLY, chunk AINF, int32 en 24.8 ; 12 m sans chunk) : Obj3D::radius du jeu
@@ -421,6 +449,7 @@ protected:
     void parseREAL_OBJT_JETP_CHLD(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_JINF(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_DAMG(uint8_t *data, size_t size);
+    virtual void readDamagePoints(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_WEAP_DAMG_SYSM(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_EJEC(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_SIGN(uint8_t *data, size_t size);
@@ -458,6 +487,7 @@ protected:
     void parseREAL_APPR_POLY_TRIS_FACE(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY_TRIS_TXMS(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY_TRIS_TXMS_INFO(uint8_t *data, size_t size);
+    void guessTextureLines(const uint8_t *half, uint8_t *pixels, int width, int lines);
     void parseREAL_APPR_POLY_TRIS_TXMS_TXMP(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY_TRIS_TXMS_TXMA(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY_TRIS_UVXY(uint8_t *data, size_t size);
@@ -466,6 +496,11 @@ protected:
     void parseREAL_APPR_POLY_QUAD_FACE(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY_QUAD_MAPS(uint8_t *data, size_t size);
 
+    void parseREAL_APPR_DIST(uint8_t *data, size_t size);
+    void parseREAL_APPR_TRCR(uint8_t *data, size_t size);
+    void parseREAL_APPR_TRCR_INFO(uint8_t *data, size_t size);
+    void parseREAL_OBJT_EJEC(uint8_t *data, size_t size);
+    void parseREAL_OBJT_EJEC_DATA(uint8_t *data, size_t size);
     void parseREAL_APPR_ANIM(uint8_t *data, size_t size);
     void parseREAL_APPR_ANIM_INFO(uint8_t *data, size_t size);
     void parseREAL_APPR_ANIM_SEQU(uint8_t *data, size_t size);

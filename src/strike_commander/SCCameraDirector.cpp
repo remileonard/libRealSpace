@@ -3,6 +3,8 @@
 #include "SCChaseCamera.h"
 #include "SCTargetCamera.h"
 #include "SCRotaCamera.h"
+#include "SCVictimCamera.h"
+#include "SCWeaponCamera.h"
 #include "SCSequenceCamera.h"
 #include "../realspace/RSWorld.h"
 #include <functional>
@@ -72,6 +74,18 @@ void SCCameraDirector::init(RSWorld *w, SCMissionActors *player) {
         }
     }
 
+    for (size_t i = 0; i < this->world->cameras.size() && this->strike_area != nullptr; i++) {
+        const RSCameraDef *def = &this->world->cameras[i];
+        if (def->typeCode == RSCAM_VICT && def->params.size() >= 4) {
+            this->victim_camera = new SCVictimCamera(def, this->strike_area);
+            this->procedural_cameras.push_back(this->victim_camera);
+        }
+        if (def->typeCode == RSCAM_WEAP && def->params.size() >= SCWeaponCamera::PARAM_TOTAL) {
+            this->weapon_camera = new SCWeaponCamera(def, this->strike_area);
+            this->procedural_cameras.push_back(this->weapon_camera);
+        }
+    }
+
     // Une SCSequenceCamera par script COMP du monde (STARTCAM/TAKEOFF/...) —
     // miroir du registre ASM où chaque script a sa propre entrée. Le dump de
     // debug (inchangé) se fait au même moment, sur la même liste.
@@ -86,12 +100,21 @@ void SCCameraDirector::init(RSWorld *w, SCMissionActors *player) {
 SCProceduralCamera *SCCameraDirector::createProceduralCamera(const RSCameraDef *def) const {
     switch (def->typeCode) {
         case RSCAM_CHAS: {
+            if (this->strike_area != nullptr) {
+                return new SCPursuitCamera(def, this->strike_area);
+            }
             return new SCChaseCamera(def);
         }
         case RSCAM_TARG: {
+            if (this->strike_area != nullptr) {
+                return new SCPadlockCamera(def, this->strike_area);
+            }
             return new SCTargetCamera(def);
         }
         case RSCAM_ROTA: {
+            if (this->strike_area != nullptr) {
+                return new SCExternalCamera(def, this->strike_area);
+            }
             return new SCRotaCamera(def);
         }
         default: {
@@ -127,7 +150,7 @@ void SCCameraDirector::onViewRequest(const CameraViewRequest &request) {
         if (subject == nullptr) {
             subject = this->resolveEntity("PLAYER");
         }
-        this->activateCamera(cam, subject, request.target);
+        this->activateCamera(cam, subject, request.target, request.restart);
         return;
     }
 
@@ -143,7 +166,7 @@ void SCCameraDirector::onViewRequest(const CameraViewRequest &request) {
             if (subject == nullptr) {
                 subject = this->resolveEntity(cam->subjectName());
             }
-            this->activateCamera(cam, subject, request.target);
+            this->activateCamera(cam, subject, request.target, request.restart);
             return;
         }
     }
@@ -169,7 +192,7 @@ SCProceduralCamera *SCCameraDirector::findCameraByName(const std::string &name) 
     return nullptr;
 }
 
-void SCCameraDirector::activateCamera(SCProceduralCamera *cam, SCMissionActors *subject, SCMissionActors *target) {
+void SCCameraDirector::activateCamera(SCProceduralCamera *cam, SCMissionActors *subject, SCMissionActors *target, bool restart) {
     // activate() à la transition VERS cette caméra (pas à chaque appui
     // répété sur la même touche, sinon on perdrait le lissage en repartant
     // de zéro à chaque frame où la même vue est redemandée) — MAIS AUSSI
@@ -178,7 +201,7 @@ void SCCameraDirector::activateCamera(SCProceduralCamera *cam, SCMissionActors *
     // typeCode ; reverrouiller une autre cible, ou inverser subject/target
     // d'un appui F7 à l'autre, doit réinitialiser cam_pos/dist, pas être
     // ignoré parce que c'est "la même caméra").
-    if (this->active_camera != cam || subject != this->active_subject || target != this->active_target) {
+    if (restart || this->active_camera != cam || subject != this->active_subject || target != this->active_target) {
         if (SCCameraDirector::s_debug) {
             printf("[DIRECTOR] activateCamera typeCode=%d name='%s' subject %p -> %p target %p -> %p (camChanged=%d subjectChanged=%d targetChanged=%d)\n",
                    (int)cam->typeCode(), cam->name().c_str(),
@@ -281,6 +304,63 @@ View SCCameraDirector::currentView() const {
 
 RSCameraType SCCameraDirector::activeCameraType() const {
     return this->active_camera->typeCode();
+}
+
+SCMissionActors *SCCameraDirector::activeTarget() const {
+    return this->active_target;
+}
+
+void SCCameraDirector::useStrikeCameras(RSArea *area) {
+    this->strike_area = area;
+}
+
+bool SCCameraDirector::hasStrikeCameras() const {
+    return this->strike_area != nullptr;
+}
+
+void SCCameraDirector::changeDistance(float meters) {
+    this->active_camera->changeDistance(meters);
+}
+
+void SCCameraDirector::turn(float heading, float pitch) {
+    this->active_camera->turn(heading, pitch);
+}
+
+void SCCameraDirector::follow(SCMissionActors *actor) {
+    this->active_subject = actor;
+    this->active_camera->follow(actor);
+}
+
+bool SCCameraDirector::startVictimCamera(SCMissionActors *victim, Vector3D direction) {
+    if (this->victim_camera == nullptr) {
+        return false;
+    }
+    this->victim_camera->start(victim, this->player_entity, direction);
+    this->activateCamera(this->victim_camera, victim, this->player_entity, false);
+    this->tick(0.0f);
+    return true;
+}
+
+bool SCCameraDirector::startWeaponCamera(SCSimulatedObject *weapon, bool from_outside) {
+    if (this->weapon_camera == nullptr) {
+        return false;
+    }
+    if (from_outside) {
+        this->weapon_camera->startFrom(weapon, this->player_entity, this->out_pos, this->out_aim - this->out_pos);
+    } else {
+        this->weapon_camera->start(weapon, this->player_entity);
+    }
+    this->activateCamera(this->weapon_camera, this->player_entity, nullptr, false);
+    this->tick(0.0f);
+    return true;
+}
+
+bool SCCameraDirector::isActiveFinished() const {
+    return this->active_camera->isFinished();
+}
+
+bool SCCameraDirector::isActiveSlowMotion() const {
+    return this->active_camera->isSlowMotion();
 }
 
 SCMissionActors *SCCameraDirector::activeSubject() const {

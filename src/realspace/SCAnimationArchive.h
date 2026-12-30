@@ -21,6 +21,7 @@ constexpr uint8_t MIDGAME_MUSIC_STOP = 254;
 constexpr uint8_t MIDGAME_NO_IMAGE = 255;
 constexpr int MIDGAME_BAND_TOP = 24;
 constexpr int MIDGAME_BAND_BOTTOM = 151;
+constexpr int MIDGAME_TEXT_ZONE_TOP = 152;
 
 typedef struct MIDGAME_LAYER_COMMON {
     int16_t layer_id{-1};
@@ -165,6 +166,12 @@ typedef struct MIDGAME_SHOT {
     int16_t end_layer{-1};
     bool full_screen{false};
     bool clear_palette{false};
+    bool has_back_color{false};
+    uint8_t back_color{0};
+    int16_t back_x1{0};
+    int16_t back_y1{0};
+    int16_t back_x2{319};
+    int16_t back_y2{199};
     std::vector<MIDGAME_PALETTE_REF> palettes;
     std::vector<MIDGAME_SHOT_SOUND *> sounds;
     uint32_t version{MIDGAME_ANIM_VERSION};
@@ -228,6 +235,8 @@ private:
     void HandleSEQU(uint8_t* data, size_t size);
     void HandleLIPS(uint8_t* data, size_t size);
     void HandlePALS(uint8_t* data, size_t size);
+    void HandleBCOL(uint8_t* data, size_t size);
+    void WriteBackColor(IFFWriter& writer, const MIDGAME_SHOT* shot);
     void WritePalettes(IFFWriter& writer, const MIDGAME_SHOT* shot);
     std::string ArchiveName(PakArchive* pak);
     RSImageSet* LoadLayerImage(const std::string& archiveName, PakArchive* pak, int entryId, std::string& face,

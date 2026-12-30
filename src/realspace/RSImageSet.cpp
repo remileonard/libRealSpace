@@ -17,19 +17,27 @@ void RSImageSet::InitFromPakEntry(PakEntry *entry) {
     ByteStream index(entry->data, entry->size);
 
     uint32_t palettesOffset = index.ReadUInt32LE();
-    uint32_t firstImageOffset = index.ReadUInt32LE();
+    uint32_t firstImageOffset = index.ReadUInt32LE() & 0x00FFFFFF;
     std::vector<uint32_t> imageOffsets;
     imageOffsets.push_back(firstImageOffset);
     while (index.GetCurrentPosition() < firstImageOffset) {
-        uint32_t imageOffset = index.ReadUInt32LE();
+        uint32_t imageOffset = index.ReadUInt32LE() & 0x00FFFFFF;
         imageOffsets.push_back(imageOffset);
     }
     RLEShape *shape = RLEShape::GetEmptyShape();
     this->shapes.push_back(shape);
     for (size_t i = 0; i < imageOffsets.size(); i++) {
         uint32_t imageOffset = imageOffsets[i];
+        if (imageOffset >= entry->size) {
+            printf("RSImageSet: image %zu au decalage %u, hors des %zu octets du bloc, ignoree\n", i, imageOffset, entry->size);
+            continue;
+        }
+        if (i < imageOffsets.size() - 1 && imageOffsets[i + 1] > entry->size) {
+            printf("RSImageSet: image %zu de %u a %u, coupee par la fin des %zu octets du bloc, ignoree\n", i, imageOffset, imageOffsets[i + 1], entry->size);
+            continue;
+        }
         size_t size = entry->size - imageOffset;
-        if (i < imageOffsets.size() - 1) {
+        if (i < imageOffsets.size() - 1 && imageOffsets[i + 1] > imageOffset) {
             size = imageOffsets[i+1] - imageOffset;
         }
         uint8_t *currImage = entry->data + imageOffset;
@@ -42,14 +50,12 @@ void RSImageSet::InitFromPakEntry(PakEntry *entry) {
     }
     if (palettesOffset < entry->size) {
         uint8_t *palettesData = entry->data + palettesOffset;
+        size_t palettesSize = entry->size - palettesOffset;
         RSPalette *palette = new RSPalette();
-        uint32_t pal_size = 0;
-        pal_size |= *(palettesData+4) << 24;
-        pal_size |= *(palettesData+5) << 16;
-        pal_size |= *(palettesData+6) << 8;
-        pal_size |= *(palettesData+7) << 0;
-        if (*(palettesData+8)=='P') {
-            palette->initFromFileRam(palettesData, pal_size+8);
+        ByteStream header(palettesData, palettesSize);
+        header.MoveForward(8);
+        if (header.ReadByte() == 'P') {
+            palette->initFromFileRam(palettesData, palettesSize);
             this->palettes.push_back(palette);
             RLEShape *shape = RLEShape::GetEmptyShape();
             this->shapes.push_back(shape);
@@ -97,6 +103,18 @@ RLEShape *RSImageSet::GetShape(size_t index) {
         return this->shapes[0];
     }
     return this->shapes[index];
+}
+
+void RSImageSet::releaseShapes() {
+    for (auto shape : this->shapes) {
+        delete shape;
+    }
+    this->shapes.clear();
+    this->sequence.clear();
+    for (auto palette : this->palettes) {
+        delete palette;
+    }
+    this->palettes.clear();
 }
 
 void RSImageSet::Add(RLEShape *shape) { this->shapes.push_back(shape); }

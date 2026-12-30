@@ -41,6 +41,7 @@ struct WOGJDYN {
 
 class WOGEntity : public RSEntity {
 public:
+    void readDamagePoints(uint8_t *data, size_t size) override { this->health = data[0]; }
     static const size_t JDYN_SIZE = 98;
 
     WOGJDYN *wog_jdyn{ nullptr };

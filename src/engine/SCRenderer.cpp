@@ -337,6 +337,7 @@ void SCRenderer::init(int width, int height) {
     this->lodLevel = config.getInt("Game", "object_detail", 0);
     this->show_textured = config.getBool("Game", "show_texture", true);
     this->object_gouraud = config.getBool("Game", "object_gouraud", true);
+    this->loadCockpitAmbient();
     this->show_fog = config.getBool("Game", "show_fog", true);
     this->terrain_detail = config.getInt("Video", "terrain_detail", 0);
     
@@ -492,6 +493,61 @@ void SCRenderer::drawParticle(Vector3D pos, float alpha) {
     glPopMatrix();
     glDisable( GL_BLEND );
 }
+void SCRenderer::drawLitTexturedQuad(Vector3D pos, Vector3D orientation, Vector3D ajustement, std::vector<Vector3D> quad, Texture *tex) {
+    if (tex == nullptr || quad.size() < 4) {
+        return;
+    }
+    glPushMatrix();
+    glTranslatef(pos.x, pos.y, pos.z);
+    glRotatef(orientation.x, 0, 1, 0);
+    glRotatef(orientation.y, 0, 0, 1);
+    glRotatef(orientation.z, 1, 0, 0);
+    glTranslatef(ajustement.x, ajustement.y, ajustement.z);
+    float MV[16];
+    glGetFloatv(GL_MODELVIEW_MATRIX, MV);
+    this->shading_light_local = worldDirectionToObject(MV, camera.getViewMatrix()->ToGL(), this->object_light_direction);
+    this->shading_ambient = this->object_light_ambient;
+    this->shading_share = this->object_light_share;
+    this->cockpitLight(this->shading_ambient, this->shading_share);
+    Vector3D down = quad[3] - quad[0];
+    Vector3D right = quad[1] - quad[0];
+    Vector3D normal = down.CrossProduct(&right);
+    normal.Normalize();
+    float intensity = this->objectIntensity(normal);
+    if (!tex->initialized) {
+        this->createTextureInGPU(tex);
+        tex->initialized = true;
+    }
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, tex->id);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glEnable(GL_BLEND);
+    glEnable(GL_ALPHA_TEST);
+    glAlphaFunc(GL_GREATER, 0.1f);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
+    glColor4f(intensity, intensity, intensity, 1.0f);
+    glBegin(GL_QUADS);
+    glTexCoord2f(0.0f, 0.0f);
+    glVertex3f(quad[0].x, quad[0].y, quad[0].z);
+    glTexCoord2f(1.0f, 0.0f);
+    glVertex3f(quad[1].x, quad[1].y, quad[1].z);
+    glTexCoord2f(1.0f, 1.0f);
+    glVertex3f(quad[2].x, quad[2].y, quad[2].z);
+    glTexCoord2f(0.0f, 1.0f);
+    glVertex3f(quad[3].x, quad[3].y, quad[3].z);
+    glEnd();
+    glPopMatrix();
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_BLEND);
+    glDisable(GL_ALPHA_TEST);
+    glEnable(GL_CULL_FACE);
+}
+
 void SCRenderer::drawModel(RSEntity *object, size_t lodLevel, Vector3D position, Vector3D orientation, Vector3D ajustement, float scale) { 
     glPushMatrix();
     glTranslatef(static_cast<GLfloat>(position.x), static_cast<GLfloat>(position.y), static_cast<GLfloat>(position.z));
@@ -735,10 +791,9 @@ void SCRenderer::drawModelWithChilds(
         glMultMatrixf((float *)rotation.v);
         
         this->drawModel(object, this->lodLevel);
-        if (wheel_index) {
-            if (object->chld.size() > wheel_index) {
-                this->drawModel(object->chld[wheel_index]->objct, this->lodLevel);
-            }
+        RSEntity *gear = object->gearModel(wheel_index);
+        if (gear != nullptr) {
+            this->drawModel(gear, this->lodLevel);
         }
         if (thrust > 50) {
             if (object->chld.size() > 0) {
@@ -1161,9 +1216,14 @@ void SCRenderer::drawModel(RSEntity *object, size_t lodLevel) {
         currentLodLevel = object->NumLods() - 1;
     }
     
+    bool still = this->still_models.count(object) != 0;
     for (auto img: object->images) {
         if (img->nbframes > 1) {
-            img->GetNextFrame();
+            if (still) {
+                img->finishAnimation();
+            } else {
+                img->GetNextFrame();
+            }
         }
     }
     
@@ -1186,6 +1246,11 @@ void SCRenderer::drawModel(RSEntity *object, size_t lodLevel) {
     Vector3D lightEye = TransformPointCM(V, lightWorld);
     this->shading_light_local = worldDirectionToObject(MV, V, this->object_light_direction);
     this->shading_eye_local = eyePositionInObject(MV);
+    this->shading_ambient = this->object_light_ambient;
+    this->shading_share = this->object_light_share;
+    if (this->cockpit_models.count(object) != 0) {
+        this->cockpitLight(this->shading_ambient, this->shading_share);
+    }
 
     glPolygonMode(GL_FRONT, GL_FILL);
     glEnable(GL_CULL_FACE);
@@ -1225,6 +1290,49 @@ int SCRenderer::nearestPaletteColour(int r, int g, int b) {
 }
 
 void SCRenderer::setLight(Point3D *l) { this->light = *l; }
+
+void SCRenderer::setModelAnimated(RSEntity *object, bool animated) {
+    if (animated) {
+        this->still_models.erase(object);
+    } else {
+        this->still_models.insert(object);
+    }
+}
+
+void SCRenderer::forgetObjects() {
+    printf("[SCRenderer] objets de l'ancienne mission oublies : %zu normales, %zu modeles fixes, %zu cockpits\n", this->object_normals.size(), this->still_models.size(), this->cockpit_models.size());
+    this->object_normals.clear();
+    this->still_models.clear();
+    this->cockpit_models.clear();
+}
+
+void SCRenderer::forgetObject(RSEntity *object) {
+    this->object_normals.erase(object);
+    this->still_models.erase(object);
+    this->cockpit_models.erase(object);
+}
+
+void SCRenderer::setCockpitModel(RSEntity *object, bool cockpit) {
+    if (cockpit) {
+        this->cockpit_models.insert(object);
+    } else {
+        this->cockpit_models.erase(object);
+    }
+}
+
+void SCRenderer::setCockpitAmbient(float ambient) {
+    this->cockpit_ambient = std::clamp(ambient, 0.0f, 1.0f);
+    printf("RENDER cockpit ambient=%.3f\n", this->cockpit_ambient);
+}
+
+void SCRenderer::loadCockpitAmbient() {
+    this->setCockpitAmbient((float)std::atof(Config::instance().getString("Game", "cockpit_ambient", "0.65").c_str()));
+}
+
+void SCRenderer::cockpitLight(float &ambient, float &share) const {
+    ambient = std::max(ambient, this->cockpit_ambient);
+    share = std::min(share, 1.0f - ambient);
+}
 
 void SCRenderer::setObjectLight(int ambient_weight, int light_weight, int c0, int c1, int c2) {
     float total = (float)(ambient_weight + light_weight);
@@ -1279,7 +1387,7 @@ float SCRenderer::objectIntensity(Vector3D normal) {
     if (d < 0.0f) {
         d = 0.0f;
     }
-    float intensity = this->object_light_ambient + d * this->object_light_share;
+    float intensity = this->shading_ambient + d * this->shading_share;
     if (intensity > 1.0f) {
         intensity = 1.0f;
     }
@@ -1432,16 +1540,18 @@ void SCRenderer::renderQuad(MapVertex *currentVertex, MapVertex *rightVertex, Ma
                             MapVertex *bottomVertex, RSArea *area) {
 
     
-    if (currentVertex->lowerImageID == 0xFF || !this->show_textured) {
+    bool lower_textured = this->terrain_textured && currentVertex->lowerImageID != TERRAIN_TEXTURE_NONE && area->isTextureShown(currentVertex->lowerImageID);
+    bool upper_textured = this->terrain_textured && currentVertex->upperImageID != TERRAIN_TEXTURE_NONE && area->isTextureShown(currentVertex->upperImageID);
+    if (!lower_textured) {
         // Render lower triangle
         renderColoredTriangle(currentVertex, bottomRightVertex, bottomVertex, currentVertex->lowerColors);
     }
-    if (currentVertex->upperImageID == 0xFF || !this->show_textured) {
+    if (!upper_textured) {
         // Render Upper triangles
         renderColoredTriangle(currentVertex, rightVertex, bottomRightVertex, currentVertex->upperColors);
     }
-    if (this->show_textured){
-        if (currentVertex->lowerImageID != 0xFF) {
+    if (this->terrain_textured){
+        if (lower_textured) {
             VertexVector &vcache = textureSortedVertex[currentVertex->lowerImageID];
             VertexCache v = {currentVertex, bottomRightVertex, bottomVertex};
             v.lv1 = currentVertex;
@@ -1450,7 +1560,7 @@ void SCRenderer::renderQuad(MapVertex *currentVertex, MapVertex *rightVertex, Ma
             v.uv1 = v.uv2 = v.uv3 = NULL;
             vcache.push_back(v);
         }
-        if (currentVertex->upperImageID != 0xFF) {
+        if (upper_textured) {
             VertexVector &vcache = textureSortedVertex[currentVertex->upperImageID];
             VertexCache v;
             v.uv1 = currentVertex;
@@ -1887,8 +1997,8 @@ void SCRenderer::renderWorldToTexture(RSArea *area) {
 
     this->renderWorldSkyAndGround();
     /**/
-    bool save_is_textured = this->show_textured;
-    this->show_textured = false;
+    bool save_is_textured = this->terrain_textured;
+    this->terrain_textured = false;
     textureSortedVertex.clear();
     // Render your scene here
     glBegin(GL_TRIANGLES);
@@ -1927,7 +2037,7 @@ void SCRenderer::renderWorldToTexture(RSArea *area) {
         glEnd();
     }
     glDisable(GL_TEXTURE_2D);
-    this->show_textured = save_is_textured;
+    this->terrain_textured = save_is_textured;
 }
 void SCRenderer::initRenderToTexture() {
     if (this->texture == 0) {
@@ -2024,9 +2134,13 @@ void SCRenderer::renderLineCube(Vector3D position, int32_t size) {
     glEnd();
     glPopMatrix();
 }
-void SCRenderer::renderBBox(Vector3D position, Point3D min, Point3D max) {
+void SCRenderer::renderBBox(Vector3D position, Vector3D orientation, Point3D min, Point3D max) {
     glPushMatrix();
     glTranslatef(position.x, position.y, position.z);
+    glRotatef(orientation.x, 0, 1, 0);
+    glRotatef(orientation.y, 0, 0, 1);
+    glRotatef(orientation.z, 1, 0, 0);
+    glTranslatef((min.x + max.x) / 2.0f, (min.y + max.y) / 2.0f, (min.z + max.z) / 2.0f);
     glScalef(max.x - min.x, max.y - min.y, max.z - min.z);
     glBegin(GL_LINES);
     // Front face
@@ -2074,9 +2188,6 @@ void SCRenderer::renderMapOverlay(RSArea *area) {
     GLfloat overlayMV[16];
     glGetFloatv(GL_MODELVIEW_MATRIX, overlayMV);
 
-    // UV du .TRI : entiers, plage 0..125 (255 = pas de texture). 128 = carreau plein.
-    const float TRI_UV_SCALE = 128.0f;
-
     for (int i = 0; i < area->objectOverlay.size(); i++) {
         AreaOverlay &ov = area->objectOverlay[i];
         if (ov.vertices != nullptr && ov.nbTriangles > 0) {
@@ -2103,23 +2214,56 @@ void SCRenderer::renderMapOverlay(RSArea *area) {
 
             // hypothèse : type == 6 => face texturée, color == index de texture.
             // color == 255 (<=> uv 255) reste une face à-plat même si type == 6 (région 0).
-            bool textured = this->show_textured && (tri.color != 255);
+            bool plain = !area->areRunwaysDetailed();
+            if (plain && RSArea::isRunwayDetail(tri.color)) {
+                continue;
+            }
+            if (plain) {
+                const AoVPoints *corners[3] = {
+                    &v1,
+                    &v2,
+                    &v3,
+                };
+                glDisable(GL_TEXTURE_2D);
+                glBegin(GL_TRIANGLES);
+                for (const AoVPoints *corner : corners) {
+                    float tone[4] = {
+                        0.0f,
+                        0.0f,
+                        0.0f,
+                        1.0f,
+                    };
+                    area->plainRunwayColor(tri.type, corner->pad, tone);
+                    glColor4f(tone[0], tone[1], tone[2], 1.0f);
+                    glVertex3f((GLfloat)corner->x, (GLfloat)corner->y, (GLfloat)corner->z);
+                }
+                glEnd();
+                continue;
+            }
+            bool textured = tri.color != RUNWAY_TEXTURE_NONE;
             if (textured) {
                 RSImage *tex = area->GetImageByID(tri.color+255);
+                float tex_width = 128.0f;
+                float tex_height = 128.0f;
                 if (tex != nullptr) {
+                    tex_width = (float)tex->width;
+                    tex_height = (float)tex->height;
+                    glEnable(GL_ALPHA_TEST);
+                    glAlphaFunc(GL_GREATER, 0.5f);
                     glEnable(GL_TEXTURE_2D);
                     glBindTexture(GL_TEXTURE_2D, tex->GetTexture()->id);
                     const Texel *texel = palette.GetRGBColor(tri.color);
                     glColor4f(texel->r / 255.0f, texel->g / 255.0f, texel->b / 255.0f, 1.0f);
                 }
                 glBegin(GL_TRIANGLES);
-                glTexCoord2f(tri.uv[0].u / TRI_UV_SCALE, tri.uv[0].v / TRI_UV_SCALE);
+                glTexCoord2f((tri.uv[0].u + 0.5f) / tex_width, (tri.uv[0].v + 0.5f) / tex_height);
                 glVertex3f((GLfloat)v1.x, (GLfloat)v1.y, (GLfloat)v1.z);
-                glTexCoord2f(tri.uv[1].u / TRI_UV_SCALE, tri.uv[1].v / TRI_UV_SCALE);
+                glTexCoord2f((tri.uv[1].u + 0.5f) / tex_width, (tri.uv[1].v + 0.5f) / tex_height);
                 glVertex3f((GLfloat)v2.x, (GLfloat)v2.y, (GLfloat)v2.z);
-                glTexCoord2f(tri.uv[2].u / TRI_UV_SCALE, tri.uv[2].v / TRI_UV_SCALE);
+                glTexCoord2f((tri.uv[2].u + 0.5f) / tex_width, (tri.uv[2].v + 0.5f) / tex_height);
                 glVertex3f((GLfloat)v3.x, (GLfloat)v3.y, (GLfloat)v3.z);
                 glEnd();
+                glDisable(GL_ALPHA_TEST);
             } else {
                 glDisable(GL_TEXTURE_2D);
                 const Texel *texel = palette.GetRGBColor(tri.color);
@@ -2145,7 +2289,7 @@ void SCRenderer::renderMapOverlay(RSArea *area) {
         }
         for (uint16_t j : crater.drawList) {
             const AreaOverlayTriangles &tri = crater.trianles[j];
-            RSImage *tex = this->show_textured ? area->GetImageByID(tri.color + 255) : nullptr;
+            RSImage *tex = area->GetImageByID(tri.color + 255);
             if (tex != nullptr) {
                 glEnable(GL_TEXTURE_2D);
                 glBindTexture(GL_TEXTURE_2D, tex->GetTexture()->id);

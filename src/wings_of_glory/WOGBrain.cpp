@@ -61,3 +61,13 @@ void WOGBrain::noteHit(SCSimulatedObject *weapon, SCMissionActors *shooter) {
 
 void WOGBrain::radioEvents() {
 }
+
+void WOGBrain::abandonPlane(float damage) {
+    SCMissionActors *player = this->playerActor();
+    if (player != nullptr && player->team_id == owner->team_id) {
+        this->say(9, true);
+    }
+    printf("AI %s#%d ejects (damage %.0f%%)\n", owner->actor_name.c_str(), owner->actor_id, damage * 100.0f);
+    owner->plane->ejected = true;
+    owner->plane->object->alive = false;
+}

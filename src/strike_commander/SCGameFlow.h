@@ -63,6 +63,10 @@ public:
 
     virtual void init();
     void InitFromGameState();
+    inline static std::string gensave_filename{"scgsave.tmp"};
+    inline static std::string save_extension{".SAV"};
+    bool mission_script_running{false};
+    virtual void autoSave(void);
     void createMiss();
     void loadMiss();
     void runFrame(void);
@@ -103,6 +107,12 @@ protected:
 
     RLEShape *test_shape{nullptr};
     SCScene *scen{nullptr};
+    std::vector<SCScene *> retired_scenes;
+    std::vector<SCZone *> no_zones;
+    int scene_count{0};
+    void retireScene();
+    void releaseRetiredScenes();
+    void clearSceneZones();
     SCFileRequester *frequest{nullptr};
     bool isGameOver{false};
     bool mission_report_pending{false};
@@ -112,7 +122,8 @@ protected:
     bool script_stopped{ false };
     bool player_loadout_pending{false};
     uint8_t weapon_loadout_id{ 255 };
-    void applyMissionReport(void);
+    virtual void applyMissionReport(void);
+    virtual void chargeFlightCosts(void);
     void setMusic(uint8_t track);
     void clicked(std::vector<EFCT *> *script, uint8_t id);
     virtual void loadGame(std::string filename);
@@ -121,6 +132,7 @@ protected:
     void loadoutExit(bool fly);
     void runEffect();
     void runEffectAfterLoad();
+    void restartMusicAfterLoad(void);
     // Instructions du script : numéro de commande → fonction (initInstructions). Chaque fonction lit et modifie l'état
     // des tests (script_execute, script_else_seen, script_if_depth) : un test ouvre un niveau, une commande n'agit que
     // si scriptExecuting().
@@ -172,7 +184,7 @@ protected:
     virtual void opIfLoadedFlag(EFCT *instruction);
     SCZone *CheckZones(void);
     virtual void createScen();
-    virtual void playMapShot(std::vector<MAP_POINT *> *points);
+    virtual void playMapShot(std::vector<MAP_POINT *> *points, float speed);
     virtual void flyMission(uint8_t missionid);
     virtual void playShot(uint8_t shotId);
     virtual void playConv(uint8_t convId);

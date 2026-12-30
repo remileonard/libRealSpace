@@ -41,6 +41,8 @@ constexpr int kSkySlices = 48;
 // the dome on the far plane, after the opaque items: only the pixels that nothing covers take its colors
 constexpr float kSkyRadius = 0.98f;
 constexpr int kSkyOrder = 1000;
+constexpr int kSunOrder = 1001;
+constexpr float kSunHalfSize = 0.0352f;
 // the far plane just after the end of the fog, as in r4objviewer
 constexpr float kFarAfterFog = 1.02f;
 // the ellipsoid of a puff, as SCRenderer::renderClouds
@@ -169,7 +171,8 @@ void R4Settings::load() {
     shadows = config.getBool("R4nkine", "shadows", shadows);
     shadowMapSize = std::clamp(config.getInt("R4nkine", "shadow_map_size", shadowMapSize), 256, 8192);
     shadowDistance = std::max(100.0f, number("shadow_distance", shadowDistance));
-    treeShadows = config.getBool("R4nkine", "tree_shadows", treeShadows);
+    shadowCascades = std::clamp(config.getInt("R4nkine", "shadow_cascades", shadowCascades), 1, r4::render::kMaxShadowCascades);
+    batchShadows = config.getBool("R4nkine", "batch_shadows", batchShadows);
     std::string mode = config.getString("R4nkine", "forests", "off");
     forests = mode == "noise" || mode == "textures";
     forestMode = mode == "textures" ? r4bridge::ForestMode::TEXTURES : r4bridge::ForestMode::NOISE;
@@ -224,7 +227,7 @@ Vector3D R4Settings::sunTowards(const Vector3D &game) const {
 
 bool R4Renderer::BatchKey::operator<(const BatchKey &o) const {
     auto tie = [](const BatchKey &k) {
-        return std::make_tuple(k.order, k.texture, (int)k.blend, k.depthTest, k.depthWrite, k.alphaTest, (int)k.primitive);
+        return std::make_tuple(k.order, k.texture, (int)k.blend, k.depthTest, k.depthWrite, k.alphaTest, (int)k.primitive, k.lit);
     };
     return tie(*this) < tie(o);
 }
@@ -244,6 +247,7 @@ R4Renderer *R4Renderer::current() {
 
 void R4Renderer::release() {
     items_.clear();
+    litQuads_.clear();
     scenes_.clear();
     batches_.clear();
     streams_.clear();
@@ -251,8 +255,13 @@ void R4Renderer::release() {
     places_.clear();
     root_.reset();
     sky_.reset();
+    sun_.reset();
+    sunImage_ = nullptr;
+    objectTextures_.clear();
+    plainTextures_.clear();
     skyPlace_.reset();
     models_.clear();
+    stillModels_.clear();
     replacements_.clear();
     terrain_.reset();
     overlay_.reset();
@@ -267,6 +276,10 @@ void R4Renderer::release() {
         screen->device().beginHostInterop();
         R4Screen::countInterop();
         screen->device().destroyRenderTarget(targetView_);
+        if (sunTexture_) {
+            screen->device().destroyTexture(sunTexture_);
+            sunTexture_ = r4::gpu::TextureHandle{};
+        }
         renderer_.reset();
         screen->device().endHostInterop();
     }
@@ -291,6 +304,7 @@ void R4Renderer::init(int width, int height) {
     this->lodLevel = config.getInt("Game", "object_detail", 0);
     this->show_textured = config.getBool("Game", "show_texture", true);
     this->object_gouraud = config.getBool("Game", "object_gouraud", true);
+    this->loadCockpitAmbient();
     this->show_fog = config.getBool("Game", "show_fog", true);
     this->terrain_detail = config.getInt("Video", "terrain_detail", 0);
     this->show_clouds = config.getBool("Game", "clouds_enabled", false);
@@ -329,7 +343,7 @@ void R4Renderer::init(int width, int height) {
 }
 
 bool R4Renderer::pending() const {
-    return !items_.empty() || !scenes_.empty() || !batches_.empty() || skyShown_;
+    return !items_.empty() || !litQuads_.empty() || !scenes_.empty() || !batches_.empty() || skyShown_;
 }
 
 R4Renderer::View R4Renderer::cameraView(int x, int y, int width, int height, float verticalOffset) {
@@ -428,6 +442,46 @@ void R4Renderer::setClearColor(uint8_t red, uint8_t green, uint8_t blue) {
     clearColor_[2] = blue / 255.0f;
 }
 
+void R4Renderer::forgetObjects() {
+    flush();
+    SCRenderer::forgetObjects();
+    models_.clear();
+    stillModels_.clear();
+    unshadowed_.clear();
+    metal_.clear();
+    dropDeadModels();
+}
+
+void R4Renderer::forgetObject(RSEntity *object) {
+    flush();
+    SCRenderer::forgetObject(object);
+    models_.erase(object);
+    stillModels_.erase(object);
+    unshadowed_.erase(object);
+    metal_.erase(object);
+}
+
+void R4Renderer::setCockpitModel(RSEntity *object, bool cockpit) {
+    const bool before = cockpit_models.count(object) != 0;
+    SCRenderer::setCockpitModel(object, cockpit);
+    if (before != cockpit) {
+        models_.erase(object);
+        stillModels_.erase(object);
+    }
+}
+
+void R4Renderer::setCockpitAmbient(float ambient) {
+    const float before = cockpit_ambient;
+    SCRenderer::setCockpitAmbient(ambient);
+    if (before != cockpit_ambient) {
+        for (RSEntity *object : cockpit_models) {
+            models_.erase(object);
+            stillModels_.erase(object);
+        }
+        materials_.clear();
+    }
+}
+
 void R4Renderer::setObjectLight(int ambient_weight, int light_weight, int c0, int c1, int c2) {
     const float ambient = object_light_ambient;
     const float share = object_light_share;
@@ -435,6 +489,8 @@ void R4Renderer::setObjectLight(int ambient_weight, int light_weight, int c0, in
     if (ambient != object_light_ambient || share != object_light_share) {
         flush();
         models_.clear();
+        stillModels_.clear();
+        materials_.clear();
     }
 }
 
@@ -442,6 +498,12 @@ r4bridge::Lighting R4Renderer::objectLighting() const {
     r4bridge::Lighting lighting;
     lighting.ambient = settings_.lightOverride ? settings_.ambient : object_light_ambient;
     lighting.light = settings_.lightOverride ? settings_.direct : object_light_share;
+    return lighting;
+}
+
+r4bridge::Lighting R4Renderer::cockpitLighting() const {
+    r4bridge::Lighting lighting = objectLighting();
+    cockpitLight(lighting.ambient, lighting.light);
     return lighting;
 }
 
@@ -478,6 +540,7 @@ void R4Renderer::applyTerrainLod() {
 void R4Renderer::noShadows(RSEntity *object) {
     if (object && unshadowed_.insert(object).second) {
         models_.erase(object);
+        stillModels_.erase(object);
     }
 }
 
@@ -697,13 +760,14 @@ void R4Renderer::metalDetail(RSEntity *object, bool on) {
         metal_.erase(object);
     }
     models_.erase(object);
+    stillModels_.erase(object);
 }
 
 std::shared_ptr<r4::assets::Model> R4Renderer::convert(RSEntity *object) {
     if (!renderer_ || !object || object->vertices.empty()) {
         return nullptr;
     }
-    std::shared_ptr<r4::assets::Model> model = r4bridge::toModel(object, palette, terrain_ranges, objectLighting(), r4bridge::Axes::REAL_SPACE);
+    std::shared_ptr<r4::assets::Model> model = r4bridge::toModel(object, palette, terrain_ranges, cockpit_models.count(object) != 0 ? cockpitLighting() : objectLighting(), r4bridge::Axes::REAL_SPACE);
     if (model && settings_.hdTextures) {
         hdImages(object, *model);
     }
@@ -744,6 +808,7 @@ r4::scene::NodePtr R4Renderer::upload(RSEntity *object, const std::shared_ptr<r4
         screen->device().beginHostInterop();
         R4Screen::countInterop();
         node = renderer_->upload(*model);
+        registerObjectTextures(*node, *model);
         if (replacement) {
             // the loaded model is in R4nkine's axes (Z up): turned back to libRealSpace's, the axes of the game (x forward, y up);
             // lowered by its lift, the afterburner child of the game is at its place on it
@@ -759,7 +824,9 @@ r4::scene::NodePtr R4Renderer::upload(RSEntity *object, const std::shared_ptr<r4
                 }
             }
             turned->setMatrix(place);
-            turned->addChild(renderer_->upload(*replacement));
+            r4::scene::NodePtr replaced = renderer_->upload(*replacement);
+            registerObjectTextures(*replaced, *replacement);
+            turned->addChild(replaced);
             auto sw = r4::scene::make<r4::scene::Switch>();
             sw->setName(object->name);
             sw->addChild(node);
@@ -774,12 +841,142 @@ r4::scene::NodePtr R4Renderer::upload(RSEntity *object, const std::shared_ptr<r4
     return node;
 }
 
+r4::gpu::TextureHandle R4Renderer::plainTexture(uint32_t rgba) {
+    auto found = plainTextures_.find(rgba);
+    if (found != plainTextures_.end()) {
+        return found->second;
+    }
+    r4::assets::Image image;
+    image.name = "plain";
+    image.width = 1;
+    image.height = 1;
+    image.channels = 4;
+    image.mipmaps = false;
+    for (int shift = 0; shift < 32; shift += 8) {
+        image.pixels.push_back((uint8_t)(rgba >> shift & 0xff));
+    }
+    r4::gpu::TextureHandle handle = renderer_->uploadImage(image, false);
+    plainTextures_[rgba] = handle;
+    return handle;
+}
+
+void R4Renderer::registerObjectTextures(r4::scene::Node &node, const r4::assets::Model &model) {
+    for (const r4::scene::NodePtr &child : node.children()) {
+        registerObjectTextures(*child, model);
+    }
+    r4::scene::Geode *geode = dynamic_cast<r4::scene::Geode *>(&node);
+    if (geode == nullptr) {
+        return;
+    }
+    for (const r4::scene::Drawable &drawable : geode->drawables()) {
+        const std::shared_ptr<r4::render::MaterialInstance> &material = drawable.material;
+        if (!material || !material->texture) {
+            continue;
+        }
+        const r4::assets::Material &params = material->params;
+        if (params.shading == r4::assets::Shading::PALETTE_RAMP && !params.rampTextured) {
+            continue;
+        }
+        if (params.diffuseImage < 0 || params.diffuseImage >= (int)model.images.size()) {
+            continue;
+        }
+        bool known = false;
+        for (const ObjectTexture &entry : objectTextures_) {
+            known = known || entry.material.lock() == material;
+        }
+        if (known) {
+            continue;
+        }
+        uint32_t rgba = 0;
+        const r4::assets::Image &image = model.images[params.diffuseImage];
+        if (!params.depthEqual) {
+            uint64_t sum[3] = {
+                0,
+                0,
+                0,
+            };
+            uint64_t count = 0;
+            for (size_t i = 0; image.channels >= 3 && i + image.channels <= image.pixels.size(); i += image.channels) {
+                if (image.channels == 4 && image.pixels[i + 3] < 128) {
+                    continue;
+                }
+                for (int c = 0; c < 3; c++) {
+                    sum[c] += image.pixels[i + c];
+                }
+                count++;
+            }
+            if (count > 0) {
+                rgba = 0xff000000u | (uint32_t)(sum[2] / count) << 16 | (uint32_t)(sum[1] / count) << 8 | (uint32_t)(sum[0] / count);
+            }
+        }
+        ObjectTexture entry;
+        entry.material = material;
+        entry.textured = material->texture;
+        entry.plain = plainTexture(rgba);
+        if (!objectsTextured_) {
+            material->texture = entry.plain;
+        }
+        objectTextures_.push_back(entry);
+    }
+}
+
+void R4Renderer::applyObjectTextures() {
+    objectsTextured_ = show_textured;
+    std::vector<ObjectTexture> alive;
+    for (const ObjectTexture &entry : objectTextures_) {
+        std::shared_ptr<r4::render::MaterialInstance> material = entry.material.lock();
+        if (!material) {
+            continue;
+        }
+        material->texture = objectsTextured_ ? entry.textured : entry.plain;
+        alive.push_back(entry);
+    }
+    objectTextures_ = alive;
+    std::printf("[R4Renderer] textures des objets %s, %zu materiaux\n", objectsTextured_ ? "oui" : "non", alive.size());
+}
+
+void R4Renderer::dropDeadModels() {
+    std::vector<ObjectTexture> alive;
+    for (const ObjectTexture &entry : objectTextures_) {
+        if (!entry.material.expired()) {
+            alive.push_back(entry);
+        }
+    }
+    std::vector<std::weak_ptr<r4::scene::Switch>> shown;
+    for (const std::weak_ptr<r4::scene::Switch> &weak : replacements_) {
+        if (!weak.expired()) {
+            shown.push_back(weak);
+        }
+    }
+    std::printf("[R4Renderer] modeles de l'ancienne carte oublies : %zu materiaux sur %zu, %zu remplacements sur %zu\n", objectTextures_.size() - alive.size(), objectTextures_.size(), replacements_.size() - shown.size(), replacements_.size());
+    objectTextures_ = alive;
+    replacements_ = shown;
+}
+
 r4::scene::NodePtr R4Renderer::modelOf(RSEntity *object) {
     auto it = models_.find(object);
     if (it != models_.end()) {
         return it->second;
     }
     return upload(object, convert(object));
+}
+
+r4::scene::NodePtr R4Renderer::stillModelOf(RSEntity *object) {
+    auto it = stillModels_.find(object);
+    if (it != stillModels_.end()) {
+        return it->second;
+    }
+    modelOf(object);
+    std::shared_ptr<r4::assets::Model> model = convert(object);
+    if (model) {
+        for (r4::assets::Material &material : model->materials) {
+            material.framesPerSecond = 0.0f;
+        }
+    }
+    r4::scene::NodePtr node = upload(object, model);
+    stillModels_.emplace(object, node);
+    std::printf("[R4Renderer] %s: modele aux textures arretees prepare\n", object->name.c_str());
+    return node;
 }
 
 void R4Renderer::preloadModels(const std::vector<RSEntity *> &objects) {
@@ -805,18 +1002,26 @@ void R4Renderer::preloadModels(const std::vector<RSEntity *> &objects) {
     std::printf("[R4Renderer] %zu models: converted in %.0f ms (textures: %zu found, %zu made in %.0f ms on all the cores), sent to the GPU in %.0f ms\n", missing.size(), convertMs, after.hits - before.hits, after.made - before.made, after.makeMs - before.makeMs, R4Screen::msSince(uploadStart));
 }
 
+bool R4Renderer::areaDirty() const {
+    return areaDirty_ || (area_ != nullptr && area_->terrainVersion() != terrainVersion_);
+}
+
 void R4Renderer::useArea(RSArea *area, const std::vector<r4::Vec3> *keepOut) {
     const bool newKeepOut = keepOut != nullptr && *keepOut != keepOut_;
-    if ((area == area_ && !newKeepOut && !areaDirty_) || !renderer_) {
+    const bool remake = areaDirty_ || (area != nullptr && area == area_ && area->terrainVersion() != terrainVersion_);
+    if ((area == area_ && !newKeepOut && !remake) || !renderer_) {
         return;
     }
-    const bool remake = areaDirty_;
     areaDirty_ = false;
+    terrainVersion_ = area != nullptr ? area->terrainVersion() : 0;
     flush();
     if (area != area_) {
         // a new mission can free its entities and make others at the same addresses
         models_.clear();
+        stillModels_.clear();
         unshadowed_.clear();
+        cockpit_models.clear();
+        dropDeadModels();
         terrain_.reset();
         overlay_.reset();
         craters_.reset();
@@ -945,7 +1150,7 @@ r4::scene::NodePtr R4Renderer::makeForests(RSArea *area, size_t &trees) {
     screen->device().endHostInterop();
     auto forests = r4::scene::make<r4::scene::Group>();
     forests->setName("forests");
-    forests->setMask(kForestMask);
+    forests->setMask(kBatchMask);
     std::map<std::pair<int, int>, std::shared_ptr<r4::scene::Group>> blocks;
     for (r4bridge::ForestChunk &chunk : chunks) {
         auto lod = r4::scene::make<r4::scene::LOD>();
@@ -991,7 +1196,7 @@ void R4Renderer::placeModel(RSEntity *object, const r4::Mat4 &matrix) {
     if (!renderer_ || !object || object->vertices.empty()) {
         return;
     }
-    if (r4::scene::NodePtr node = modelOf(object)) {
+    if (r4::scene::NodePtr node = still_models.count(object) != 0 ? stillModelOf(object) : modelOf(object)) {
         items_.push_back({node, matrix});
     }
 }
@@ -1027,8 +1232,9 @@ void R4Renderer::drawModelWithChilds(RSEntity *object, size_t lodLevel, Vector3D
     }
     const r4::Mat4 base = model() * radianPlacement(position, orientation);
     placeModel(object, base);
-    if (wheel_index && (int)object->chld.size() > wheel_index) {
-        placeModel(object->chld[wheel_index]->objct, base);
+    RSEntity *gear = object->gearModel(wheel_index);
+    if (gear != nullptr) {
+        placeModel(gear, base);
     }
     if (thrust > 50 && !object->chld.empty()) {
         const RSEntity::CHLD *c = object->chld[0];
@@ -1310,6 +1516,53 @@ void R4Renderer::drawTexturedQuad(Vector3D pos, Vector3D orientation, std::vecto
     popMatrix();
 }
 
+void R4Renderer::drawLitTexturedQuad(Vector3D pos, Vector3D orientation, Vector3D ajustement, std::vector<Vector3D> quad, Texture *tex) {
+    if (!renderer_ || !tex || quad.size() < 4) {
+        return;
+    }
+    LitQuad lit;
+    lit.key.texture = textureOf(tex).id;
+    lit.key.blend = Blend::ALPHA;
+    lit.key.alphaTest = true;
+    lit.key.lit = true;
+    lit.world = model() * r4::translate(vec(pos)) * degreeRotation(orientation) * r4::translate(vec(ajustement));
+    const r4::Vec3 normal = r4::normalize(r4::cross(vec(quad[3]) - vec(quad[0]), vec(quad[1]) - vec(quad[0])));
+    const float uv[4][2] = {
+        {
+            0.0f,
+            0.0f
+        },
+        {
+            1.0f,
+            0.0f
+        },
+        {
+            1.0f,
+            1.0f
+        },
+        {
+            0.0f,
+            1.0f
+        }
+    };
+    const int order[6] = {
+        0,
+        1,
+        2,
+        0,
+        2,
+        3
+    };
+    for (int i : order) {
+        r4::assets::Vertex v;
+        v.position = vec(quad[i]);
+        v.normal = normal;
+        v.uv = {uv[i][0], uv[i][1]};
+        lit.vertices.push_back(v);
+    }
+    litQuads_.push_back(lit);
+}
+
 // the puffs of the clouds: before the terrain and without depth, as SCRenderer::renderClouds
 void R4Renderer::renderEllipsoid(float cx, float cy, float cz, float rx, float ry, float rz, int rings, int slices, float r, float g, float b, float baseAlpha) {
     BatchKey key;
@@ -1499,8 +1752,9 @@ void R4Renderer::renderLineCube(Vector3D position, int32_t size) {
     cubeLines(model() * r4::translate(vec(position)) * r4::scale({s, s, s}), {1, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 1});
 }
 
-void R4Renderer::renderBBox(Vector3D position, Point3D min, Point3D max) {
-    cubeLines(model() * r4::translate(vec(position)) * r4::scale({max.x - min.x, max.y - min.y, max.z - min.z}), {1, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 1});
+void R4Renderer::renderBBox(Vector3D position, Vector3D orientation, Point3D min, Point3D max) {
+    const r4::Vec3 center{(min.x + max.x) / 2.0f, (min.y + max.y) / 2.0f, (min.z + max.z) / 2.0f};
+    cubeLines(model() * r4::translate(vec(position)) * degreeRotation(orientation) * r4::translate(center) * r4::scale({max.x - min.x, max.y - min.y, max.z - min.z}), {1, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 1});
 }
 
 r4::gpu::TextureHandle R4Renderer::textureOf(Texture *tex) {
@@ -1688,6 +1942,15 @@ std::shared_ptr<r4::render::MaterialInstance> R4Renderer::materialOf(const Batch
     if (key.alphaTest) {
         m.alphaTest = 0.1f;
     }
+    if (key.lit) {
+        const r4bridge::Lighting lighting = cockpitLighting();
+        m.name = "lit quad";
+        m.shading = r4::assets::Shading::PALETTE_RAMP;
+        m.rampTextured = true;
+        m.rampAmbient = lighting.ambient;
+        m.rampLight = lighting.light;
+        m.vertexColors = false;
+    }
     r4::gpu::TextureHandle texture;
     texture.id = key.texture;
     auto material = renderer_->createMaterial(m, texture);
@@ -1737,9 +2000,11 @@ void R4Renderer::flush() {
     const Uint64 start = SDL_GetPerformanceCounter();
     if (!renderer_ || !screen) {
         items_.clear();
+        litQuads_.clear();
         scenes_.clear();
         batches_.clear();
         skyShown_ = false;
+        sunShown_ = false;
         return;
     }
     const r4::Vec3 eye = r4::translationOf(r4::inverse(view_.view));
@@ -1754,6 +2019,11 @@ void R4Renderer::flush() {
     root_->removeAllChildren();
     if (skyShown_ && sky()) {
         skyPlace_->setMatrix(r4::translate(eye) * r4::scale(r4::Vec3(zFar * kSkyRadius)));
+        skyPlace_->removeAllChildren();
+        skyPlace_->addChild(sky_);
+        if (sunShown_) {
+            skyPlace_->addChild(sun_);
+        }
         root_->addChild(skyPlace_);
     }
     for (const r4::scene::NodePtr &scene : scenes_) {
@@ -1767,6 +2037,14 @@ void R4Renderer::flush() {
         places_[i]->addChild(items_[i].node);
         places_[i]->setMatrix(items_[i].world);
         root_->addChild(places_[i]);
+    }
+    for (const LitQuad &lit : litQuads_) {
+        auto geode = r4::scene::make<r4::scene::Geode>();
+        geode->addDrawable({streamMesh(lit.key, lit.vertices), materialOf(lit.key)});
+        auto place = r4::scene::make<r4::scene::Group>();
+        place->setMatrix(lit.world);
+        place->addChild(geode);
+        root_->addChild(place);
     }
     for (auto &[key, vertices] : batches_) {
         if (vertices.empty()) {
@@ -1799,16 +2077,20 @@ void R4Renderer::flush() {
     // the view of the target camera is 107 x 75: no texture layers, and the LODs as far as in a frame of its height (the renderer
     // multiplies the distances by lodScale)
     const bool targetView = view_.toTexture;
-    options.textures = show_textured && !targetView;
+    if (objectsTextured_ != show_textured) {
+        applyObjectTextures();
+    }
+    options.textures = !targetView;
     options.rampGouraud = object_gouraud;
-    options.flatShading = settings_.flatShading;
+    options.flatShading = settings_.flatShading || !object_gouraud;
     options.lodScale = targetView ? settings_.lodScale * (float)std::max(kTargetHeight, this->height) / kTargetHeight : settings_.lodScale;
     renderer_->setWireframe(settings_.wireframe);
     options.shadows = settings_.shadows && !view_.toTexture;
     options.shadowMapSize = settings_.shadowMapSize;
     options.shadowDistance = settings_.shadowDistance;
-    options.shadowCasterReach = 8000;
-    options.shadowMask = settings_.treeShadows ? 0xffffffffu : ~kForestMask;
+    options.shadowCascades = settings_.shadowCascades;
+    options.shadowCasterReach = 16000;
+    options.shadowMask = settings_.batchShadows ? 0xffffffffu : ~kBatchMask;
     options.shadowStrength = settings_.shadowStrength;
     renderer_->setTarget(view_.toTexture ? targetView_ : screen->sceneTarget());
     R4Screen::beginGpuTimer(view_.toTexture ? GpuTimer::TARGET_VIEW : GpuTimer::VIEW);
@@ -1821,9 +2103,11 @@ void R4Renderer::flush() {
     }
     device.endHostInterop();
     items_.clear();
+    litQuads_.clear();
     scenes_.clear();
     batches_.clear();
     skyShown_ = false;
+    sunShown_ = false;
     R4Screen::counters().flushMs += R4Screen::msSince(start);
 }
 
@@ -1862,6 +2146,92 @@ void R4Renderer::beginWorld(RSArea *area) {
     if (this->show_clouds) {
         renderClouds(area);
     }
+}
+
+void R4Renderer::showSun(Texture *image, Vector3D direction) {
+    if (!renderer_ || image == nullptr || image->data == nullptr) {
+        return;
+    }
+    direction.Normalize();
+    sunShown_ = true;
+    if (sun_ && sunImage_ == image && sunDirection_.x == direction.x && sunDirection_.y == direction.y && sunDirection_.z == direction.z) {
+        return;
+    }
+    const r4::Vec3 center{direction.x, direction.y, direction.z};
+    r4::Vec3 reference{0.0f, 1.0f, 0.0f};
+    if (std::fabs(center.y) > 0.99f) {
+        reference = r4::Vec3(0.0f, 0.0f, -1.0f);
+    }
+    const r4::Vec3 right = r4::normalize(r4::cross(center, reference)) * kSunHalfSize;
+    const r4::Vec3 up = r4::normalize(r4::cross(right, center)) * kSunHalfSize;
+    const r4::Vec3 corners[4] = {
+        center - right + up,
+        center + right + up,
+        center + right - up,
+        center - right - up,
+    };
+    const r4::Vec2 uvs[4] = {
+        r4::Vec2(0.0f, 0.0f),
+        r4::Vec2(1.0f, 0.0f),
+        r4::Vec2(1.0f, 1.0f),
+        r4::Vec2(0.0f, 1.0f),
+    };
+    r4::assets::Mesh mesh;
+    mesh.name = "sun";
+    for (int i = 0; i < 4; i++) {
+        r4::assets::Vertex v;
+        v.position = corners[i];
+        v.normal = -center;
+        v.uv = uvs[i];
+        v.color = packColor({1, 1, 1, 1});
+        mesh.vertices.push_back(v);
+    }
+    mesh.indices = {
+        0,
+        1,
+        2,
+        0,
+        2,
+        3,
+    };
+    r4::gpu::TextureDesc picture;
+    picture.width = (int)image->width;
+    picture.height = (int)image->height;
+    picture.minFilter = r4::gpu::Filter::NEAREST;
+    picture.magFilter = r4::gpu::Filter::NEAREST;
+    picture.mipmaps = false;
+    picture.wrapS = r4::gpu::Wrap::CLAMP;
+    picture.wrapT = r4::gpu::Wrap::CLAMP;
+    r4::assets::Material m;
+    m.name = "sun";
+    m.shading = r4::assets::Shading::UNLIT;
+    m.diffuse = {1, 1, 1, 1};
+    m.alpha = r4::assets::AlphaMode::MASK;
+    m.doubleSided = true;
+    m.depthWrite = false;
+    m.fog = false;
+    m.drawOrder = kSunOrder;
+    m.castShadows = false;
+    m.receiveShadows = false;
+    R4Screen *screen = R4Screen::current();
+    screen->device().beginHostInterop();
+    R4Screen::countInterop();
+    sun_.reset();
+    if (sunTexture_) {
+        screen->device().destroyTexture(sunTexture_);
+    }
+    sunTexture_ = screen->device().createTexture(picture, image->data);
+    std::shared_ptr<r4::scene::Geode> geode = r4::scene::make<r4::scene::Geode>();
+    geode->setName("sun");
+    geode->addDrawable({renderer_->uploadMesh(mesh), renderer_->createMaterial(m, sunTexture_)});
+    R4Screen::counters().buffers += 2;
+    R4Screen::counters().textureUploads++;
+    R4Screen::counters().textureBytes += image->width * image->height * 4;
+    screen->device().endHostInterop();
+    sun_ = geode;
+    sunImage_ = image;
+    sunDirection_ = direction;
+    std::printf("[R4Renderer] soleil %d x %d, direction (%.2f, %.2f, %.2f)\n", picture.width, picture.height, direction.x, direction.y, direction.z);
 }
 
 // Cratères posés en cours de mission (RSArea::addCrater) : leur géométrie est refaite quand la carte en a changé la liste.

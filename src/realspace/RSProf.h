@@ -32,6 +32,7 @@ struct AI_ATTR {
     uint8_t AA{0};
     uint8_t SM{0};
     uint8_t AR{0};
+    uint8_t EJ{0};
 };
 struct AI_STATE {
     uint8_t node_id;
@@ -69,6 +70,6 @@ public:
     AI ai;
 
     RSProf();
-    ~RSProf();
+    virtual ~RSProf();
     void InitFromRAM(uint8_t *data, size_t size);
 };

@@ -1012,7 +1012,7 @@ void DebugStrike::brainState(SCMissionActors *actor) {
                     ctx.head_on);
     }
     if (ImGui::CollapsingHeader("Tir")) {
-        ImGui::Text("Rafale restante %d, derniere arme %d, dernier tir a %d s", brain->burst_remaining, brain->last_fired_weapon, brain->last_fire_second);
+        ImGui::Text("Rafale restante %d, derniere arme %d, dernier tir a %.2f s", brain->burst_remaining, brain->last_fired_weapon, brain->last_fire_time);
         ImGui::Text("Objet suivi par le point d'emport %s", actorLabel(brain->station_tracked).c_str());
         ImGui::Text("Missile signale %p", (void *) brain->complained_missile);
     }
@@ -1036,8 +1036,8 @@ void DebugStrike::brainState(SCMissionActors *actor) {
         vectorText("Axe", ops.axis);
         vectorText("Origine", ops.origin);
         vectorText("Point de toucher", ops.landing_target);
-        vectorText("Direction d'approche", ops.landing_dir);
-        ImGui::Text("Vitesse %.0f, duree %.2f, assiette %.1f, compteur %d, palier %d, termine %d", ops.landing_speed, ops.landing_duration, ops.landing_pitch,
+        vectorText("Cap pendant la descente", ops.approach_heading);
+        ImGui::Text("Vitesse finale %.0f, vitesse %.0f, assiette %.1f, compteur %d, palier %d, termine %d", ops.landing_speed, ops.approach_speed, ops.landing_pitch,
                     ops.landing_counter, ops.landing_leveled, ops.landing_done);
     }
     if (ImGui::CollapsingHeader("Formation")) {
@@ -1221,15 +1221,14 @@ void DebugStrike::simInfo() {
                 this->player_plane->vz);
     ImGui::Text("Acceleration (ax,ay,az) [%.3f ,%.3f ,%.3f ]", this->player_plane->ax, this->player_plane->ay,
                 this->player_plane->az);
-    ImGui::Text("Forces : drag %.3f, gravity drag %.3f, lift drag %.3f, thrust %.3f, lift %.3f, weight %.3f",
-                this->player_plane->drag_force, this->player_plane->gravity_drag_force,
-                this->player_plane->lift_drag_force, this->player_plane->thrust_force, this->player_plane->lift_force,
-                this->player_plane->gravity_force);
-    ImGui::Text("Lift %.3f, cl %.3f, ae %.3f, cdp %.3f, titl %.3f, stall %d", this->player_plane->lift,
-                this->player_plane->Cl, this->player_plane->ae, this->player_plane->Cdp,
-                this->player_plane->tilt_factor, this->player_plane->wing_stall);
+    ImGui::Text("Forces : drag %.3f, thrust %.3f, lift %.3f, weight %.3f", this->player_plane->drag_force, this->player_plane->thrust_force, this->player_plane->lift_force, this->player_plane->gravity_force);
+    ImGui::Text("ae %.3f, stall %d", this->player_plane->ae, this->player_plane->wing_stall);
+    OldPlane *old_model = dynamic_cast<OldPlane *>(this->player_plane);
+    if (old_model != nullptr) {
+        ImGui::Text("Gravity drag %.3f, lift drag %.3f, drag %.3f", old_model->gravity_drag_force, old_model->lift_drag_force, old_model->drag);
+        ImGui::Text("Lift %.3f, cl %.3f, cdp %.3f, titl %.3f", old_model->lift, old_model->Cl, old_model->Cdp, old_model->tilt_factor);
+    }
     ImGui::Text("Gravity %.3f", this->player_plane->gravity);
-    ImGui::Text("Drag %.3f", this->player_plane->drag);
     ImGui::Text("Inv mass %.8f", this->player_plane->inverse_mass);
     ImGui::Text("Thrust %.3f", this->player_plane->thrust_force);
     ImGui::Text("G-Load %.3f", this->player_plane->g_load);
@@ -1289,7 +1288,7 @@ void DebugStrike::loadPlane() {
 
     if (ImGui::Button("Load") && plane_name != "") {
         // this->plane_to_load = planes.indexOf(plane);
-        RSEntity *plane_to_load = new RSEntity();
+        RSEntity *plane_to_load = this->current_mission->ownEntity(new RSEntity());
         TreEntry *entry = Assets.GetEntryByName(Assets.object_root_path + plane_name + ".IFF");
         if (entry == nullptr) {
             printf("Unable to load plane %s\n", plane_name.c_str());
@@ -1308,6 +1307,8 @@ void DebugStrike::loadPlane() {
         roll_rate_max = plane_to_load->jdyn->rate_limit_dps;
         pitch_rate_max = plane_to_load->jdyn->max_turn_rate_dps;
         SCPlane *new_plane = nullptr;
+        MISN_PART *part = player_plane->object;
+        part->entity = plane_to_load;
         surface = surface * 10.7639f;
         envergure = envergure * 3.28084f;
         wing_aspec_ratio = (envergure * envergure) / surface;
@@ -1321,8 +1322,7 @@ void DebugStrike::loadPlane() {
             weight =(float)  plane_to_load->weight_in_kg;
             fuel = (float) plane_to_load->jdyn->fuel_capacity;
             new_plane = new SCSimplePlane(10.0f, -7.0f, 40.0f, 40.0f, twist_rate, roll_rate, surface, weight, fuel,
-                                          thrust, envergure, 0.83f, 120, this->current_mission->area, player_plane->x,
-                                          player_plane->y, player_plane->z);
+                                          thrust, envergure, 0.83f, 120, this->current_mission->area, part);
             new_plane->yaw = player_plane->azimuthf;
             break;
         case 1:
@@ -1336,8 +1336,7 @@ void DebugStrike::loadPlane() {
             new_plane = new SCJdynPlane(plane_to_load->jdyn->max_g, -(float) plane_to_load->jdyn->max_g/2.0f, 40.0f, 60.0f, twist_rate, roll_rate, surface, weight, fuel,
                                         thrust, envergure, plane_to_load->jdyn->induced_drag_k,
                                         (int) plane_to_load->jdyn->stall_speed_ms,
-                                        this->current_mission->area, player_plane->x,
-                                        player_plane->y, player_plane->z);
+                                        this->current_mission->area, part);
             new_plane->yaw = player_plane->azimuthf;
             break;
         case 2:
@@ -1345,16 +1344,14 @@ void DebugStrike::loadPlane() {
                 twist_rate = 30.0f;
                 roll_rate = 100.0f;
                 fuel = 0;
-                new_plane = new SCPlane(10.0f, -7.0f, 40.0f, 40.0f, twist_rate, roll_rate, surface, weight, fuel,
-                                        thrust, envergure, 0.83f, 120, this->current_mission->area, player_plane->x,
-                                        player_plane->y, player_plane->z);
+                new_plane = new OldPlane(10.0f, -7.0f, 40.0f, 40.0f, twist_rate, roll_rate, surface, weight, fuel,
+                                        thrust, envergure, 0.83f, 120, this->current_mission->area, part);
             } else {
                 imperial_plane_data &plane_data = imperial_planes[plane_name];
-                new_plane = new SCPlane(plane_data.LmaxDef, plane_data.LminDef, plane_data.Fmax, plane_data.Fmin,
+                new_plane = new OldPlane(plane_data.LmaxDef, plane_data.LminDef, plane_data.Fmax, plane_data.Fmin,
                                         plane_data.ELEVF_CSTE, plane_data.ROLLF_CSTE, plane_data.s, plane_data.W,
                                         plane_data.fuel_weight, plane_data.Mthrust, plane_data.b, plane_data.ie_pi_AR,
-                                        (int) plane_data.MIN_LIFT_SPEED, this->current_mission->area, player_plane->x,
-                                        player_plane->y, player_plane->z);
+                                        (int) plane_data.MIN_LIFT_SPEED, this->current_mission->area, part);
                 twist_rate = plane_data.ELEVF_CSTE;
                 roll_rate = plane_data.ROLLF_CSTE;
                 envergure = plane_data.b;
@@ -1372,22 +1369,23 @@ void DebugStrike::loadPlane() {
             fuel = (float) plane_to_load->jdyn->fuel_capacity;
             twist_rate = 30.0f;
             roll_rate = 100.0f;
-            new_plane = new SCJetpPlane(10.0f, -7.0f, 40.0f, 40.0f, twist_rate, roll_rate, surface, weight, fuel,
-                                          thrust, envergure, 0.83f, 120, this->current_mission->area, player_plane->x,
-                                          player_plane->y, player_plane->z);
+            new_plane = new SCJetpPlane(this->current_mission->area, part);
             new_plane->yaw = player_plane->azimuthf;
             break;
         }
 
         new_plane->simple_simulation = false;
-        new_plane->object = player_plane->object;
-        new_plane->object->entity = plane_to_load;
+        new_plane->x = player_plane->x;
+        new_plane->y = player_plane->y;
+        new_plane->z = player_plane->z;
+        new_plane->position = Vector3D(new_plane->x, new_plane->y, new_plane->z);
         new_plane->yaw = player_plane->yaw;
         new_plane->pilot = player_plane->pilot;
         new_plane->InitLoadout();
         this->player_plane = new_plane;
         this->current_mission->player->plane = this->player_plane;
 
+        plane_to_load->cockpit_name = this->current_mission->cockpitFor(plane_to_load, plane_name);
         this->cockpit->player_plane = this->player_plane;
         this->cockpit->init();
     }
@@ -1396,9 +1394,12 @@ void DebugStrike::loadPlane() {
     ImGui::Text("Thrust: %.2f", thrust);
     ImGui::Text("Weight: %.2f", weight);
     ImGui::Text("Fuel: %.2f", fuel);
-    ImGui::Text("Surface: %.2f", this->player_plane->s);
+    OldPlane *old_model = dynamic_cast<OldPlane *>(this->player_plane);
+    ImGui::Text("Surface: %.2f", old_model != nullptr ? old_model->s : this->player_plane->object->entity->wing_area);
     ImGui::Text("Wing aspect ratio: %.2f", wing_aspec_ratio);
-    ImGui::Text("Induced efficiency: %.2f", this->player_plane->ie_pi_AR);
+    if (old_model != nullptr) {
+        ImGui::Text("Induced efficiency: %.2f", old_model->ie_pi_AR);
+    }
     ImGui::Text("Roll rate max: %.2f", roll_rate_max);
     ImGui::Text("Pitch rate max: %.2f", pitch_rate_max);
     ImGui::Text("G-Load: Max %.2f, Min %.2f", this->player_plane->Lmax, this->player_plane->Lmin);
@@ -2613,7 +2614,7 @@ void DebugStrike::renderMenu() {
                         }
                         if (ImGui::TreeNode("hpts")) {
                             for (auto hpt : part->entity->hpts) {
-                                ImGui::Text("%d - %d %d %d", hpt->id, hpt->x, hpt->y, hpt->z);
+                                ImGui::Text("%d - %.3f %.3f %.3f", hpt->id, hpt->x, hpt->y, hpt->z);
                             }
                             ImGui::TreePop();
                         }

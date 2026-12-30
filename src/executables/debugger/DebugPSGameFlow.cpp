@@ -24,7 +24,7 @@ void DebugPSGameFlow::init() {
     }
 }
 void DebugPSGameFlow::playShot(uint8_t shotId) {}
-void DebugPSGameFlow::playMapShot(std::vector<MAP_POINT *> *points) {}
+void DebugPSGameFlow::playMapShot(std::vector<MAP_POINT *> *points, float speed) {}
 DebugPSGameFlow::DebugPSGameFlow() { 
     printf("DebugPSGameFlow constructor\n");
 }

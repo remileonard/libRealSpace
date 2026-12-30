@@ -12,9 +12,10 @@ SCFileRequester::SCFileRequester(std::function<void(std::string)> callback, uint
     this->shape_id_offset = shape_id_offset;
     RSImageSet *uiImageSet = new RSImageSet();
     TreEntry *tre = Assets.GetEntryByName("..\\..\\DATA\\GAMEFLOW\\SAVELOAD.SHP");
-    PakArchive *pak = new PakArchive();
-    pak->InitFromRAM("SAVELOAD.SHP", tre->data, tre->size);
-    uiImageSet->InitFromPakArchive(pak,0);
+    PakArchive pak;
+    pak.InitFromRAM("SAVELOAD.SHP", tre->data, tre->size);
+    uiImageSet->InitFromPakArchive(&pak,0);
+    pak.release();
     this->uiImageSet = uiImageSet;
     this->color_offset = 49;
     SCButton *button;
@@ -90,9 +91,10 @@ SCFileRequester::SCFileRequester(std::function<void(std::string)> callback, uint
     this->shape_id_offset = shape_id_offset;
     RSImageSet *uiImageSet = new RSImageSet();
     TreEntry *tre = Assets.GetEntryByName("..\\..\\DATA\\GAMEFLOW\\SAVELOAD.SHP");
-    PakArchive *pak = new PakArchive();
-    pak->InitFromRAM("SAVELOAD.SHP", tre->data, tre->size);
-    uiImageSet->InitFromPakArchive(pak,0);
+    PakArchive pak;
+    pak.InitFromRAM("SAVELOAD.SHP", tre->data, tre->size);
+    uiImageSet->InitFromPakArchive(&pak,0);
+    pak.release();
     this->uiImageSet = uiImageSet;
     this->color_offset = 49;
     SCButton *button;
@@ -188,7 +190,15 @@ SCFileRequester::~SCFileRequester() {
         EventManager::getInstance().stopTextInput();
         this->m_isEditingText = false;
     }
+    for (auto button : this->buttons) {
+        delete button;
+    }
+    for (auto button : this->confirm_buttons) {
+        delete button;
+    }
+    this->uiImageSet->releaseShapes();
     delete this->uiImageSet;
+    this->optPals.release();
 }
 // Positions dans le cadre (pixels depuis son coin) : zone de texte x 32 à 152, y 27 à 35 ; liste x 32 à 152, y 42 à 90
 // (6 lignes de 8) ; rail de l'ascenseur x 14 à 23, y 54 à 80.
@@ -420,12 +430,14 @@ void SCFileRequester::loadFiles() {
     for (const auto &entry : boost::filesystem::directory_iterator(".")) {
         if (entry.is_regular_file()) {
             std::string fileName = entry.path().filename().string();
-            if (fileName.size() >= 4 && (fileName.substr(fileName.size() - 4) == ".sav" || fileName.substr(fileName.size() - 4) == ".SAV")) {
+            std::string extension = entry.path().extension().string();
+            std::transform(extension.begin(), extension.end(), extension.begin(), ::toupper);
+            if (extension == SCGameFlow::save_extension) {
                 files.push_back(fileName);
             }
         }
     }
-    printf("REQUESTER: %zu fichiers de sauvegarde\n", this->files.size());
+    printf("REQUESTER: %zu fichiers de sauvegarde %s\n", this->files.size(), SCGameFlow::save_extension.c_str());
 }
 void SCFileRequester::fileUp() {
     if (this->first_file > 0) {
@@ -519,15 +531,14 @@ void SCFileRequester::saveRequested() {
     this->callback(this->requested_file);
 }
 
-// Nom complété de .SAV comme SCGameFlow::saveGame, comparé sans tenir compte des majuscules.
 bool SCFileRequester::fileExists(const std::string &name) {
     if (name.empty()) {
         return false;
     }
     std::string wanted = name;
     std::transform(wanted.begin(), wanted.end(), wanted.begin(), ::toupper);
-    if (wanted.size() < 4 || wanted.substr(wanted.size() - 4) != ".SAV") {
-        wanted += ".SAV";
+    if (wanted.size() < 4 || wanted.substr(wanted.size() - 4) != SCGameFlow::save_extension) {
+        wanted += SCGameFlow::save_extension;
     }
     for (const std::string &file : this->files) {
         std::string upper = file;

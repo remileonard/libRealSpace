@@ -95,6 +95,8 @@ public:
     // the loops without end (FOR_LOOP with a count of 0): their starts, and the jumps of their NEXT_LOOP back to the start
     int endlessLoopStarts = 0;
     int endlessLoopJumps = 0;
+    uint32_t serveTicks = 0;
+    std::function<void(int status, int data1, int data2)> observer;
 
 private:
     void send(int st, int d1, int d2);

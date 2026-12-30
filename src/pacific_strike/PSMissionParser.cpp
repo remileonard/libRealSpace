@@ -74,6 +74,34 @@ void PSMissionParser::paseMissionScript(uint8_t *data, size_t size) {
     printf("PSMissionParser: PROG de %zu octets, %zu programmes\n", size, this->mission_data.prog.size());
 }
 
+void PSMissionParser::parseMISN(uint8_t *data, size_t size) {
+    RSMission::parseMISN(data, size);
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
+    handlers["CAMP"] = std::bind(&PSMissionParser::parseMISN_CAMP, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+
+void PSMissionParser::parseMISN_CAMP(uint8_t *data, size_t size) {
+    ByteStream stream(data, size);
+    this->campaign.present = true;
+    this->campaign.sets_plane_stock = stream.ReadByte() != 0;
+    for (uint8_t &stock : this->campaign.plane_stock) {
+        stock = stream.ReadByte();
+    }
+    for (uint8_t &value : this->campaign.unknown_10) {
+        value = stream.ReadByte();
+    }
+    for (uint8_t &wingman : this->campaign.wingmen) {
+        wingman = stream.ReadByte();
+    }
+    this->campaign.variable_71 = stream.ReadByte();
+    for (uint8_t &value : this->campaign.variables_150) {
+        value = stream.ReadByte();
+    }
+    this->campaign.flag_6975 = stream.ReadByte();
+}
+
 PSMissionParser::PSMissionParser() {
 }
 

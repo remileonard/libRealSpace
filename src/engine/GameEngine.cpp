@@ -153,6 +153,7 @@ void GameEngine::initKeyboard() {
         SimActionOfst::VIEW_COCKPIT,
         SimActionOfst::VIEW_WEAPONS,
         SimActionOfst::MDFS_TARGET_CAMERA,
+        SimActionOfst::SPEC_KEY_1,
         SimActionOfst::PAUSE,
         SimActionOfst::EYES_ON_TARGET,
         SimActionOfst::END_MISSION,
@@ -229,7 +230,7 @@ void GameEngine::initKeyboard() {
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::END_MISSION), SDL_SCANCODE_ESCAPE);
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::RUDDER_LEFT), SDL_SCANCODE_COMMA);
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::RUDDER_RIGHT), SDL_SCANCODE_PERIOD);
-    m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::EJECT), SDL_SCANCODE_E);
+    m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::EJECT), SDL_SCANCODE_E, KEY_MOD_CTRL);
     // ALT+O (Input_AltKeyCommands_26F7E) : ALT seul, sans MAJ ni CTRL.
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::FLIGHT_OPTIONS), SDL_SCANCODE_O,
                                 KEY_MOD_ALT);

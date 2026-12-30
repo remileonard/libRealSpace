@@ -17,7 +17,7 @@ private:
     void renderPopups();
     
 protected:
-    void playMapShot(std::vector<MAP_POINT *> *points) override;
+    void playMapShot(std::vector<MAP_POINT *> *points, float speed) override;
     void playShot(uint8_t shotId) override;
     void playMidGame(uint8_t midGameId) override;
     void playShowMap(uint8_t mapId) override;

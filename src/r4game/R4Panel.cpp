@@ -285,11 +285,15 @@ void R4Panel::render() {
     gui_.toggle("Sky", s.sky);
     gui_.toggle("Target Overlay", s.targetOverlay);
     gui_.toggle("Shadows", s.shadows);
-    gui_.toggle("Tree Shadows", s.treeShadows);
+    gui_.toggle("Batch Shadows", s.batchShadows);
     gui_.columns(1);
     gui_.color("Background without Sky", s.skyColor);
     gui_.slider("LOD Scale", s.lodScale, 0.05f, 4, "%.2f", true);
-    gui_.slider("Shadow Distance", s.shadowDistance, 100, 20000, "%.0f", true);
+    gui_.slider("Shadow Distance", s.shadowDistance, 100, 60000, "%.0f", true);
+    int cascades = s.shadowCascades - 1;
+    if (gui_.menu("Shadow Cascades", cascades, {"1", "2", "3", "4"})) {
+        s.shadowCascades = cascades + 1;
+    }
     gui_.slider("Shadow on Unlit", s.shadowStrength, 0, 1);
     gui_.toggle("Sun of the Settings", s.sunOverride);
     gui_.slider("Sun Heading", s.sunHeading, -180, 180, "%.0f", false, s.sunOverride);

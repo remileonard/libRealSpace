@@ -31,7 +31,9 @@ public:
         MISSION,
         GAMEFLOW,
         OBJECT_VIEWER,
-        SOUND_PLAYER
+        MISSION_VIEWER,
+        SOUND_PLAYER,
+        MIDGAME_EDITOR
     };
 
     R4DebugGame();

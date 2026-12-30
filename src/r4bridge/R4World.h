@@ -58,8 +58,8 @@ std::set<int> terrainImages(RSArea *area, int skip = -1);
 std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &palette, const std::vector<float> &lodRanges = {0, 40000, 100000, 1e30f}, const TerrainLight &light = {}, const TerrainSea &sea = {}, const TerrainDetail &detail = {});
 
 // The runways of an area, as SCRenderer::renderMapOverlay: a mesh by overlay drawn without depth after the terrain, in drawList order. Null without overlay.
-// overlays : surimpressions des pistes (.TRI, images OVERLAY_IMAGE_BASE + couleur, coordonnées sur 128) ou cratères (RSArea::craters,
-// image = couleur + OVERLAY_IMAGE_BASE, coordonnées sur 64). clearHoles : les pixels transparents de l'image restent transparents (cratères).
+// overlays : surimpressions des pistes (.TRI, images OVERLAY_IMAGE_BASE + couleur, coordonnées en points de l'image) ou cratères (RSArea::craters,
+// image = couleur + OVERLAY_IMAGE_BASE, coordonnées sur 64). clearHoles : cratères.
 // hdSize ([Video] runway_texture, 128 or more, not with clearHoles): each tile made again at hdSize x hdSize with a grain of asphalt
 // (as the old RunwayTexture), the flat painted markings under a grain of worn paint mapped on the ground
 std::shared_ptr<r4::assets::Model> overlayModel(RSArea *area, const VGAPalette &palette, const std::vector<AreaOverlay> &overlays, int imageBase, float uvScale, bool clearHoles, int hdSize = 0);

@@ -77,6 +77,7 @@ public:
     bool fx_fxaa{false};         // FXAA anti-aliasing
     float fx_pixel_scale{1.0f};   // pixelation scale (1.0 = normal, 2.0 = double size, etc.)
     virtual void initPostProcess();
+    virtual void setScreenEffect(float saturation, float fade, float red, float green, float blue) {}
     // --- VR stéréo (optionnel) ---
     // Par défaut: non supporté. Les implémentations VR (ex: VRScreen) surchargent.
     virtual uint32_t vrStereoEyeCount() const { return 0; }

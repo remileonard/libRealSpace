@@ -34,7 +34,7 @@ SCGameFlow::SCGameFlow() {
     this->efect = nullptr;
     this->currentOptCode = 0;
     this->fps = SDL_GetTicks() / 10;
-    this->zones = new std::vector<SCZone *>();
+    this->zones = &this->no_zones;
     this->frequest = nullptr;
     if (Game == nullptr) {
         this->Game = &GameEngine::getInstance();
@@ -43,7 +43,44 @@ SCGameFlow::SCGameFlow() {
     this->initInstructions();
 }
 
-SCGameFlow::~SCGameFlow() {}
+SCGameFlow::~SCGameFlow() {
+    this->retireScene();
+    this->releaseRetiredScenes();
+    for (auto &shape : this->shape_cache) {
+        shape.second->releaseShapes();
+        delete shape.second;
+    }
+    this->shape_cache.clear();
+    delete this->frequest;
+    this->frequest = nullptr;
+}
+
+void SCGameFlow::retireScene() {
+    this->scene_count++;
+    this->zones = &this->no_zones;
+    if (this->scen == nullptr) {
+        return;
+    }
+    this->retired_scenes.push_back(this->scen);
+    this->scen = nullptr;
+}
+
+void SCGameFlow::releaseRetiredScenes() {
+    if (this->retired_scenes.empty()) {
+        return;
+    }
+    for (auto scene : this->retired_scenes) {
+        delete scene;
+    }
+    printf("GAMEFLOW: %zu ecrans liberes, ecran courant n. %d\n", this->retired_scenes.size(), this->scene_count);
+    this->retired_scenes.clear();
+}
+
+void SCGameFlow::clearSceneZones() {
+    if (this->scen != nullptr) {
+        this->scen->clearZones();
+    }
+}
 
 /**
  * Handles a click event on a sprite.
@@ -76,8 +113,10 @@ void SCGameFlow::clicked(std::vector<EFCT *> *script, uint8_t id) {
  */
 
 void SCGameFlow::loadGame(std::string filename) {
-    GameState.Load(filename);
     this->frequest->requested_file = "";
+    if (!GameState.Load(filename)) {
+        return;
+    }
     this->efect = nullptr;
     this->current_miss = GameState.current_mission;
     this->next_miss = GameState.next_mission;
@@ -95,7 +134,8 @@ void SCGameFlow::loadGame(std::string filename) {
     this->runEffectAfterLoad();
     this->efect = nullptr;
     this->loadMiss();
-    
+    this->restartMusicAfterLoad();
+    this->autoSave();
 }
 
 void SCGameFlow::saveGame(std::string filename) {
@@ -113,6 +153,15 @@ void SCGameFlow::saveGame(std::string filename) {
 
     GameState.Save(filename);
     this->frequest->requested_file = "";
+    this->autoSave();
+}
+
+void SCGameFlow::autoSave(void) {
+    GameState.current_mission = this->current_miss;
+    GameState.next_mission = this->next_miss;
+    GameState.current_scene = this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen]->info.ID;
+    GameState.Save(gensave_filename);
+    printf("GAMEFLOW: sauvegarde automatique %s, mission %d, mission suivante %d, ecran %d\n", gensave_filename.c_str(), GameState.current_mission, GameState.next_mission, GameState.current_scene);
 }
 
 
@@ -186,9 +235,10 @@ SCZone *SCGameFlow::CheckZones(void) {
     Mouse.setMode(SCMouse::CURSOR);
     return nullptr;
 }
-void SCGameFlow::playMapShot(std::vector<MAP_POINT *> *points) {
+void SCGameFlow::playMapShot(std::vector<MAP_POINT *> *points, float speed) {
     MapShot *map = MapShot::create();
     map->init();
+    map->SetSpeed(speed);
     map->SetPoints(points);
     this->pending_activities.push(map);
 }
@@ -282,6 +332,13 @@ void SCGameFlow::runEffect() {
     }
     this->efect = nullptr;
     this->currentOptCode = 0;
+    if (this->mission_script_running) {
+        this->mission_script_running = false;
+        printf("GAMEFLOW: script de la mission %d termine, vol demande %d, fin de partie %d\n", this->current_miss, !this->fly_mission.empty(), this->isGameOver);
+        if (this->fly_mission.empty() && !this->isGameOver) {
+            this->autoSave();
+        }
+    }
 }
 
 // Vrai si tous les tests ouverts ont réussi : les commandes sont jouées, sinon sautées.
@@ -367,7 +424,7 @@ void SCGameFlow::opIfMissSuccess(EFCT *instruction) {
 }
 
 void SCGameFlow::opIfLastMissSuccess(EFCT *instruction) {
-    this->openTest(GameState.mission_flyed_success[GameState.mission_flyed], "IF_LAST_MISS_SUCCESS");
+    this->openTest(GameState.mission_report.results[2] != 0, "IF_RESULT_3");
 }
 
 void SCGameFlow::opShowMap(EFCT *instruction) {
@@ -375,7 +432,8 @@ void SCGameFlow::opShowMap(EFCT *instruction) {
         return;
     }
     if (instruction->value < this->gameFlowParser.game.wrld.size()) {
-        this->playMapShot(&this->gameFlowParser.game.wrld[instruction->value]->data->points);
+        MAP *map = this->gameFlowParser.game.wrld[instruction->value];
+        this->playMapShot(&map->data->points, map->sped->speed);
     }
 }
 
@@ -470,6 +528,7 @@ void SCGameFlow::opScen(EFCT *instruction) {
             this->current_scen = j;
             this->currentSpriteId = 0;
             this->createScen();
+            break;
         }
     }
 }
@@ -605,10 +664,12 @@ void SCGameFlow::opCheckBalance(EFCT *instruction) {
         this->playConv(GAMOVER_NO_INSURANCE);
         this->playCredits(true);
         this->isGameOver = true;
+        this->script_stopped = true;
     } else if (GameState.proj_cash < 0) {
         this->playConv(GAMEOVER_NO_MONEY);
         this->playCredits(true);
         this->isGameOver = true;
+        this->script_stopped = true;
     }
 }
 
@@ -689,7 +750,11 @@ void SCGameFlow::opApplyChange(EFCT *instruction) {
                 GameState.weapon_inventory[weapon_ids_mapping[weapon->weap_id]] = weapon->value;
                 break;
             case 1:
-                GameState.weapon_inventory[weapon_ids_mapping[weapon->weap_id]] -= weapon->value;
+                if (GameState.weapon_inventory[weapon_ids_mapping[weapon->weap_id]] < (int)weapon->value) {
+                    GameState.weapon_inventory[weapon_ids_mapping[weapon->weap_id]] = 0;
+                } else {
+                    GameState.weapon_inventory[weapon_ids_mapping[weapon->weap_id]] -= weapon->value;
+                }
                 break;
             case 0:
                 GameState.weapon_inventory[weapon_ids_mapping[weapon->weap_id]] += weapon->value;
@@ -705,19 +770,30 @@ void SCGameFlow::opApplyChange(EFCT *instruction) {
                 GameState.kill_board[pil->pilot_id][KillBoardType::GROUND_KILL] = 0;
                 printf("GAMEFLOW: APPLY_CHANGE, pilote %d ajoute au tableau des victoires\n", pil->pilot_id);
             }
+            KillBoardType type = pil->air == 0 ? KillBoardType::AIR_KILL : KillBoardType::GROUND_KILL;
             switch (pil->op) {
             case 2:
-                GameState.kill_board[pil->pilot_id][pil->air] = pil->value;
+                GameState.kill_board[pil->pilot_id][type] = pil->value;
                 break;
             case 1:
-                GameState.kill_board[pil->pilot_id][pil->air] -= pil->value;
+                if (GameState.kill_board[pil->pilot_id][type] < (int)pil->value) {
+                    GameState.kill_board[pil->pilot_id][type] = 0;
+                } else {
+                    GameState.kill_board[pil->pilot_id][type] -= pil->value;
+                }
                 break;
             case 0:
-                GameState.kill_board[pil->pilot_id][pil->air] += pil->value;
+                GameState.kill_board[pil->pilot_id][type] += pil->value;
                 break;
             }
         }
     }
+}
+
+void SCGameFlow::restartMusicAfterLoad(void) {
+    printf("GAMEFLOW: reprise de partie, serie de musique %d, humeur 0\n", GameState.tune_modifier);
+    Mixer.music->SelectSet(1, GameState.tune_modifier);
+    this->setMusic(0);
 }
 
 /**
@@ -790,6 +866,7 @@ void SCGameFlow::InitFromGameState() {
     this->runEffectAfterLoad();
     this->efect = nullptr;
     this->loadMiss();
+    this->restartMusicAfterLoad();
 }
 /**
  * Creates a new miss in the game flow.
@@ -804,9 +881,7 @@ void SCGameFlow::InitFromGameState() {
 void SCGameFlow::createMiss() {
     this->missionToFly = nullptr;
     this->next_miss = 0;
-    if (this->zones != nullptr) {
-        this->zones->clear();
-    }
+    this->clearSceneZones();
     this->layers.clear();
     this->pending_activities = std::queue<IActivity *>();
     this->fly_mission = std::queue<SCStrike *>();
@@ -815,6 +890,7 @@ void SCGameFlow::createMiss() {
         this->efect = this->gameFlowParser.game.game[this->current_miss]->efct;
     }
 
+    this->mission_script_running = true;
     this->runEffect();
     this->createScen();
 }
@@ -822,9 +898,7 @@ void SCGameFlow::createMiss() {
 void SCGameFlow::loadMiss() {
     this->missionToFly = nullptr;
     this->next_miss = 0;
-    if (this->zones != nullptr) {
-        this->zones->clear();
-    }
+    this->clearSceneZones();
     this->layers.clear();
     this->pending_activities = std::queue<IActivity *>();
     this->fly_mission = std::queue<SCStrike *>();
@@ -843,15 +917,11 @@ void SCGameFlow::loadMiss() {
  * @throws None
  */
 void SCGameFlow::createScen() {
-    if (this->zones != nullptr) {
-        this->zones->clear();
-    }
+    this->clearSceneZones();
     
     if (this->gameFlowParser.game.game[this->current_miss]->scen.size() > 0) {
         uint8_t optionScenID = this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen]->info.ID;
-        if (this->scen != nullptr) {
-            // delete this->scen;
-        }
+        this->retireScene();
         this->scen = new SCScene(&this->optShps, &this->optPals);
         this->zones = this->scen->init(
             this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen],
@@ -884,6 +954,7 @@ RSImageSet *SCGameFlow::getShape(uint8_t shpid) {
     } else {
         img->InitFromSubPakEntry(&subPAK);
     }
+    subPAK.release();
     this->shape_cache[shpid] = img;
     return (img);
 }
@@ -910,6 +981,12 @@ void SCGameFlow::setMusic(uint8_t track) {
 // Retour de vol : le compte rendu de SCStrike est appliqué à la partie (Gameflow_ReadMissionResult_4B544 du jeu).
 void SCGameFlow::applyMissionReport(void) {
     MissionReport &report = GameState.mission_report;
+    if (report.exit_code == MISSION_EXIT_ABORTED) {
+        printf("GAMEFLOW: mission %s abandonnee (code de sortie %d), compte rendu ignore, argent %d, retour au menu d'accueil\n", report.mission_name.c_str(), report.exit_code, GameState.proj_cash);
+        this->next_miss = 0;
+        this->isGameOver = true;
+        return;
+    }
     GameState.missions_flags.assign(report.results.begin(), report.results.end());
     // WPNS : le stock d'armes est remplacé par le compte rendu (Gameflow_ReadMissionResult_4B544).
     if (report.weapons_reported) {
@@ -929,12 +1006,13 @@ void SCGameFlow::applyMissionReport(void) {
     }
     if (report.planes_lost > 0) {
         GameState.player_ejected = true;
-        GameState.f16_replacements += 500000 * report.planes_lost;
         GameState.lost_aircraft += report.planes_lost;
     }
-    GameState.cash = GameState.proj_cash - GameState.over_head;
-    GameState.proj_cash = GameState.cash + report.results[1] * 1000 - GameState.weapons_costs - GameState.f16_replacements;
-    GameState.weapons_costs = 0;
+    GameState.f16_replacements = 500000 * report.planes_lost;
+    GameState.proj_cash += report.results[1] * 1000;
+    GameState.proj_cash -= GameState.f16_replacements;
+    GameState.cash = GameState.proj_cash + GameState.f16_replacements;
+    printf("GAMEFLOW: retour de vol, gain %d, F-16 remplaces %d, argent %d\n", report.results[1] * 1000, GameState.f16_replacements, GameState.proj_cash);
     for (auto &pilot : report.kills) {
         if (pilot.first == PilotsId::PLAYER) {
             continue;
@@ -944,7 +1022,7 @@ void SCGameFlow::applyMissionReport(void) {
     }
     printf("GAMEFLOW: compte rendu applique, mission %d %s, succes %d, gain %d milliers, mort %d, ejecte %d, argent %d\n",
            GameState.mission_flyed, report.mission_name.c_str(), report.results[0] > 0, report.results[1],
-           GameState.player_dead, GameState.player_ejected, GameState.cash);
+           GameState.player_dead, GameState.player_ejected, GameState.proj_cash);
     // Joueur mort (code de sortie 2) : cinématique 33 puis fin du déroulement, sans script (runFrame, file pending_activities).
     if (GameState.player_dead) {
         this->playMidGame(33);
@@ -953,8 +1031,16 @@ void SCGameFlow::applyMissionReport(void) {
     }
 }
 
+void SCGameFlow::chargeFlightCosts(void) {
+    printf("GAMEFLOW: depart en vol, argent %d, frais fixes %d, achats %d\n", GameState.proj_cash, GameState.over_head, GameState.weapons_costs);
+    GameState.proj_cash -= GameState.over_head + GameState.weapons_costs;
+    GameState.weapons_costs = 0;
+    GameState.cash = GameState.proj_cash + GameState.f16_replacements;
+    printf("GAMEFLOW: depart en vol, argent restant %d\n", GameState.proj_cash);
+}
+
 void SCGameFlow::runFrame(void) {
-    
+    this->releaseRetiredScenes();
     if (this->frequest != nullptr && !this->frequest->opened) {
         delete this->frequest;
         this->frequest = nullptr;
@@ -978,6 +1064,7 @@ void SCGameFlow::runFrame(void) {
     if (this->fly_mission.size() > 0) {
         SCStrike *c = this->fly_mission.front();
         this->fly_mission.pop();
+        this->chargeFlightCosts();
         Game->addActivity(c);
         this->mission_report_pending = true;
         return;
@@ -1051,7 +1138,7 @@ void SCGameFlow::playMidGame(uint8_t midGameId) {
     if (midgame_file_map.find(midGameId) != midgame_file_map.end()) {
         std::string filepath = midgame_file_map[midGameId];
         if (archive.LoadFromFile(filepath.c_str(), shots)) {
-            midgame->midgames_shots[1] = shots;
+            midgame->setShots(shots);
             for (auto shot : shots) {
                 midgame->resetShot(shot);
             }
@@ -1059,7 +1146,10 @@ void SCGameFlow::playMidGame(uint8_t midGameId) {
             printf("Animation loaded from %s\n", filepath.c_str());
         } else {
             printf("Failed to load animation from %s\n", filepath.c_str());
+            delete midgame;
         }
+    } else {
+        delete midgame;
     }
 }
 
@@ -1077,11 +1167,7 @@ void SCGameFlow::playShowMap(uint8_t mapId) {}
 // Écran d'armement du chargement weapon_loadout_id ; le script attend sa sortie. Sans scène, départ en vol direct.
 void SCGameFlow::playEndMission() {
     printf("GAMEFLOW: WEAPON_LOADOUT %d, ecran d'armement pour %s\n", this->weapon_loadout_id, this->missionToFly != nullptr ? this->missionToFly : "(aucune mission)");
-    if (this->scen != nullptr) {
-        delete this->scen;
-        this->scen = nullptr;
-        this->zones = nullptr;
-    }
+    this->retireScene();
     this->next_miss = 0;
     if (this->gameFlowParser.game.game[this->current_miss]->scen.size() == 0) {
         this->openTest(true, "WEAPON_LOADOUT");
@@ -1119,10 +1205,7 @@ bool SCGameFlow::playFlyMission2(uint8_t flyMissionId) {
 }
 
 void SCGameFlow::lookAtLedger() {
-    this->zones->clear();
-    if (this->scen != nullptr) {
-        delete this->scen;
-    }
+    this->retireScene();
     this->scen = new LedgerScene(&this->optShps, &this->optPals);
 
     this->zones = this->scen->init(
@@ -1133,10 +1216,7 @@ void SCGameFlow::lookAtLedger() {
 }
 
 void SCGameFlow::lookAtKillBoard() {
-    this->zones->clear();
-    if (this->scen != nullptr) {
-        delete this->scen;
-    }
+    this->retireScene();
     this->scen = new KillBoardScene(&this->optShps, &this->optPals);
 
     this->zones = this->scen->init(
@@ -1147,10 +1227,7 @@ void SCGameFlow::lookAtKillBoard() {
 }
 
 void SCGameFlow::viewCatalog() {
-    this->zones->clear();
-    if (this->scen != nullptr) {
-        delete this->scen;
-    }
+    this->retireScene();
     this->scen = new CatalogueScene(&this->optShps, &this->optPals);
 
     this->zones = this->scen->init(

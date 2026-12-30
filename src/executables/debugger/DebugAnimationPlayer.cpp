@@ -74,7 +74,10 @@ static std::string layerIdSuffix(const MIDGAME_LAYER_COMMON &common) {
     return " #" + std::to_string(common.layer_id);
 }
 
-DebugAnimationPlayer::DebugAnimationPlayer() : SCAnimationPlayer() { this->auto_stop = false; }
+DebugAnimationPlayer::DebugAnimationPlayer() : SCAnimationPlayer() {
+    this->auto_stop = false;
+    this->owns_shots = false;
+}
 DebugAnimationPlayer::~DebugAnimationPlayer() {}
 void DebugAnimationPlayer::renderMenu() {
     ImGui::SetMouseCursor(ImGuiMouseCursor_Arrow);

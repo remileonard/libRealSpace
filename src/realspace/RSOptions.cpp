@@ -15,14 +15,65 @@ RSOption::RSOption() {
 
 RSOption::~RSOption() {
     for (auto &it : this->opts) {
-        delete it.second;
+        RSOption::deleteScene(it.second);
     }
     for (auto &it : this->estb) {
-        delete it.second;
+        RSOption::deleteShot(it.second);
     }
     if (this->mark.DATA != nullptr) {
         delete[] this->mark.DATA;
     }
+}
+
+void RSOption::deleteSprite(SPRT *sprite) {
+    if (sprite == nullptr) {
+        return;
+    }
+    delete sprite->label;
+    delete sprite->zone;
+    delete sprite->tune;
+    delete sprite->quad;
+    delete sprite->info;
+    delete sprite->SEQU;
+    delete sprite;
+}
+
+void RSOption::deleteScene(SCEN *scene) {
+    if (scene == nullptr) {
+        return;
+    }
+    delete scene->tune;
+    if (scene->background != nullptr) {
+        delete scene->background->palette;
+        for (auto image : scene->background->images) {
+            delete image;
+        }
+        delete scene->background;
+    }
+    if (scene->foreground != nullptr) {
+        delete scene->foreground->palette;
+        for (auto &sprite : scene->foreground->sprites) {
+            RSOption::deleteSprite(sprite.second);
+        }
+        delete scene->foreground;
+    }
+    for (auto shape : scene->extr) {
+        delete shape;
+    }
+    delete scene;
+}
+
+void RSOption::deleteShot(SHOT *shot) {
+    if (shot == nullptr) {
+        return;
+    }
+    for (auto image : shot->images) {
+        delete image;
+    }
+    for (auto palette : shot->palettes) {
+        delete palette;
+    }
+    delete shot;
 }
 
 void RSOption::InitFromRam(uint8_t *data, size_t size) {
@@ -62,19 +113,22 @@ void RSOption::parseOPTS_SCEN(uint8_t *data, size_t size) {
 }
 
 void RSOption::parseOPTS_SCEN_INFO(uint8_t *data, size_t size) {
-    this->tmpscen->infos.ID = *data++;
-    this->tmpscen->infos.UNKOWN = *data;
+    ByteStream stream(data, size);
+    this->tmpscen->infos.ID = stream.ReadByte();
+    this->tmpscen->infos.UNKOWN = stream.ReadByte();
 }
 
 void RSOption::parseOPTS_SCEN_COLR(uint8_t *data, size_t size) {
-    this->tmpscen->colr.UNKOWN_1 = *data++;
-    this->tmpscen->colr.UNKOWN_2 = *data;
+    ByteStream stream(data, size);
+    this->tmpscen->colr.UNKOWN_1 = stream.ReadByte();
+    this->tmpscen->colr.UNKOWN_2 = stream.ReadByte();
 }
 
 void RSOption::parseOPTS_SCEN_TUNE(uint8_t *data, size_t size) {
     TUNE *tmptune = new TUNE();
-    tmptune->ID = *data++;
-    tmptune->UNKOWN = *data;
+    ByteStream stream(data, size);
+    tmptune->ID = stream.ReadByte();
+    tmptune->UNKOWN = stream.ReadByte();
     this->tmpscen->tune = tmptune;
 }
 
@@ -199,16 +253,16 @@ void RSOption::parseOPTS_SCEN_FORE_SPRT_QUAD(uint8_t *data, size_t size) {
     if (size < 16) {
         return;
     }
-    ByteStream *reader = new ByteStream(data, size);
+    ByteStream reader(data, size);
     QUAD *quad = new QUAD();
-    quad->xa1 = reader->ReadUShort();
-    quad->ya1 = reader->ReadUShort();
-    quad->xb2 = reader->ReadUShort();
-    quad->yb2 = reader->ReadUShort();
-    quad->xa2 = reader->ReadUShort();
-    quad->ya2 = reader->ReadUShort();
-    quad->xb1 = reader->ReadUShort();
-    quad->yb1 = reader->ReadUShort();
+    quad->xa1 = reader.ReadUShort();
+    quad->ya1 = reader.ReadUShort();
+    quad->xb2 = reader.ReadUShort();
+    quad->yb2 = reader.ReadUShort();
+    quad->xa2 = reader.ReadUShort();
+    quad->ya2 = reader.ReadUShort();
+    quad->xb1 = reader.ReadUShort();
+    quad->yb1 = reader.ReadUShort();
 
     quad->xa1 = quad->xa1 == 0 ? 1 : quad->xa1;
     quad->ya1 = quad->ya1 == 200 ? 199 : quad->ya1;
@@ -236,6 +290,7 @@ void RSOption::parseOPTS_SCEN_FORE_SPRT_INFO(uint8_t *data, size_t size) {
     if (size > 3) {
         info->UNKOWN_3 = data[3];
     }
+    this->tmpsprt->info = info;
 }
 
 void RSOption::parseOPTS_SCEN_FORE_SEQU(uint8_t *data, size_t size) {
@@ -254,11 +309,11 @@ void RSOption::parseOPTS_SCEN_FORE_SPRT_RECT(uint8_t *data, size_t size) {
         return;
     }
     OPTION_RECT *zone = new OPTION_RECT();
-    ByteStream *reader = new ByteStream(data, size);
-    zone->X1 = reader->ReadUShort();
-    zone->Y1 = reader->ReadUShort();
-    zone->X2 = reader->ReadUShort();
-    zone->Y2 = reader->ReadUShort();
+    ByteStream reader(data, size);
+    zone->X1 = reader.ReadUShort();
+    zone->Y1 = reader.ReadUShort();
+    zone->X2 = reader.ReadUShort();
+    zone->Y2 = reader.ReadUShort();
 
     this->tmpsprt->zone = zone;
 }
@@ -270,6 +325,7 @@ void RSOption::parseOPTS_SCEN_FORE_SPRT_LABL(uint8_t *data, size_t size) {
     memcpy(label, data, size);
     label[size] = '\0';
     this->tmpsprt->label = new std::string(label);
+    delete[] label;
 }
 
 void RSOption::parseETSB(uint8_t *data, size_t size) {
