@@ -53,6 +53,7 @@ void PSEntity::parseREAL_OBJT_JETP(uint8_t *data, size_t size) {
     handlers["DEST"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_DEST, this, std::placeholders::_1, std::placeholders::_2);
     handlers["SMOK"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_SMOK, this, std::placeholders::_1, std::placeholders::_2);
     handlers["CHLD"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_CHLD, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["GEAR"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_GEAR, this, std::placeholders::_1, std::placeholders::_2);
     handlers["JINF"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_JINF, this, std::placeholders::_1, std::placeholders::_2);
     handlers["DAMG"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_DAMG, this, std::placeholders::_1, std::placeholders::_2);
     handlers["EJEC"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_EJEC, this, std::placeholders::_1, std::placeholders::_2);
@@ -184,6 +185,46 @@ void PSEntity::parseREAL_OBJT_SWPN_DATA(uint8_t *data, size_t size) {
 PSEntity::~PSEntity() {
     for (auto mount : this->turret_mounts) {
         delete mount;
+    }
+    for (auto step : this->gear) {
+        delete step;
+    }
+}
+
+int PSEntity::gearSteps() const {
+    return (int)this->gear.size();
+}
+
+RSEntity *PSEntity::gearModel(int step) const {
+    if (step < 1 || step > this->gearSteps()) {
+        return nullptr;
+    }
+    return this->gear[step - 1]->objct;
+}
+
+void PSEntity::parseREAL_OBJT_JETP_GEAR(uint8_t *data, size_t size) {
+    size_t nb_steps = size / 32;
+    ByteStream bs(data, size);
+    for (size_t i = 0; i < nb_steps; i++) {
+        std::string tmpname = bs.ReadString(8);
+        std::transform(tmpname.begin(), tmpname.end(), tmpname.begin(), ::toupper);
+        CHLD *step = new CHLD();
+        step->name = assetsManager.object_root_path + tmpname + ".IFF";
+        step->x = bs.ReadFixedFloatLE();
+        step->z = bs.ReadFixedFloatLE();
+        step->y = bs.ReadFixedFloatLE();
+        step->pitch = bs.ReadFixedFloatLE();
+        step->roll = bs.ReadFixedFloatLE();
+        step->yaw = bs.ReadFixedFloatLE();
+        PSEntity *objct = new PSEntity();
+        this->children.push_back(objct);
+        TreEntry *entry = assetsManager.GetEntryByName(step->name);
+        if (entry != nullptr) {
+            objct->InitFromRAM(entry->data, entry->size, step->name);
+        }
+        step->objct = objct;
+        this->gear.push_back(step);
+        printf("PSEntity: %s GEAR etape %zu / %zu : %s, %zu sommets\n", this->name.c_str(), i + 1, nb_steps, tmpname.c_str(), objct->NumVertice());
     }
 }
 

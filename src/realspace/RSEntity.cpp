@@ -375,6 +375,20 @@ size_t RSEntity::NumUVs(void) { return this->uvs.size(); }
 
 size_t RSEntity::NumLods(void) { return this->lods.size(); }
 
+int RSEntity::gearSteps() const {
+    if (this->chld.empty()) {
+        return 0;
+    }
+    return (std::min)(5, (int)this->chld.size() - 1);
+}
+
+RSEntity *RSEntity::gearModel(int step) const {
+    if (step < 1 || step > this->gearSteps()) {
+        return nullptr;
+    }
+    return this->chld[step]->objct;
+}
+
 size_t RSEntity::NumTriangles(void) { return this->triangles.size(); }
 
 void RSEntity::AddImage(RSImage *image) { this->images.push_back(image); }

@@ -379,6 +379,8 @@ public:
     size_t NumLods(void);
     // Hook: lets a derived class pick the level of detail by the eye distance of the object origin
     virtual size_t selectLod(size_t requested, float distance) { return requested; }
+    virtual int gearSteps() const;
+    virtual RSEntity *gearModel(int step) const;
     size_t NumTriangles(void);
     inline bool IsPrepared(void) { return this->prepared; }
     BoudingBox *GetBoudingBpx(void);

@@ -1232,8 +1232,9 @@ void R4Renderer::drawModelWithChilds(RSEntity *object, size_t lodLevel, Vector3D
     }
     const r4::Mat4 base = model() * radianPlacement(position, orientation);
     placeModel(object, base);
-    if (wheel_index && (int)object->chld.size() > wheel_index) {
-        placeModel(object->chld[wheel_index]->objct, base);
+    RSEntity *gear = object->gearModel(wheel_index);
+    if (gear != nullptr) {
+        placeModel(gear, base);
     }
     if (thrust > 50 && !object->chld.empty()) {
         const RSEntity::CHLD *c = object->chld[0];

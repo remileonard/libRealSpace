@@ -34,6 +34,9 @@ protected:
     bool all_guns{ false };
     int last_gun_station{ -1 };
     float gun_frame_timer{ 0.0f };
+    float gear_timer{ 0.0f };
+    bool gear_moving{ false };
+    bool gear_out{ false };
     std::vector<float> station_timers;
     int enemy_ai{ 0 };
     int thrust_notch_computed{ -1 };
@@ -71,6 +74,7 @@ protected:
     void updateVelocity() override;
     void rotateAttitude(float pitch_rad, float yaw_rad, float roll_rad, float dt) override;
     void updateGroundPitch(float gain) override;
+    void updateGear(float dt) override;
 
 public:
     void setDifficulty(int player_flight_model, int enemy_intelligence);

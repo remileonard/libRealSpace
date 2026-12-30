@@ -138,6 +138,7 @@ protected:
     virtual float wreckRollRate(float servoStep);
     virtual float groundSteeringSpeed();
     virtual void updateGroundPitch(float gain);
+    virtual void updateGear(float dt);
     void printGearContact(const char *result);
 
     void computeLift() override;

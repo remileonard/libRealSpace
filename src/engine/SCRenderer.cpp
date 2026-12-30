@@ -791,10 +791,9 @@ void SCRenderer::drawModelWithChilds(
         glMultMatrixf((float *)rotation.v);
         
         this->drawModel(object, this->lodLevel);
-        if (wheel_index) {
-            if (object->chld.size() > wheel_index) {
-                this->drawModel(object->chld[wheel_index]->objct, this->lodLevel);
-            }
+        RSEntity *gear = object->gearModel(wheel_index);
+        if (gear != nullptr) {
+            this->drawModel(gear, this->lodLevel);
         }
         if (thrust > 50) {
             if (object->chld.size() > 0) {

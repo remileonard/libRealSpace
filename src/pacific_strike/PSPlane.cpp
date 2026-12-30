@@ -721,6 +721,34 @@ void PSPlane::updateGroundPitch(float gain) {
     this->pitch_speed = (std::clamp)(gap * gain, -tail_wheel_rate, tail_wheel_rate);
 }
 
+void PSPlane::updateGear(float dt) {
+    const float step_seconds = 25.0f / 256.0f;
+    if (!this->gear_moving) {
+        if ((this->wheels != 0) != this->gear_out) {
+            this->gear_moving = true;
+            this->gear_timer = 0.0f;
+        }
+        return;
+    }
+    if (this->gear_timer < step_seconds) {
+        this->gear_timer += dt;
+        return;
+    }
+    this->gear_timer -= step_seconds;
+    const int steps = this->object->entity->gearSteps();
+    if (!this->gear_out && this->wheel_index < steps) {
+        this->wheel_index++;
+        return;
+    }
+    if (this->gear_out && this->wheel_index > 0) {
+        this->wheel_index--;
+        return;
+    }
+    this->gear_moving = false;
+    this->gear_out = !this->gear_out;
+    printf("PSPlane: %s train %s, etape %d / %d\n", this->object->member_name.c_str(), this->gear_out ? "sorti" : "rentre", this->wheel_index, steps);
+}
+
 bool PSPlane::gearContactAllowed() {
     if (this->wrecked) {
         return false;

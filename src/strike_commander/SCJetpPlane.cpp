@@ -896,6 +896,29 @@ void SCJetpPlane::updatePlaneStatus() {
     this->az = this->acceleration.z;
 }
 
+void SCJetpPlane::updateGear(float dt) {
+    (void)dt;
+    if (this->wheels) {
+        this->wheel_anim--;
+        if (this->wheel_anim == 0) {
+            this->wheel_index++;
+            if (this->wheel_index > 5)
+                this->wheel_index = 5;
+            this->wheel_anim = 10;
+        }
+    } else if (this->wheel_index >= 1) {
+        this->wheel_anim--;
+        if (this->wheel_anim == 0) {
+            this->wheel_index--;
+            if (this->wheel_index < 1)
+                this->wheel_index = 0;
+            this->wheel_anim = 10;
+        }
+    } else {
+        this->wheel_index = 0;
+    }
+}
+
 void SCJetpPlane::Simulate() {
     this->updateDamageGains();
     this->updateMass();
@@ -948,25 +971,7 @@ void SCJetpPlane::Simulate() {
     }
     this->fuel = (int)this->fuel_kg;
 
-    if (this->wheels) {
-        this->wheel_anim--;
-        if (this->wheel_anim == 0) {
-            this->wheel_index++;
-            if (this->wheel_index > 5)
-                this->wheel_index = 5;
-            this->wheel_anim = 10;
-        }
-    } else if (this->wheel_index >= 1) {
-        this->wheel_anim--;
-        if (this->wheel_anim == 0) {
-            this->wheel_index--;
-            if (this->wheel_index < 1)
-                this->wheel_index = 0;
-            this->wheel_anim = 10;
-        }
-    } else {
-        this->wheel_index = 0;
-    }
+    this->updateGear(dt);
 
     for (auto sim_obj : this->weaps_object) {
         sim_obj->Simulate(this->tps);

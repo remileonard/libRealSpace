@@ -135,6 +135,9 @@ public:
     // Chunk GARC d'un SWPN (Swpn_LoadModel_B0710) : secteur de tir de la tourelle en degrés, dans le repère de son
     // montage ; un axe dont une borne atteint 180 ou -180 est libre. Gisement positif vers la gauche.
     std::vector<CHLD *> turret_mounts;
+    std::vector<CHLD *> gear;
+    int gearSteps() const override;
+    RSEntity *gearModel(int step) const override;
     ~PSEntity();
     std::string gunner_turret;
     std::string gunner_cockpit;
@@ -156,6 +159,7 @@ protected:
     void parseREAL_OBJT_SWPN_DATA(uint8_t *data, size_t size);
     void parseREAL_OBJT_SWPN_XBRL(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_CHLD(uint8_t *data, size_t size);
+    void parseREAL_OBJT_JETP_GEAR(uint8_t *data, size_t size);
     void parseREAL_OBJT_XMIT(uint8_t *data, size_t size);
     void parseREAL_OBJT_BOMB(uint8_t *data, size_t size);
     void parseREAL_OBJT_MISS(uint8_t *data, size_t size);

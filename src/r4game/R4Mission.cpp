@@ -71,16 +71,15 @@ R4Renderer *activeRenderer() {
 
 } // namespace
 
-// the height of the origin of a plane above the bottom of its body and of its wheels down (the last child of the wheels, as
-// SCPlane::wheel_index at 5): the physics puts its origin on groundlevel
+// the height of the origin of a plane above the bottom of its body and of its wheels down (the last step of the gear): the physics puts its origin on groundlevel
 float clearanceOf(const RSEntity *entity) {
     float lowest = 0.0f;
     for (const Point3D &v : entity->vertices) {
         lowest = std::min(lowest, v.y);
     }
-    const size_t wheels = std::min<size_t>(5, entity->chld.size() > 0 ? entity->chld.size() - 1 : 0);
-    if (wheels > 0 && entity->chld[wheels]->objct != nullptr) {
-        for (const Point3D &v : entity->chld[wheels]->objct->vertices) {
+    const RSEntity *wheels = entity->gearModel(entity->gearSteps());
+    if (wheels != nullptr) {
+        for (const Point3D &v : wheels->vertices) {
             lowest = std::min(lowest, v.y);
         }
     }
@@ -163,6 +162,9 @@ R4Mission::R4Mission(std::string missionName, std::unordered_map<std::string, RS
             entities.push_back(entity);
             for (const RSEntity::CHLD *child : entity->chld) {
                 entities.push_back(child->objct);
+            }
+            for (int step = 1; step <= entity->gearSteps(); step++) {
+                entities.push_back(entity->gearModel(step));
             }
             if (actor->plane != nullptr) {
                 for (SCWeaponLoadoutHardPoint *hp : actor->plane->weaps_load) {
@@ -316,11 +318,7 @@ void R4Mission::updatePlane(PlanePlace &place, SCPlane *plane, SCMissionActors *
         place.node->setMatrix(radianPlacement({plane->x, plane->y, plane->z}, orientation));
     }
 
-    const int wheel = plane->getWheelIndex();
-    RSEntity *wheels = nullptr;
-    if (wheel != 0 && (int)entity->chld.size() > wheel) {
-        wheels = entity->chld[wheel]->objct;
-    }
+    RSEntity *wheels = entity->gearModel(plane->getWheelIndex());
     if (wheels != place.wheel) {
         setModel(*place.wheels, wheels);
         place.wheel = wheels;
