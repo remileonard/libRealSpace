@@ -20,6 +20,7 @@
 #include "../../tactical_operation/TOConvPlayer.h"
 #include "../../tactical_operation/TOGameflow.h"
 #include "../../tactical_operation/TOCredit.h"
+#include "../../tactical_operation/TOState.h"
 #include "../../wings_of_glory/WOGAssetManager.h"
 #include "../../wings_of_glory/WOGConvAssetManager.h"
 #include "../../wings_of_glory/WOGNavMap.h"
@@ -366,6 +367,9 @@ void R4DebugGame::loadGame(Game game) {
 void R4DebugGame::resetState() {
     SCState &state = SCState::getInstance();
     state.Reset();
+    if (this->game_ == Game::TACTICAL_OPERATIONS) {
+        TOState::getInstance().Reset();
+    }
     state.player_callsign = "Debug";
     state.player_name = "Debug Player";
     state.player_firstname = "Debug";
