@@ -5,6 +5,7 @@
 //  The windows of DebugGameFlow (executables/debugger/DebugGameFlow.cpp), with the same content and the same actions.
 //
 #include "R4DebugFlow.h"
+#include "../../pacific_strike/PSGameFlow.h"
 #include "../../pacific_strike/PSState.h"
 #include "../../r4game/R4Screen.h"
 #include "../../wings_of_glory/WOGState.h"
@@ -398,7 +399,127 @@ void R4DebugFlow::uiSceneImages(r4::ui::Context &gui) {
     }
 }
 
+void R4DebugFlow::uiPacificState(r4::ui::Context &gui) {
+    SCState &names = this->flow_->GameState;
+    PSState &state = PSState::getInstance();
+    text(gui, fmt("Player   %s %s (%s)", names.player_firstname.c_str(), names.player_name.c_str(), names.player_callsign.c_str()));
+    text(gui, fmt("Mission  %d", this->flow_->current_miss));
+    text(gui, fmt("Date     month %d, year %d", state.getFlag(PSGameFlow::VAR_MONTH), state.getFlag(PSGameFlow::VAR_YEAR)));
+    text(gui, fmt("Score    %d", state.score));
+    if (gui.treeNode("Pilots")) {
+        std::vector<std::string> headers;
+        headers.push_back("Pilot");
+        headers.push_back("Status");
+        headers.push_back("Air");
+        headers.push_back("Ground");
+        headers.push_back("Ships");
+        gui.beginTable("ps_pilots", headers);
+        for (int i = 0; i < PSState::PILOT_COUNT; i++) {
+            const PSState::PilotRecord &pilot = state.pilots[i];
+            const int16_t status = state.getFlag(PSState::pilotStatusVariable(i));
+            std::string status_text = "-";
+            if (PSState::pilotDeathFlag(i) != 0) {
+                status_text = "available";
+                if (status == PSState::PILOT_KILLED) {
+                    status_text = "killed";
+                } else if (status != PSState::PILOT_AVAILABLE) {
+                    status_text = "away";
+                }
+            }
+            std::vector<std::string> cells;
+            cells.push_back(i == PSState::PILOT_PLAYER ? names.player_callsign : pilot.name);
+            cells.push_back(status_text);
+            cells.push_back(std::to_string(pilot.air));
+            cells.push_back(std::to_string(pilot.ground));
+            cells.push_back(std::to_string(pilot.ships));
+            gui.tableRow(cells);
+        }
+        gui.endTable();
+        gui.treePop();
+    }
+    if (gui.treeNode("Last flight")) {
+        const PSState::FlightReport &report = state.report;
+        if (report.mission_name.empty()) {
+            gui.message("No flight yet");
+        } else {
+            std::string exit_text = "other";
+            switch (report.exit_code) {
+            case PSState::EXIT_LANDED:
+                exit_text = "landed";
+                break;
+            case PSState::EXIT_RESCUED:
+                exit_text = "shot down and rescued";
+                break;
+            case PSState::EXIT_KILLED:
+                exit_text = "killed";
+                break;
+            case PSState::EXIT_ABORTED:
+                exit_text = "aborted";
+                break;
+            default:
+                break;
+            }
+            text(gui, fmt("%s, exit %d (%s), score %d", report.mission_name.c_str(), report.exit_code, exit_text.c_str(), report.score));
+            std::string results;
+            for (int16_t value : report.results) {
+                results += std::to_string(value) + " ";
+            }
+            text(gui, "Results  " + results);
+            for (const PSState::FlightKills &kills : report.kills) {
+                text(gui, fmt("%s: air %d, ground %d, ships %d", kills.player ? "Player" : kills.pilot.c_str(), kills.air, kills.ground, kills.ships));
+            }
+        }
+        gui.treePop();
+    }
+    if (gui.treeNode("Campaign flags")) {
+        struct NamedFlag {
+            uint16_t number;
+            const char *name;
+        };
+        static const NamedFlag FLAGS[] = {
+            {
+                PSState::FLAG_PLAYER_KILLED,
+                "player killed"
+            },
+            {
+                PSState::FLAG_PLAYER_RESCUED,
+                "player rescued"
+            },
+            {
+                PSState::FLAG_MISSION_COMPLETE,
+                "mission complete"
+            },
+            {
+                PSState::FLAG_WINGMAN_KILLED,
+                "wingman killed"
+            },
+            {
+                PSState::FLAG_PLAYER_WOUNDED,
+                "player wounded (Purple Heart)"
+            },
+            {
+                PSState::FLAG_CARRIER_SUNK,
+                "enemy carrier sunk (Medal of Honor)"
+            },
+            {
+                PSState::FLAG_SCORE_MEDAL,
+                "medal earned by the score"
+            }
+        };
+        for (const NamedFlag &flag : FLAGS) {
+            const bool set = state.getFlag(flag.number) != 0;
+            gui.label(fmt("[%d] %s", flag.number, flag.name).c_str(), set ? kActive : kInactive);
+        }
+        gui.treePop();
+    }
+}
+
 void R4DebugFlow::uiGameState(r4::ui::Context &gui) {
+    R4DebugGame *engine = R4DebugGame::current();
+    if (engine != nullptr && engine->game() == R4DebugGame::Game::PACIFIC_STRIKE) {
+        this->uiPacificState(gui);
+        return;
+    }
     SCState &state = this->flow_->GameState;
     if (gui.treeNode("Requierd Flags")) {
         std::map<uint8_t, bool> sorted(state.requierd_flags.begin(), state.requierd_flags.end());

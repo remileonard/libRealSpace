@@ -377,6 +377,49 @@ RSEntity *PSMission::createRunwayEntity(MISN_PART *part) {
     return runway_entity;
 }
 
+void PSMission::applyCampaign(const PSMissionParser::Campaign &campaign) {
+    if (!campaign.present) {
+        printf("PSMission: %s sans chunk CAMP\n", this->mission_name.c_str());
+        return;
+    }
+    if (PSState::getInstance().getFlag(PSState::FLAG_MISSION_EDITED) != 0) {
+        printf("PSMission: drapeau %d pose, chunk CAMP non applique\n", PSState::FLAG_MISSION_EDITED);
+        return;
+    }
+    if (campaign.sets_plane_stock) {
+        for (size_t i = 0; i < campaign.plane_stock.size(); i++) {
+            this->setGameFlag((uint16_t)(PSState::VAR_PLANE_STOCK + i), campaign.plane_stock[i]);
+            printf("PSMission: CAMP, variable %zu = %d\n", PSState::VAR_PLANE_STOCK + i, campaign.plane_stock[i]);
+        }
+    }
+    for (size_t i = 0; i < campaign.wingmen.size(); i++) {
+        this->setGameFlag((uint16_t)(PSState::VAR_WINGMEN + i), campaign.wingmen[i]);
+        printf("PSMission: CAMP, ailier %zu, variable %zu = %d\n", i + 1, PSState::VAR_WINGMEN + i, campaign.wingmen[i]);
+    }
+    this->setGameFlag(PSState::VAR_CAMP_71, campaign.variable_71);
+    printf("PSMission: CAMP, variable %d = %d\n", PSState::VAR_CAMP_71, campaign.variable_71);
+    for (size_t i = 0; i < campaign.variables_150.size(); i++) {
+        this->setGameFlag((uint16_t)(PSState::VAR_CAMP_150 + i), campaign.variables_150[i]);
+        printf("PSMission: CAMP, variable %zu = %d\n", PSState::VAR_CAMP_150 + i, campaign.variables_150[i]);
+    }
+    this->setGameFlag(PSState::FLAG_CAMP_6975, campaign.flag_6975);
+    printf("PSMission: CAMP, drapeau %d = %d\n", PSState::FLAG_CAMP_6975, campaign.flag_6975);
+}
+
+void PSMission::loadLaunchWeapons(const PSLaunchPlan &plan) {
+    RSEntity *entity = this->player->object->entity;
+    entity->weaps.clear();
+    for (const PSLaunchPlan::Load &load : plan.loads) {
+        RSEntity::WEAPS *weapon = new RSEntity::WEAPS();
+        weapon->name = load.name;
+        weapon->nb_weap = load.count;
+        weapon->objct = this->LoadEntity(load.name);
+        entity->addWeapon(weapon);
+    }
+    this->player->plane->InitLoadout();
+    printf("PSMission: %zu armes du depart chargees sur %s\n", plan.loads.size(), this->player->object->member_name.c_str());
+}
+
 // Copie de SCMission::loadMission, avec ce qui change pour Pacific Strike : lecture des scripts (PSMissionParser),
 // terrain compressé et régions de pistes (PSArea), avions (createAiPlane).
 void PSMission::loadMission() {
@@ -384,8 +427,14 @@ void PSMission::loadMission() {
     std::string miss_file_name = Assets.mission_root_path + this->mission_name;
     std::transform(miss_file_name.begin(), miss_file_name.end(), miss_file_name.begin(), ::toupper);
     TreEntry *mission_tre = Assets.GetEntryByName(miss_file_name.c_str());
-    this->mission = new PSMissionParser();
+    PSMissionParser *parser = new PSMissionParser();
+    this->mission = parser;
     this->mission->InitFromRAM(mission_tre->data, mission_tre->size);
+    const PSLaunchPlan &launch_plan = PSState::getInstance().launch_plan;
+    bool launched = launch_plan.active && launch_plan.mission_name == this->mission_name;
+    if (launched) {
+        launch_plan.applyTo(parser);
+    }
 
     TreEntry *intel_tre = Assets.GetEntryByName(Assets.intel_root_path + "INTEL.IFF");
     if (intel_tre != nullptr) {
@@ -416,6 +465,9 @@ void PSMission::loadMission() {
     for (auto &flag : PSState::getInstance().flags) {
         this->mission->mission_data.flags[flag.first] = flag.second;
     }
+    this->setGameFlag(PSState::FLAG_MISSION_COMPLETE, 0);
+    this->setGameFlag(PSState::VAR_SHIP_KILLED, 0);
+    this->applyCampaign(parser->campaign);
     for (auto &area_entity : this->area->objects) {
         area_entity.entity = LoadEntity(area_entity.name);
     }
@@ -509,6 +561,9 @@ void PSMission::loadMission() {
                     this->actors.push_back(actor);
                 } else if (actor->profile != nullptr && cast->actor == "PLAYER") {
                     this->createPlayer(actor);
+                    if (launched) {
+                        this->loadLaunchWeapons(launch_plan);
+                    }
                 } else {
                     this->actors.push_back(actor);
                 }
@@ -810,7 +865,217 @@ bool PSMission::musicIsPunctuation(int tune) {
 }
 
 // World_OnObjectDestroyed_553B6, partie musique.
+void PSMission::setGameFlag(uint16_t number, int16_t value) {
+    PSState &state = PSState::getInstance();
+    state.setFlag(number, value);
+    this->mission->mission_data.flags[number] = state.getFlag(number);
+}
+
+bool PSMission::countsAsKill(EntityType type) {
+    switch (type) {
+    case EntityType::ornt:
+    case EntityType::jet:
+    case EntityType::swpn:
+    case EntityType::ground:
+    case EntityType::xmit:
+    case EntityType::ship:
+    case EntityType::carr:
+        return true;
+    default:
+        return false;
+    }
+}
+
+int PSMission::killPoints(SCMissionActors *actor) {
+    EntityType type = actor->object->entity->entity_type;
+    bool ally = actor->team_id == 1;
+    bool enemy = actor->team_id == 255;
+    if (type == EntityType::ship || type == EntityType::carr) {
+        int points = 50;
+        switch (static_cast<PSEntity *>(actor->object->entity)->kind) {
+        case PS_KIND_CARRIERS:
+            points = 1000;
+            break;
+        case PS_KIND_BATTLESHIPS:
+            points = 800;
+            break;
+        case PS_KIND_LIGHT_SHIPS:
+            points = 400;
+            break;
+        case PS_KIND_TRANSPORTS:
+            points = 200;
+            break;
+        case PS_KIND_CRUISERS:
+            points = 600;
+            break;
+        default:
+            break;
+        }
+        if (ally) {
+            return -3 * points;
+        }
+        return enemy ? points : 0;
+    }
+    if (type == EntityType::jet) {
+        if (ally) {
+            return -150;
+        }
+        return enemy ? 70 : 0;
+    }
+    if (type == EntityType::ornt) {
+        if (ally) {
+            return -100;
+        }
+        return enemy ? 50 : 20;
+    }
+    if (type == EntityType::swpn || type == EntityType::xmit) {
+        if (ally) {
+            return -100;
+        }
+        return enemy ? 50 : 25;
+    }
+    return 0;
+}
+
+float PSMission::optionsFactor() {
+    PSState &state = PSState::getInstance();
+    int factor = 256;
+    if (state.flightOption(PSState::OPTION_MIDAIR_COLLISIONS, false) == 0) {
+        factor -= 7;
+    }
+    if (state.flightOption(PSState::OPTION_UNLIMITED_AMMO, false) != 0) {
+        factor -= 76;
+    }
+    if (state.flightOption(PSState::OPTION_EASY_GUN_HITS, false) != 0) {
+        factor -= 12;
+    }
+    int enemy_ai = state.flightOption(PSState::OPTION_ENEMY_AI, true);
+    if (enemy_ai == 1) {
+        factor -= 25;
+    } else if (enemy_ai == 2) {
+        factor -= 51;
+    }
+    int flight_model = state.flightOption(PSState::OPTION_FLIGHT_MODEL, true);
+    if (flight_model == 1) {
+        factor -= 25;
+    } else if (flight_model == 2) {
+        factor -= 51;
+    }
+    if (state.flightOption(PSState::OPTION_PALETTE_EFFECTS, false) == 0) {
+        factor -= 5;
+    }
+    if (state.flightOption(PSState::OPTION_UNNAMED_49, false) == 0) {
+        factor -= 2;
+    }
+    return (float)(std::max)(factor, 0) / 256.0f;
+}
+
+void PSMission::markKilledPilot(SCMissionActors *actor) {
+    int pilot = PSState::getInstance().pilotIndex(actor->actor_name);
+    uint16_t death_flag = PSState::pilotDeathFlag(pilot);
+    if (death_flag == 0) {
+        return;
+    }
+    this->setGameFlag(PSState::pilotStatusVariable(pilot), PSState::PILOT_KILLED);
+    this->setGameFlag(death_flag, 1);
+    this->setGameFlag(PSState::FLAG_WINGMAN_KILLED, 1);
+    printf("PSMission: %s tue en vol, variable %d = %d, drapeaux %d et %d poses\n", actor->actor_name.c_str(), PSState::pilotStatusVariable(pilot), PSState::PILOT_KILLED, death_flag, PSState::FLAG_WINGMAN_KILLED);
+}
+
+void PSMission::countDestroyed(SCMissionActors *actor) {
+    if (actor == this->player || actor->object == nullptr || actor->object->entity == nullptr) {
+        return;
+    }
+    EntityType type = actor->object->entity->entity_type;
+    if (!countsAsKill(type)) {
+        return;
+    }
+    if (actor->plane != nullptr && !actor->plane->ejected) {
+        this->markKilledPilot(actor);
+    }
+    SCMissionActors *killer = actor->last_hit_by;
+    if (killer == nullptr) {
+        return;
+    }
+    bool in_team = std::find(this->team.begin(), this->team.end(), killer) != this->team.end();
+    if (in_team && killer->team_id != actor->team_id) {
+        PSState::FlightKills &kills = this->flight_kills[killer];
+        if (type == EntityType::jet) {
+            kills.air++;
+        } else if (type == EntityType::ship || type == EntityType::carr) {
+            kills.ships++;
+        } else {
+            kills.ground++;
+        }
+        printf("PSMission: victoire de %s sur %s#%d, %d air %d sol %d navires\n", killer->actor_name.c_str(), actor->actor_name.c_str(), actor->actor_id, kills.air, kills.ground, kills.ships);
+    }
+    if (killer != this->player) {
+        return;
+    }
+    int points = killPoints(actor);
+    float factor = optionsFactor();
+    this->flight_score += (float)points * factor;
+    printf("PSMission: %s#%d (camp %d) detruit par le joueur, %d points x %.3f, score du vol %.0f\n", actor->actor_name.c_str(), actor->actor_id, actor->team_id, points, factor, this->flight_score);
+    if (type == EntityType::carr && actor->team_id == 255 && PSState::getInstance().getFlag(PSState::FLAG_CARRIER_MEDAL_GIVEN) == 0) {
+        this->setGameFlag(PSState::FLAG_CARRIER_SUNK, 1);
+        printf("PSMission: porte-avions ennemi coule par le joueur, drapeau %d pose\n", PSState::FLAG_CARRIER_SUNK);
+    }
+}
+
+void PSMission::playerEjected(int wound) {
+    this->flight_score -= 150.0f;
+    printf("PSMission: ejection du joueur, blessure %d %%, score du vol %.0f\n", wound, this->flight_score);
+    if (wound > 0 && PSState::getInstance().getFlag(PSState::FLAG_WOUND_MEDAL_GIVEN) == 0) {
+        this->setGameFlag(PSState::FLAG_PLAYER_WOUNDED, 1);
+        printf("PSMission: joueur blesse, drapeau %d pose\n", PSState::FLAG_PLAYER_WOUNDED);
+    }
+}
+
+MissionReport PSMission::buildReport(const std::string &report_name) {
+    PSState &state = PSState::getInstance();
+    PSState::FlightReport &flight = state.report;
+    flight = PSState::FlightReport();
+    flight.exit_code = this->exit_code;
+    flight.mission_name = report_name;
+    for (size_t i = 0; i < flight.results.size(); i++) {
+        auto found = this->gameflow_registers.find((uint16_t)i);
+        if (found != this->gameflow_registers.end()) {
+            flight.results[i] = found->second;
+        }
+    }
+    for (auto member : this->team) {
+        PSState::FlightKills kills = this->flight_kills[member];
+        kills.pilot = member->actor_name;
+        kills.player = member == this->player;
+        flight.kills.push_back(kills);
+        printf("PSMission: compte rendu, %s, %d air %d sol %d navires, detruit %d\n", kills.pilot.c_str(), kills.air, kills.ground, kills.ships, member->object->alive ? 0 : 1);
+    }
+    if (std::find(this->team.begin(), this->team.end(), this->player) == this->team.end()) {
+        printf("PSMission: le joueur n'est pas dans TEAM (%zu participants)\n", this->team.size());
+    }
+    uint16_t victory_flag = (uint16_t)(256 + state.getFlag(PSState::VAR_VICTORY_FLAG));
+    bool victory = state.getFlag(victory_flag) != 0;
+    if (victory) {
+        this->flight_score += 350.0f;
+    }
+    bool complete = state.getFlag(PSState::FLAG_MISSION_COMPLETE) != 0;
+    bool penalty = flight.results[7] != 0 || !complete;
+    if (penalty) {
+        this->flight_score -= 100.0f;
+    }
+    flight.score = (int)(std::max)(this->flight_score, 0.0f);
+    if (flight.exit_code == PSState::EXIT_KILLED) {
+        this->setGameFlag(PSState::FLAG_PLAYER_KILLED, 1);
+    }
+    printf("PSMission: compte rendu de %s, sortie %d, drapeau %d = %d (+350), mission menee a son terme %d, penalite %d (-100), score %d\n", report_name.c_str(), flight.exit_code, victory_flag, victory ? 1 : 0, complete ? 1 : 0, penalty ? 1 : 0, flight.score);
+    MissionReport report;
+    report.exit_code = flight.exit_code;
+    report.mission_name = report_name;
+    return report;
+}
+
 void PSMission::onActorDestroyed(SCMissionActors *actor) {
+    this->countDestroyed(actor);
     SCPlane *player_plane = this->player->plane;
     if (actor == this->player || player_plane->crached || !this->player->object->alive) {
         return;

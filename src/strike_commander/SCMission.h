@@ -237,7 +237,7 @@ public:
     RSEntity * LoadEntity(std::string name);
     void setExitCode(uint8_t code, const char *reason);
     void takeTeamWeaponsFromStock(bool take_from_stock);
-    MissionReport buildReport(const std::string &report_name);
+    virtual MissionReport buildReport(const std::string &report_name);
     uint32_t tps{0};
     float scene_wait_timer{0.0f};
 };

@@ -182,7 +182,7 @@ protected:
     void closeFlightOptions();
     void renderFlightOptions();
     void stopAllSounds(const char *reason);
-    void endMission();
+    virtual void endMission();
     void restartMission();
     void updateEndPanel(SCFlightOptions::ExitMode mode);
 

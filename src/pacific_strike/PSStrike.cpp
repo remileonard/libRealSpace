@@ -517,3 +517,29 @@ void PSStrike::placePlayerOnGround() {
         this->player_plane->SetWheel();
     }
 }
+
+void PSStrike::keyEject() {
+    if (this->player_plane->ejected) {
+        return;
+    }
+    SCStrike::keyEject();
+    PSMission *mission = dynamic_cast<PSMission *>(this->current_mission);
+    PSPlane *plane = dynamic_cast<PSPlane *>(this->player_plane);
+    mission->playerEjected(plane->systemDamagePercent("PLAYER"));
+}
+
+void PSStrike::endMission() {
+    if (this->current_mission->exit_code == 0) {
+        uint8_t code = PSState::EXIT_LANDED;
+        const char *reason = "fin de mission demandee";
+        if (this->player_plane->ejected) {
+            code = PSState::EXIT_RESCUED;
+            reason = "joueur ejecte et recupere";
+        } else if (this->isPlayerKilled()) {
+            code = PSState::EXIT_KILLED;
+            reason = "joueur tue";
+        }
+        this->current_mission->setExitCode(code, reason);
+    }
+    this->stopAllSounds("fin de mission demandee");
+}

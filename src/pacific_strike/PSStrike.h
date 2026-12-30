@@ -14,6 +14,8 @@ public:
     SCVirtualCockpit *createVirtualCockpit(SCCockpit *cockpit) override;
     void firePrimary() override;
     void selectNextWeapon() override;
+    void keyEject() override;
+    void endMission() override;
     void selectFirstWeapon();
     void placePlayerOnGround();
     SCMission *createMission(char const *missionName) override;

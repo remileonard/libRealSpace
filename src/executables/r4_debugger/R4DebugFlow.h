@@ -37,6 +37,7 @@ private:
     void uiRequiredFlags(r4::ui::Context &gui, std::vector<REQU *> *requ);
     void uiSceneImages(r4::ui::Context &gui);
     void uiGameState(r4::ui::Context &gui);
+    void uiPacificState(r4::ui::Context &gui);
     void uiGameVariables(r4::ui::Context &gui);
     void uiContent(r4::ui::Context &gui);
     void uiLoadMiss(r4::ui::Context &gui);

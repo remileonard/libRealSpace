@@ -1,0 +1,21 @@
+#pragma once
+#include "../strike_commander/precomp.h"
+
+class PSStringParser {
+public:
+    std::vector<std::string> months;
+    std::vector<std::string> places;
+    std::vector<std::string> planes;
+    std::vector<std::string> weapons;
+    void InitFromRam(uint8_t *data, size_t size);
+
+private:
+    static const size_t TEXT_LENGTH = 20;
+    static const size_t SHORT_NAME_LENGTH = 8;
+    void parseSTRN(uint8_t *data, size_t size);
+    void parseSTRN_DATE(uint8_t *data, size_t size);
+    void parseSTRN_PLAC(uint8_t *data, size_t size);
+    void parseSTRN_FPLN(uint8_t *data, size_t size);
+    void parseSTRN_WPID(uint8_t *data, size_t size);
+    static void readTexts(uint8_t *data, size_t size, size_t length, std::vector<std::string> &texts);
+};

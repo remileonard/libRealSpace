@@ -16,6 +16,8 @@ protected:
 
 public:
     void autoSave(void) override;
+    void applyMissionReport(void) override;
+    void chargeFlightCosts(void) override;
     // Commandes propres à Pacific Strike (noms proposés dans l'analyse).
     enum PSGameflowCommand : uint8_t {
         PS_PLAY_ENDING = 2,
@@ -34,9 +36,13 @@ public:
         PS_RESTORE_MISSION_INDEX = 41
     };
     // Drapeaux de PSState qui portent une valeur (§ 2 et § 3.4).
+    static const uint16_t VAR_DAY = 81;
     static const uint16_t VAR_MONTH = 82;
     static const uint16_t VAR_YEAR = 83;
+    static const uint16_t VAR_PLACE = 86;
     static const uint16_t VAR_SAVED_MISSION = 130;
+
+    static const uint8_t MISSION_AFTER_AIRFIELD = 1;
 
     PSGameFlow();
     ~PSGameFlow();
@@ -49,6 +55,7 @@ public:
 protected:
     // [partie+1382], posé par SET_BYTE_1382 ; rôle non établi.
     uint8_t byte_1382{ 0 };
+    bool travel_skipped{ false };
 
     void opPlayScene(EFCT *instruction);
     void opPlayEnding(EFCT *instruction);
@@ -71,4 +78,8 @@ protected:
     void opSaveMissionIndex(EFCT *instruction);
     void opRestoreMissionIndex(EFCT *instruction);
     void setDate(int total_months);
+    void playDeckReturn(void);
+    void playFuneral(void);
+    void playTravel(int map_id);
+    void playDeckLaunch(void);
 };
