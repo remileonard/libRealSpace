@@ -359,7 +359,7 @@ void PSProg::opActivateObj(const PROG &instruction) {
         } else if (part->area_id < this->mission->mission->mission_data.areas.size()) {
             part->position += this->mission->mission->mission_data.areas[part->area_id]->position;
         }
-        float ground_y = this->mission->area->getY(part->position.x, part->position.z);
+        float ground_y = this->mission->groundUnder(target);
         if (part->position.y < ground_y) {
             part->position.y = ground_y;
         } else if (target->plane != nullptr && part->speed != 0) {

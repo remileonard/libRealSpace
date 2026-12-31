@@ -17,7 +17,7 @@ public:
     void keyEject() override;
     void endMission() override;
     void selectFirstWeapon();
-    void placePlayerOnGround();
+    void placePlayer() override;
     SCMission *createMission(char const *missionName) override;
     SCFlightOptions *createFlightOptions() override;
     void refreshFlightSettings() override;
@@ -38,6 +38,8 @@ public:
     void keyViewTarget() override;
     void keyLookForward() override;
     void afterCameraPlaced() override;
+    void renderWorld() override;
+    void renderLandingOfficers();
     void afterCockpitSceneRendered() override;
     PSMissionActorsTurret *gunnerTurret();
     void leaveTurret();

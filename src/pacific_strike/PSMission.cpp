@@ -402,6 +402,14 @@ SCPlane *PSMission::createPlane(MISN_PART *part) {
     return new PSPlane(this->area, part);
 }
 
+// Un navire se pose sur l'eau, jamais sur son propre pont.
+float PSMission::groundUnder(SCMissionActors *actor) {
+    if (isShip(actor)) {
+        return this->area->RSArea::getY(actor->object->position.x, actor->object->position.z);
+    }
+    return SCMission::groundUnder(actor);
+}
+
 // Avion d'un objet de mission : copie de SCMission::createAiPlane, avec un PSPlane.
 void PSMission::createAiPlane(SCMissionActors *actor) {
     MISN_PART *part = actor->object;

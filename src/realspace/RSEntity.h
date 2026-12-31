@@ -472,7 +472,7 @@ protected:
     void parseREAL_OBJT_JETP_WEAP_HPTS(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_WEAP_DAMG(uint8_t *data, size_t size);
     void parseREAL_OBJT_EXTE(uint8_t *data, size_t size);
-    void parseREAL_APPR(uint8_t *data, size_t size);
+    virtual void parseREAL_APPR(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY_INFO(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY_AINF(uint8_t *data, size_t size);

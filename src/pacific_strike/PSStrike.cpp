@@ -25,7 +25,6 @@ void PSStrike::setMission(char const *missionName) {
     Mixer.stopMusic();
     this->manned_turret = nullptr;
     SCStrike::setMission(missionName);
-    this->placePlayerOnGround();
     this->selectFirstWeapon();
     this->current_mission->startMusic();
     printf("PSStrike: mission %s, musique %d\n", missionName, this->current_mission->mission->mission_data.tune + 1);
@@ -460,6 +459,20 @@ void PSStrike::afterCameraPlaced() {
     this->camera->lookAt(&aim, &up);
 }
 
+void PSStrike::renderWorld() {
+    SCStrike::renderWorld();
+    this->renderLandingOfficers();
+}
+
+void PSStrike::renderLandingOfficers() {
+    for (auto actor : this->current_mission->actors) {
+        PSMissionActorsShip *ship = dynamic_cast<PSMissionActorsShip *>(actor);
+        if (ship != nullptr && ship->officer != nullptr) {
+            ship->officer->render();
+        }
+    }
+}
+
 void PSStrike::afterCockpitSceneRendered() {
     PSCockpitDef *seat = static_cast<PSCockpit *>(this->cockpit)->gunnerSeat();
     if (this->manned_turret == nullptr || seat == nullptr || seat->REAL.OBJS == nullptr) {
@@ -541,21 +554,25 @@ void PSStrike::afterInput() {
     }
 }
 
-// Joueur parti à l'arrêt (vitesse 0 dans son PART) : posé sur le sol sous lui, pont d'un porte-avions compris, train
-// sorti et manette à 0. SCStrike::setMission ne connaît que le terrain et le fait partir en vol.
-void PSStrike::placePlayerOnGround() {
+// Joueur à l'arrêt (vitesse 0 dans son PART) : les scènes de départ placent d'abord les navires, puis l'avion est posé sur
+// le sol sous lui, pont d'un porte-avions compris, train sorti et manette à 0. Les autres départs sont ceux de SCStrike.
+void PSStrike::placePlayer() {
     MISN_PART *part = this->current_mission->player->object;
     if (part->speed != 0) {
+        SCStrike::placePlayer();
         return;
     }
-    float ground = this->area->getY(this->player_plane->x, this->player_plane->z);
-    printf("PSStrike: joueur a l'arret, altitude %.1f, sol %.1f\n", this->player_plane->y, ground);
-    if (fabsf(ground - this->player_plane->y) > 10.0f) {
+    MessageBus::getInstance().processEvents();
+    float rest = this->area->getY(this->player_plane->x, this->player_plane->z) + this->player_plane->ground_clearance;
+    if (fabsf(rest - this->player_plane->y) > 10.0f) {
+        printf("PSStrike: joueur a l'arret, altitude %.1f, trop loin du sol %.1f : depart en vol\n", this->player_plane->y, rest);
+        SCStrike::placePlayer();
         return;
     }
-    this->player_plane->y = ground;
-    part->position.y = ground;
-    this->new_position.y = ground;
+    printf("PSStrike: joueur pose a l'arret, altitude du fichier %.1f, altitude posee %.1f\n", this->player_plane->y, rest);
+    this->player_plane->y = rest;
+    part->position.y = rest;
+    this->new_position.y = rest;
     this->player_plane->on_ground = true;
     this->player_plane->SetThrottle(0);
     this->player_plane->vz = 0;

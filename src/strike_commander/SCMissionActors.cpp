@@ -238,7 +238,7 @@ bool SCMissionActors::activateTarget(uint8_t arg) {
                 }
                 actor->object->position += correction;
             }
-            float ground_y = this->mission->area->getY(actor->object->position.x, actor->object->position.z);
+            float ground_y = this->mission->groundUnder(actor);
             if (actor->object->position.y < ground_y) {
                 actor->object->position.y = ground_y;
             } else {

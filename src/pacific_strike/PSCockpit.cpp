@@ -554,7 +554,10 @@ std::vector<SCMissionActors *> PSCockpit::commReceivers() {
         if (receivers.size() >= 8) {
             break;
         }
-        if (actor == player || actor->plane == nullptr || actor->is_destroyed || !actor->is_active) {
+        if (actor == player || actor->is_destroyed || !actor->is_active) {
+            continue;
+        }
+        if (actor->plane == nullptr && actor->object->entity->entity_type != EntityType::carr) {
             continue;
         }
         if (actor->team_id != player->team_id || actor->profile == nullptr || actor->profile->radi.opts.empty()) {
@@ -569,7 +572,9 @@ bool PSCockpit::commOptionAvailable(char ask, SCMissionActors *receiver) {
     SCMissionActors *player = this->current_mission->player;
     PSBrain *brain = dynamic_cast<PSBrain *>(receiver->brain);
     bool airborne = !this->player_plane->on_ground;
-    float distance = (this->player_plane->position - receiver->plane->position).Length();
+    Vector3D receiver_position = receiver->plane != nullptr ? receiver->plane->position : receiver->object->position;
+    float distance = (this->player_plane->position - receiver_position).Length();
+    bool carrier = receiver->object->entity->entity_type == EntityType::carr;
     switch (ask) {
         case 'd':
             return true;
@@ -592,7 +597,7 @@ bool PSCockpit::commOptionAvailable(char ask, SCMissionActors *receiver) {
         case 'm':
             return !receiver->talkative;
         case 'n':
-            return airborne && distance < 5000.0f;
+            return !carrier && airborne && distance < 5000.0f;
         default:
             return false;
     }

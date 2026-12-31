@@ -788,15 +788,60 @@ void PSPlane::updateGear(float dt) {
     printf("PSPlane: %s train %s, etape %d / %d\n", this->object->member_name.c_str(), this->gear_out ? "sorti" : "rentre", this->wheel_index, steps);
 }
 
+// Sur un pont, l'avion du joueur doit avoir le train sorti, et une inclinaison et un tangage dans les limites de son modèle de
+// vol (Landing_CheckTouchdown_B1790) ; Easy Landings les saute.
 bool PSPlane::gearContactAllowed() {
     if (this->wrecked) {
         return false;
     }
     float deck = 0.0f;
-    if (static_cast<PSArea *>(this->area)->carrierDeckAt(this->x, this->z, deck)) {
+    if (!static_cast<PSArea *>(this->area)->carrierDeckAt(this->x, this->z, deck)) {
+        return SCJetpPlane::gearContactAllowed();
+    }
+    if (!this->isPlayerPlane() || this->easy_landing) {
         return true;
     }
-    return SCJetpPlane::gearContactAllowed();
+    if (this->wheels == 0) {
+        return false;
+    }
+    if (fabsf(signedDegrees(this->roll)) >= this->ground_max_bank_deg) {
+        return false;
+    }
+    float nose = signedDegrees(this->pitch);
+    return nose < this->ground_max_nose_up_deg && nose > -(this->ground_max_nose_down_deg + WIRE_NOSE_DOWN_MARGIN);
+}
+
+void PSPlane::checkStatus() {
+    SCJetpPlane::checkStatus();
+    if (!this->isPlayerPlane()) {
+        return;
+    }
+    if (!this->wire_armed) {
+        if (!this->on_ground && this->y > this->groundlevel + WIRE_ARM_HEIGHT) {
+            this->wire_armed = true;
+            printf("PSPlane: %s, cables d'arret actifs\n", this->object->member_name.c_str());
+        }
+        return;
+    }
+    if (this->on_ground && !this->crached) {
+        this->catchWire();
+    }
+}
+
+// L'avion posé près des câbles est ramené à 6 m/s le long de son nez ; les câbles se réarment en vol.
+void PSPlane::catchWire() {
+    SCMissionActors *carrier = static_cast<PSArea *>(this->area)->carrierWireAt(Vector3D(this->x, this->y, this->z), this->pilot->team_id);
+    if (carrier == nullptr) {
+        return;
+    }
+    float speed = this->velocity.Length();
+    Vector3D nose(-this->attitude.v[2][0], -this->attitude.v[2][1], -this->attitude.v[2][2]);
+    this->velocity = nose * WIRE_SPEED;
+    this->vx = 0.0f;
+    this->vy = 0.0f;
+    this->vz = -WIRE_SPEED;
+    this->wire_armed = false;
+    printf("PSPlane: %s accroche un cable de %s#%d, vitesse %.1f -> %.1f m/s\n", this->object->member_name.c_str(), carrier->actor_name.c_str(), carrier->actor_id, speed, WIRE_SPEED);
 }
 
 bool PSPlane::keepsLiftWhenWrecked() {

@@ -1481,6 +1481,10 @@ float SCMission::minAirSpeed(SCPlane *plane) {
     return SCMission::kMinAirSpeed;
 }
 
+float SCMission::groundUnder(SCMissionActors *actor) {
+    return this->area->getY(actor->object->position.x, actor->object->position.z);
+}
+
 void SCMission::placeRelativeToPlayer(SCMissionActors *actor) {
     if (this->player == nullptr || this->player->plane == nullptr) {
         return;

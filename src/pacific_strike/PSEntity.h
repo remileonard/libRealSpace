@@ -120,6 +120,18 @@ public:
     float deck_value_2{ 0.0f };
     Vector3D deck_point_a;
     Vector3D deck_point_b;
+    // Chunk LSOD de l'officier d'appontage (repère du navire : x = droite, y = haut, z = arrière) : écarts tolérés de pente et
+    // de cap, distance où il passe de l'un à l'autre, direction de l'approche vue des câbles, place sur le pont.
+    struct LandingOfficerData {
+        float glide_deg{ 0.0f };
+        float heading_deg{ 0.0f };
+        float range{ 0.0f };
+        Vector3D path;
+        Vector3D stand;
+    };
+    LandingOfficerData officer_data;
+    bool deckSurface(float x, float z, float &height);
+    static bool faceHeight(const Point3D &a, const Point3D &b, const Point3D &c, float x, float z, float &height);
     static PSWeaponId weaponId(RSEntity *weapon);
     void loadWeaponLoad(uint8_t *data, size_t size) override;
     // Chunk THRS de Pacific Strike (19 octets, AircraftDynamics_ReadThrustChunk_B81AC) : puissance du moteur (ch),
@@ -169,6 +181,8 @@ protected:
     void parseREAL_OBJT_OMOB(uint8_t *data, size_t size);
     void parseREAL_OBJT_SMKG(uint8_t *data, size_t size);
     void parseREAL_OBJT_LSON(uint8_t *data, size_t size);
+    void parseREAL_OBJT_LSON_LSOD(uint8_t *data, size_t size);
+    void parseREAL_APPR(uint8_t *data, size_t size) override;
     void parseREAL_OBJT_EJEC(uint8_t *data, size_t size);
     void parseREAL_OBJT_SHIP(uint8_t *data, size_t size);
     void parseREAL_OBJT_CARR(uint8_t *data, size_t size);

@@ -15,6 +15,7 @@ public:
     void loadForPlanning(const std::string &name);
     void update() override;
     void createAiPlane(SCMissionActors *actor) override;
+    float groundUnder(SCMissionActors *actor) override;
     SCPlane *createPlane(MISN_PART *part) override;
     void finishScenes() override;
     MissionReport buildReport(const std::string &report_name) override;

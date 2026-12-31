@@ -83,7 +83,7 @@ void SCMissionScene::spawnCast() {
                                 actor->object->position += sc_mission->mission->mission_data.areas[actor->object->area_id]->position;
                             }
                             printf("SCENE: objet %d place en (%.1f, %.1f, %.1f), zone %d, placement %d\n", actor->actor_id, actor->object->position.x, actor->object->position.y, actor->object->position.z, actor->object->area_id, actor->object->placement);
-                            float ground_y = sc_mission->area->getY(actor->object->position.x, actor->object->position.z);
+                            float ground_y = sc_mission->groundUnder(actor);
                             
                             if (actor->plane != nullptr) {
                                 actor->plane->on_ground = false;

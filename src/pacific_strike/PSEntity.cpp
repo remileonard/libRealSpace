@@ -363,13 +363,46 @@ void PSEntity::parseREAL_OBJT_SMKG(uint8_t *data, size_t size) {
     lexer.InitFromRAM(data, size, handlers);
 }
 
-// Seul KIND est lu.
 void PSEntity::parseREAL_OBJT_LSON(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
     this->entity_type = EntityType::lson;
     std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
+    handlers["LSOD"] = std::bind(&PSEntity::parseREAL_OBJT_LSON_LSOD, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
     handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+
+// 9 entiers en 24.8 ; un point du fichier (c0, c1, c2) se lit x = c0, y = c2, z = -c1. La direction de l'approche est écrite vers
+// l'avant (c1 = 500) alors que l'avion arrive par l'arrière : z = c1.
+void PSEntity::parseREAL_OBJT_LSON_LSOD(uint8_t *data, size_t size) {
+    if (size < 36) {
+        return;
+    }
+    ByteStream bs(data, size);
+    this->officer_data.glide_deg = bs.ReadFixedFloatLE();
+    this->officer_data.heading_deg = bs.ReadFixedFloatLE();
+    this->officer_data.range = bs.ReadFixedFloatLE();
+    float path0 = bs.ReadFixedFloatLE();
+    float path1 = bs.ReadFixedFloatLE();
+    float path2 = bs.ReadFixedFloatLE();
+    this->officer_data.path = Vector3D(path0, path2, path1);
+    float stand0 = bs.ReadFixedFloatLE();
+    float stand1 = bs.ReadFixedFloatLE();
+    float stand2 = bs.ReadFixedFloatLE();
+    this->officer_data.stand = Vector3D(stand0, stand2, -stand1);
+    printf("PSEntity: %s LSOD pente %.1f deg, cap %.1f deg, distance %.0f m, approche (%.0f, %.0f, %.0f), place (%.0f, %.0f, %.0f)\n", this->name.c_str(), this->officer_data.glide_deg, this->officer_data.heading_deg, this->officer_data.range, this->officer_data.path.x, this->officer_data.path.y, this->officer_data.path.z, this->officer_data.stand.x, this->officer_data.stand.y, this->officer_data.stand.z);
+}
+
+// Les images de l'officier sont dans un FORM FLAT, lu comme un FORM ANIM.
+void PSEntity::parseREAL_APPR(uint8_t *data, size_t size) {
+    RSEntity::parseREAL_APPR(data, size);
+    if (this->entity_type != EntityType::lson) {
+        return;
+    }
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
+    handlers["FLAT"] = std::bind(&PSEntity::parseREAL_APPR_ANIM, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 
@@ -452,7 +485,61 @@ void PSEntity::parseREAL_OBJT_CARR_CARD(uint8_t *data, size_t size) {
     printf("PSEntity: %s CARD pont a %.1f m, valeur 2 %.1f, point A (%.1f, %.1f, %.1f), point B (%.1f, %.1f, %.1f)\n", this->name.c_str(), this->deck_height, this->deck_value_2, this->deck_point_a.x, this->deck_point_a.y, this->deck_point_a.z, this->deck_point_b.x, this->deck_point_b.y, this->deck_point_b.z);
 }
 
-// Le chunk LSOD n'est pas lu.
+// Hauteur du triangle à la verticale du point (x, z) ; faux si le point est en dehors.
+bool PSEntity::faceHeight(const Point3D &a, const Point3D &b, const Point3D &c, float x, float z, float &height) {
+    const float flat = 0.0001f;
+    const float edge = -0.0001f;
+    float area = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+    if (fabsf(area) < flat) {
+        return false;
+    }
+    float part_a = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / area;
+    float part_b = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / area;
+    float part_c = 1.0f - part_a - part_b;
+    if (part_a < edge || part_b < edge || part_c < edge) {
+        return false;
+    }
+    height = part_a * a.y + part_b * b.y + part_c * c.y;
+    return true;
+}
+
+// Surface du pont au point (x, z) du modèle : la face la plus haute du niveau de détail le plus fin qui ne dépasse pas
+// l'altitude du chunk CARD (l'îlot est au-dessus).
+bool PSEntity::deckSurface(float x, float z, float &height) {
+    if (this->lods.empty()) {
+        return false;
+    }
+    bool found = false;
+    const Lod &lod = this->lods[0];
+    for (int i = 0; i < lod.numTriangles; i++) {
+        auto attr = this->attrs.find(lod.triangleIDs[i]);
+        if (attr == this->attrs.end()) {
+            continue;
+        }
+        uint16_t id = attr->second->id;
+        float face = 0.0f;
+        bool under = false;
+        if (attr->second->type == 'T') {
+            const Triangle &triangle = this->triangles[id];
+            under = faceHeight(this->vertices[triangle.ids[0]], this->vertices[triangle.ids[1]], this->vertices[triangle.ids[2]], x, z, face);
+        } else if (attr->second->type == 'Q') {
+            const Quads *quad = this->quads[id];
+            under = faceHeight(this->vertices[quad->ids[0]], this->vertices[quad->ids[1]], this->vertices[quad->ids[2]], x, z, face);
+            if (!under) {
+                under = faceHeight(this->vertices[quad->ids[0]], this->vertices[quad->ids[2]], this->vertices[quad->ids[3]], x, z, face);
+            }
+        }
+        if (!under || face > this->deck_height) {
+            continue;
+        }
+        if (!found || face > height) {
+            height = face;
+        }
+        found = true;
+    }
+    return found;
+}
+
 void PSEntity::parseREAL_OBJT_CARR(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
     this->entity_type = EntityType::carr;
