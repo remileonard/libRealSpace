@@ -41,6 +41,7 @@ public:
     void Set(uint8_t *cursor, size_t size);
     std::string ReadString(size_t lenght);
     std::string ReadStringNoSize(size_t maxLenght);
+    std::string ReadFixedString(size_t length);
     void MoveForward(size_t bytes);
     void MoveBackward(int bytes);
     uint8_t ReadByte(void);

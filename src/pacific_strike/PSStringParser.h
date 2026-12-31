@@ -7,6 +7,10 @@ public:
     std::vector<std::string> places;
     std::vector<std::string> planes;
     std::vector<std::string> weapons;
+    std::vector<std::string> aircraft_names;
+    std::vector<std::string> mission_types;
+    std::vector<std::string> pilot_names;
+    std::vector<std::string> load_names;
     void InitFromRam(uint8_t *data, size_t size);
 
 private:
@@ -17,5 +21,9 @@ private:
     void parseSTRN_PLAC(uint8_t *data, size_t size);
     void parseSTRN_FPLN(uint8_t *data, size_t size);
     void parseSTRN_WPID(uint8_t *data, size_t size);
+    void parseSTRN_PLAN(uint8_t *data, size_t size);
+    void parseSTRN_MISN(uint8_t *data, size_t size);
+    void parseSTRN_PILT(uint8_t *data, size_t size);
+    void parseSTRN_WEAP(uint8_t *data, size_t size);
     static void readTexts(uint8_t *data, size_t size, size_t length, std::vector<std::string> &texts);
 };

@@ -4,6 +4,7 @@
 //
 
 #include "PSGameFlow.h"
+#include "PSFileRequester.h"
 #include "PSScene.h"
 #include "PSKillBoardScene.h"
 #include "PSGameFlowParser.h"
@@ -12,6 +13,7 @@
 #include "PSAnimationPlayer.h"
 #include "PSShot.h"
 #include "PSDossierShot.h"
+#include "PSMissionPlanShot.h"
 #include "PSStringParser.h"
 #include "PSTravelShot.h"
 
@@ -24,6 +26,11 @@ PSGameFlow::~PSGameFlow() {
 
 // Copie de SCGameFlow::init avec le lecteur de GAMEFLOW.IFF de Pacific Strike.
 void PSGameFlow::init() {
+    this->loadArchives();
+    this->createMiss();
+}
+
+void PSGameFlow::loadArchives() {
     TreEntry *gameflowIFF = Assets.GetEntryByName(Assets.gameflow_filename);
     TreEntry *optionIFF = Assets.GetEntryByName(Assets.option_filename);
     this->optionParser.InitFromRam(optionIFF->data, optionIFF->size);
@@ -36,7 +43,6 @@ void PSGameFlow::init() {
     TreEntry *optPalettesEntry = Assets.GetEntryByName(Assets.optpals_filename);
     this->optPals.InitFromRAM("OPTPALS.PAK", optPalettesEntry->data, optPalettesEntry->size);
     this->efect = nullptr;
-    this->createMiss();
 }
 
 void PSGameFlow::playConv(uint8_t convId) {
@@ -47,10 +53,82 @@ void PSGameFlow::playConv(uint8_t convId) {
 }
 
 void PSGameFlow::autoSave(void) {
-    printf("PS GAMEFLOW: pas de sauvegarde automatique\n");
+    this->saveGame(PSState::RESUME_FILE);
+}
+
+void PSGameFlow::saveGame(std::string filename) {
+    std::vector<GAMEFLOW_SCEN *> &scenes = this->gameFlowParser.game.game[this->current_miss]->scen;
+    if (scenes.empty()) {
+        printf("PS GAMEFLOW: mission %d sans ecran, pas de sauvegarde\n", this->current_miss);
+        return;
+    }
+    GameState.current_mission = this->current_miss;
+    GameState.current_scene = scenes[this->current_scen]->info.ID;
+    PSGameState.mission_chosen = this->missionToFly != nullptr;
+    PSGameState.save(filename);
+    printf("PS GAMEFLOW: sauvegarde %s, mission %d, ecran %d\n", filename.c_str(), GameState.current_mission, GameState.current_scene);
+}
+
+void PSGameFlow::openSavedGame() {
+    this->loadArchives();
+    this->resumeSavedGame();
+    this->autoSave();
+}
+
+void PSGameFlow::loadGame(std::string filename) {
+    if (!PSGameState.load(filename)) {
+        return;
+    }
+    this->resumeSavedGame();
+    this->autoSave();
+}
+
+void PSGameFlow::resumeSavedGame() {
+    this->efect = nullptr;
+    this->mission_script_running = false;
+    this->current_miss = GameState.current_mission;
+    this->current_scen = 0;
+    std::vector<GAMEFLOW_SCEN *> &scenes = this->gameFlowParser.game.game[this->current_miss]->scen;
+    for (size_t i = 0; i < scenes.size(); i++) {
+        if (scenes[i]->info.ID == GameState.current_scene) {
+            this->current_scen = (uint8_t)i;
+        }
+    }
+    this->loadMiss();
+    if (PSGameState.mission_chosen) {
+        this->playFlyMission(GameState.mission_flyed);
+    }
+    this->setMusic(SCREENS_MUSIC);
+    printf("PS GAMEFLOW: reprise, mission %d, ecran %d, vol choisi %s\n", this->current_miss, GameState.current_scene, this->missionToFly != nullptr ? this->missionToFly : "(aucun)");
+}
+
+void PSGameFlow::opSaveGame(EFCT *instruction) {
+    if (!this->scriptExecuting()) {
+        return;
+    }
+    PSFileRequester *requester = PSFileRequester::create();
+    requester->init();
+    requester->open(true, std::bind(&PSGameFlow::saveUnderName, this, std::placeholders::_1));
+    this->pending_activities.push(requester);
+}
+
+void PSGameFlow::saveUnderName(std::string filename) {
+    this->saveGame(filename);
+    this->autoSave();
+}
+
+void PSGameFlow::opLoadGame(EFCT *instruction) {
+    if (!this->scriptExecuting()) {
+        return;
+    }
+    PSFileRequester *requester = PSFileRequester::create();
+    requester->init();
+    requester->open(false, std::bind(&PSGameFlow::loadGame, this, std::placeholders::_1));
+    this->pending_activities.push(requester);
 }
 
 void PSGameFlow::flyMission(uint8_t missionid) {
+    this->autoSave();
     SCStrike *fly = SCStrike::create();
     fly->init();
     fly->player_loadout = this->player_loadout_pending;
@@ -72,7 +150,7 @@ void PSGameFlow::chargeFlightCosts(void) {
 
 void PSGameFlow::applyMissionReport(void) {
     const PSState::FlightReport &report = PSGameState.report;
-    PSGameState.launch_plan = PSLaunchPlan();
+    PSGameState.clearPlans();
     if (report.exit_code == PSState::EXIT_ABORTED) {
         printf("PS GAMEFLOW: mission %s abandonnee, compte rendu ignore, retour au menu\n", report.mission_name.c_str());
         this->next_miss = 0;
@@ -261,12 +339,96 @@ void PSGameFlow::opPlayEnding(EFCT *instruction) {
     }
 }
 
-// CAMPAIGN_RESULT (5) : calcul du résultat de la campagne, pas encore lu en détail ; pas porté.
+static const std::vector<uint16_t> PHASE_1_VARIABLES = {
+    170,
+    171,
+    172,
+    173,
+    174,
+    175,
+    176
+};
+static const std::vector<uint16_t> PHASE_1_LIMIT_VARIABLES = {
+    186,
+    187,
+    188,
+    191
+};
+static const std::vector<uint16_t> PHASE_2_FLAGS = {
+    412,
+    413,
+    414,
+    415,
+    416,
+    417
+};
+static const std::vector<uint16_t> PHASE_3_FLAGS = {
+    418,
+    419
+};
+static const std::vector<uint16_t> PHASE_5_FIRST_FLAGS = {
+    424,
+    425,
+    426
+};
+static const std::vector<uint16_t> WON_PHASE_FLAGS = {
+    PSState::FLAG_PHASE_1_WON,
+    PSState::FLAG_PHASE_2_WON,
+    PSState::FLAG_PHASE_3_WON,
+    PSState::FLAG_PHASE_4_WON,
+    PSState::FLAG_PHASE_5_WON
+};
+
+int PSGameFlow::countSet(const std::vector<uint16_t> &numbers) {
+    int count = 0;
+    for (uint16_t number : numbers) {
+        if (PSGameState.getFlag(number) != 0) {
+            count++;
+        }
+    }
+    return count;
+}
+
+int PSGameFlow::countUnset(const std::vector<uint16_t> &numbers) {
+    return (int)numbers.size() - this->countSet(numbers);
+}
+
+void PSGameFlow::closePhase(bool won, uint16_t phase_flag) {
+    uint16_t flag = won ? phase_flag : (uint16_t)PSState::FLAG_PHASE_LOST;
+    PSGameState.setFlag(flag, 1);
+    printf("PS GAMEFLOW: CAMPAIGN_RESULT, mission %d, phase %s, drapeau %d pose\n", this->current_miss, won ? "gagnee" : "perdue", flag);
+}
+
 void PSGameFlow::opCampaignResult(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
     }
-    printf("PS GAMEFLOW: CAMPAIGN_RESULT, mission %d, pas encore porte\n", this->current_miss);
+    int mission = this->current_miss;
+    if (mission <= 11) {
+        int left = this->countUnset(PHASE_1_VARIABLES);
+        int limit = this->countUnset(PHASE_1_LIMIT_VARIABLES) + PSGameState.getFlag(408) + 1;
+        printf("PS GAMEFLOW: CAMPAIGN_RESULT, variables 170 a 176 a zero %d, limite %d\n", left, limit);
+        this->closePhase(left <= limit, PSState::FLAG_PHASE_1_WON);
+    } else if (mission <= 17) {
+        int successes = this->countSet(PHASE_2_FLAGS);
+        printf("PS GAMEFLOW: CAMPAIGN_RESULT, missions reussies %d sur 6, 5 demandees\n", successes);
+        this->closePhase(successes >= 5, PSState::FLAG_PHASE_2_WON);
+    } else if (mission <= 19) {
+        this->closePhase(this->countSet(PHASE_3_FLAGS) > 0, PSState::FLAG_PHASE_3_WON);
+    } else if (mission <= 23) {
+        this->closePhase(PSGameState.getFlag(423) != 0, PSState::FLAG_PHASE_4_WON);
+    } else if (mission <= 27) {
+        this->closePhase(this->countSet(PHASE_5_FIRST_FLAGS) > 0 && PSGameState.getFlag(427) != 0, PSState::FLAG_PHASE_5_WON);
+    }
+    PSGameState.setFlag(PSState::FLAG_CAMPAIGN_UNDER_4_PHASES, 0);
+    PSGameState.setFlag(PSState::FLAG_CAMPAIGN_4_PHASES, 0);
+    int phases = this->countSet(WON_PHASE_FLAGS);
+    if (phases < 4) {
+        PSGameState.setFlag(PSState::FLAG_CAMPAIGN_UNDER_4_PHASES, 1);
+    } else if (phases == 4) {
+        PSGameState.setFlag(PSState::FLAG_CAMPAIGN_4_PHASES, 1);
+    }
+    printf("PS GAMEFLOW: CAMPAIGN_RESULT, %d phases gagnees sur 5\n", phases);
 }
 
 // SET_FLAG (6) : GameVar_SetFlag_5646D.
@@ -336,12 +498,20 @@ void PSGameFlow::opLaunchMission(EFCT *instruction) {
     this->openTest(true, "LAUNCH_MISSION");
 }
 
-// MEDIT_SCREEN (23) : Gameflow_MeditScreen_E3D9D ; écran pas encore porté.
+// MEDIT_SCREEN (23) : Gameflow_MeditScreen_E3D9D.
 void PSGameFlow::opMeditScreen(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
     }
-    printf("PS GAMEFLOW: MEDIT_SCREEN %d, ecran pas encore porte\n", instruction->value);
+    if (this->missionToFly == nullptr) {
+        printf("PS GAMEFLOW: MEDIT_SCREEN, aucune mission choisie\n");
+        return;
+    }
+    printf("PS GAMEFLOW: MEDIT_SCREEN, mission %s\n", this->missionToFly);
+    PSMissionPlanShot *screen = PSMissionPlanShot::create();
+    screen->init();
+    screen->setMission(this->missionToFly);
+    this->pending_activities.push(screen);
 }
 
 // SET_SCENE (25) : scène n, sans arrêt du script.
@@ -429,7 +599,7 @@ void PSGameFlow::opSetByte1382(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
     }
-    this->byte_1382 = (uint8_t)instruction->value;
+    PSGameState.byte_1382 = (uint8_t)instruction->value;
     printf("PS GAMEFLOW: SET_BYTE_1382 %d\n", instruction->value);
 }
 

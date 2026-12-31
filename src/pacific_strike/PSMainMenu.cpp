@@ -7,10 +7,11 @@
 
 #include "PSMainMenu.h"
 #include "PSAnimationPlayer.h"
+#include "PSFileRequester.h"
+#include "PSGameFlow.h"
 #include "PSInstantAction.h"
 #include "PSMenuKeys.h"
 #include "PSState.h"
-#include <filesystem>
 
 // Fenêtre du menu (60, 30)-(259, 169) : textes, boutons et ligne sont placés par rapport à son coin.
 static const int MENU_X = 60;
@@ -60,19 +61,11 @@ void PSMainMenu::loadImages(void) {
 }
 
 // Continue Game : fichier de reprise .\gensave.tmp (table des chemins de STRING.IFF : entrées 0, 51 et 88).
-// Load Game : au moins un fichier *.sav dans le dossier courant. Le jeu vérifie aussi que le fichier de reprise se lit
-// (sub_757F9) ; ce contrôle n'est pas porté.
+// Load Game : au moins un fichier *.sav valide dans le dossier courant. Un fichier est valide si sa signature est bonne
+// (sub_757F9).
 void PSMainMenu::checkSaveFiles(void) {
-    std::error_code error;
-    this->has_resume_file = std::filesystem::exists("gensave.tmp", error);
-    this->has_save_files = false;
-    for (std::filesystem::directory_iterator it(".", error), end; !error && it != end; it.increment(error)) {
-        std::string extension = it->path().extension().string();
-        if (extension == ".sav" || extension == ".SAV") {
-            this->has_save_files = true;
-            break;
-        }
-    }
+    this->has_resume_file = PSState::checkVersion(PSState::RESUME_FILE);
+    this->has_save_files = !PSState::listSaves().empty();
 }
 
 // Textes (coordonnées dans la fenêtre), boutons (x = 11, 210 × 15) et touches de MainMenu_Run_C9750.
@@ -261,14 +254,28 @@ void PSMainMenu::OnStartNewGame() {
 }
 
 // Choix 1 : le jeu copie le chemin du fichier de reprise dans [partie+1168] et charge la partie (état 5, puis 3).
-// Le format des sauvegardes de Pacific Strike n'a pas été lu : le chargement n'est pas porté.
 void PSMainMenu::OnContinue(void) {
-    printf("PS MENU: Continue Game, chargement de gensave.tmp pas encore porte\n");
+    this->openSavedGame(PSState::RESUME_FILE);
 }
 
-// Choix 2 : sélecteur de fichier SaveLoad_ChooseFile_DEEAD, puis chargement (état 3). Pas encore porté.
+// Choix 2 : sélecteur de fichier SaveLoad_ChooseFile_DEEAD, puis chargement (état 3).
 void PSMainMenu::OnLoadGame() {
-    printf("PS MENU: Load Game, selecteur et chargement pas encore portes\n");
+    this->drawPanel();
+    PSFileRequester *requester = PSFileRequester::create();
+    requester->init();
+    requester->open(false, std::bind(&PSMainMenu::openSavedGame, this, std::placeholders::_1));
+    Game->addActivity(requester);
+}
+
+void PSMainMenu::openSavedGame(std::string filename) {
+    printf("PS MENU: chargement de %s\n", filename.c_str());
+    if (!PSState::getInstance().load(filename)) {
+        return;
+    }
+    Mixer.stopMusic();
+    PSGameFlow *gameflow = dynamic_cast<PSGameFlow *>(SCGameFlow::create());
+    gameflow->openSavedGame();
+    Game->addActivity(gameflow);
 }
 
 // Choix 3 : InstantAction_Setup_E10EB.
@@ -309,7 +316,7 @@ void PSMainMenu::checkHotkeys(void) {
 }
 
 // Titre « Pacific Strike » en (55, 10), ligne (10, 20)-(189, 20) couleur 15, puis un texte par bouton affiché.
-void PSMainMenu::drawMenu(void) {
+void PSMainMenu::drawPanel(void) {
     VGA.activate();
     FrameBuffer *frameBuffer = VGA.getFrameBuffer();
     frameBuffer->clear();
@@ -336,6 +343,10 @@ void PSMainMenu::drawMenu(void) {
                                    (uint32_t)entry.label.size(), 1, 0);
         }
     }
+}
+
+void PSMainMenu::drawMenu(void) {
+    this->drawPanel();
     Mouse.draw();
     VGA.vSync();
 }

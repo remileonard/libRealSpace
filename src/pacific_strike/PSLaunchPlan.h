@@ -15,7 +15,8 @@ enum class PSAircraft : uint8_t {
     TBD = 5,
     SBD = 6,
     TBF = 7,
-    HELLDIVER = 8
+    HELLDIVER = 8,
+    BEARCAT = 9
 };
 
 class PSLaunchPlan {
@@ -52,6 +53,9 @@ public:
         std::string name;
         int count{ 0 };
     };
+    static const size_t FLIGHT_SIZE = 12;
+    static const size_t BLUE_COUNT = 10;
+    static const size_t BLUE_3 = 2;
     bool active{ false };
     std::string mission_name;
     PSAircraft aircraft{ PSAircraft::F4F3 };
@@ -61,11 +65,9 @@ public:
     void prepare(const std::string &mission, const PSStringParser &strings);
     void applyTo(PSMissionParser *mission) const;
 
-private:
-    static const size_t FLIGHT_SIZE = 12;
-    static const size_t BLUE_COUNT = 10;
-    static const size_t BLUE_3 = 2;
+    static size_t pickBlue(std::vector<bool> &used);
 
+private:
     WeaponRank gun{ GUN_50CAL };
     int gun_rounds{ 0 };
 
@@ -75,5 +77,4 @@ private:
     void addLoad(const PSStringParser &strings, WeaponRank weapon, int count);
     static void castPilots(PSMissionParser *mission);
     static int pickPilot(std::vector<int> &available);
-    static size_t pickBlue(std::vector<bool> &used);
 };

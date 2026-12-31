@@ -69,5 +69,7 @@ private:
     void addButton(MenuEntry &entry);
     void choose(Choice choice);
     void checkHotkeys(void);
+    void openSavedGame(std::string filename);
+    void drawPanel(void);
     void drawMenu(void);
 };

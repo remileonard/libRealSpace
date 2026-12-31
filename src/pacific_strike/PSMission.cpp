@@ -545,6 +545,35 @@ void PSMission::loadLaunchWeapons(const PSLaunchPlan &plan) {
     printf("PSMission: %zu armes du depart chargees sur %s\n", plan.loads.size(), this->player->object->member_name.c_str());
 }
 
+void PSMission::loadForPlanning(const std::string &name) {
+    this->mission_name = name;
+    std::string mission_file = Assets.mission_root_path + name;
+    std::transform(mission_file.begin(), mission_file.end(), mission_file.begin(), ::toupper);
+    TreEntry *mission_entry = Assets.GetEntryByName(mission_file.c_str());
+    PSMissionParser *parser = new PSMissionParser();
+    this->mission = parser;
+    this->mission->InitFromRAM(mission_entry->data, mission_entry->size);
+    this->mission->mission_data.flags.assign(FLAG_COUNT, 0);
+    for (auto &flag : PSState::getInstance().flags) {
+        this->mission->mission_data.flags[flag.first] = flag.second;
+    }
+    this->applyCampaign(parser->campaign);
+
+    int16_t script = this->mission->mission_data.scenes[0]->on_is_activated;
+    if (script < 0 || script >= (int16_t)this->mission->mission_data.prog.size()) {
+        return;
+    }
+    PSMissionActors *player = new PSMissionActors();
+    player->actor_name = "PLAYER";
+    player->actor_id = 255;
+    player->mission = this;
+    this->actors.push_back(player);
+    SCProg *opening = this->createProg(player, *this->mission->mission_data.prog[script], (uint8_t)script);
+    opening->scene_script = true;
+    opening->execute();
+    delete opening;
+}
+
 // Copie de SCMission::loadMission, avec ce qui change pour Pacific Strike : lecture des scripts (PSMissionParser),
 // terrain compressé et régions de pistes (PSArea), avions (createAiPlane).
 void PSMission::loadMission() {

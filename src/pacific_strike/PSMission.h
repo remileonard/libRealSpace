@@ -1,3 +1,4 @@
+#pragma once
 #include "PSMissionParser.h"
 #include "../strike_commander/precomp.h"
 #include "PSState.h"
@@ -11,6 +12,7 @@ public:
     PSMission(std::string mission_name, std::unordered_map<std::string, RSEntity *> *objCache);
     ~PSMission();
     void loadMission() override;
+    void loadForPlanning(const std::string &name);
     void update() override;
     void createAiPlane(SCMissionActors *actor) override;
     SCPlane *createPlane(MISN_PART *part) override;

@@ -4,7 +4,12 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <optional>
+#include "PSFlightPlan.h"
 #include "PSLaunchPlan.h"
+
+class ByteStream;
+class ByteWriter;
 
 class PSState {
 public:
@@ -17,8 +22,16 @@ public:
     int16_t getFlag(uint16_t number);
     void setFlag(uint16_t number, int16_t value);
     void Reset();
+    bool save(const std::string &filename);
+    bool load(const std::string &filename);
+    static constexpr const char *RESUME_FILE = "gensave.tmp";
+    static bool checkVersion(const std::string &filename);
+    static std::vector<std::string> listSaves();
+    static std::string savePath(const std::string &name);
+    static bool saveExists(const std::string &name);
 
     enum GameFlag : uint16_t {
+        VAR_SAVED = 21,
         VAR_WINGMEN = 60,
         VAR_CAMP_71 = 71,
         VAR_SHIP_KILLED = 84,
@@ -36,6 +49,15 @@ public:
         FLAG_PLAYER_KILLED = 600,
         FLAG_PLAYER_RESCUED = 601,
         FLAG_MISSION_COMPLETE = 666,
+        FLAG_ROCKETS_AVAILABLE = 2118,
+        FLAG_F4F_AVAILABLE = 2120,
+        FLAG_SBD_AVAILABLE = 2121,
+        FLAG_TBF_AVAILABLE = 2122,
+        FLAG_HELLCAT_AVAILABLE = 2123,
+        FLAG_CORSAIR_AVAILABLE = 2124,
+        FLAG_HELLDIVER_AVAILABLE = 2125,
+        FLAG_TBD_AVAILABLE = 2126,
+        FLAG_PHASE_LOST = 2156,
         FLAG_CARRIER_SUNK = 2172,
         FLAG_PLAYER_WOUNDED = 2174,
         FLAG_CARRIER_MEDAL_GIVEN = 2192,
@@ -43,7 +65,16 @@ public:
         FLAG_SCORE_MEDAL = 2198,
         FLAG_WINGMAN_KILLED = 2199,
         FLAG_NOODLES_HAS_KILLS = 2212,
+        FLAG_PHASE_1_WON = 2220,
+        FLAG_PHASE_2_WON = 2221,
+        FLAG_PHASE_3_WON = 2222,
+        FLAG_PHASE_4_WON = 2223,
+        FLAG_PHASE_5_WON = 2224,
+        FLAG_CAMPAIGN_UNDER_4_PHASES = 2225,
+        FLAG_CAMPAIGN_4_PHASES = 2226,
+        FLAG_BEARCAT_AVAILABLE = 2231,
         FLAG_MISSION_EDITED = 3999,
+        FLAG_MISSION_PLANNED = 5050,
         FLAG_CAMP_6975 = 6975
     };
     enum ExitCode : uint8_t {
@@ -91,8 +122,14 @@ public:
     };
     std::array<PilotRecord, PILOT_COUNT> pilots;
     int score{ 0 };
+    bool mission_chosen{ false };
+    // [partie+1382], posé par SET_BYTE_1382 ; rôle non établi.
+    uint8_t byte_1382{ 0 };
     FlightReport report;
     PSLaunchPlan launch_plan;
+    std::optional<PSFlightPlan> flight_plan;
+    std::optional<PSFlightPlan> original_plan;
+    void clearPlans();
     int pilotIndex(const std::string &name);
     static uint16_t pilotStatusVariable(int pilot);
     static uint16_t pilotDeathFlag(int pilot);
@@ -140,6 +177,25 @@ public:
     void setFlightOption(int offset, bool word, int value);
 
 private:
+    static constexpr const char *SAVE_HEADER = "PSF1.18";
+    static constexpr size_t SAVE_HEADER_SIZE = 7;
+    static constexpr size_t SAVE_SIZE = 2036;
+    static constexpr size_t SAVED_PLAN_SIZE = 665;
+    static constexpr size_t SAVED_NAME_SIZE = 20;
+    static constexpr int SAVED_MISSION_COUNT = 100;
+    static constexpr int SAVED_VARIABLE_COUNT = 256;
+    static constexpr int SAVED_FLAG_COUNT = 8192;
+    static constexpr int DEPARTURE_PLACES = 4;
+    static constexpr uint8_t NO_MISSION = 255;
+
+    static std::string upper(const std::string &text);
+    bool checkFormat(const std::string &filename, const std::vector<uint8_t> &content);
+    void writeCampaign(ByteWriter &writer);
+    void readCampaign(ByteStream &stream);
+    void writeFlags(ByteWriter &writer);
+    void readFlags(ByteStream &stream);
+    void writePlan(ByteWriter &writer);
+    void readPlan(ByteStream &stream);
     void loadStartingFlags();
     void loadPilots();
     void applyKills();

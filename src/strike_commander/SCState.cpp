@@ -1,4 +1,5 @@
 #include "precomp.h"
+#include "../commons/ByteWriter.h"
 #include <fstream>
 #include <vector>
 #include <cstdint>
@@ -128,99 +129,64 @@ bool SCState::Load(std::string filename) {
 }
 
 void SCState::Save(std::string filename) {
-    std::vector<uint8_t> buffer(0x251, 0); // Create buffer with enough space and initialize with zeros
-
-    // Write header
-    std::string header = "SCB1.22";
-    std::copy(header.begin(), header.end(), buffer.begin());
-    buffer[0x07] = 0xFF;
-    // Current mission, mission ID, and scene
-    buffer[0x08] = this->current_mission;
-    buffer[0x09] = this->mission_id;
-    buffer[0x0A] = this->current_scene;
-
-    // Required flags
+    static const weapon_ids STOCK_ORDER[] = {
+        ID_AIM9J,
+        ID_AIM9M,
+        ID_AGM65D,
+        ID_DURANDAL,
+        ID_MK20,
+        ID_MK82,
+        ID_GBU15,
+        ID_LAU3,
+        ID_AIM120
+    };
+    const size_t name_size = 20;
+    ByteWriter writer;
+    writer.WriteText("SCB1.22");
+    writer.WriteByte(0xFF);
+    writer.WriteByte(this->current_mission);
+    writer.WriteByte(this->mission_id);
+    writer.WriteByte(this->current_scene);
     for (int i = 0; i < 256; i++) {
-        if (i < this->requierd_flags.size())
-            buffer[0x0B + i] = this->requierd_flags[i];
+        writer.WriteByte(this->requierd_flags[i] ? 1 : 0);
     }
-
-    // Mission flown success
     for (int i = 0; i < 46; i++) {
-        if (i < this->mission_flyed_success.size())
-            buffer[0x10B + i] = this->mission_flyed_success[i];
+        writer.WriteByte(this->mission_flyed_success[i] ? 1 : 0);
     }
-
-    // Money values
-    buffer[0x189] = (this->proj_cash / 1000) & 0xFF;
-    buffer[0x18A] = ((this->proj_cash / 1000) >> 8) & 0xFF;
-    buffer[0x18D] = (this->over_head / 1000) & 0xFF;
-    buffer[0x18E] = ((this->over_head / 1000) >> 8) & 0xFF;
-    int32_t purchases = this->weapons_costs / 1000;
-    buffer[0x191] = purchases & 0xFF;
-    buffer[0x192] = (purchases >> 8) & 0xFF;
-    buffer[0x193] = (purchases >> 16) & 0xFF;
-    buffer[0x194] = (purchases >> 24) & 0xFF;
+    writer.WriteZeros(54);
+    for (weapon_ids weapon : STOCK_ORDER) {
+        writer.WriteByte((uint8_t)this->weapon_inventory[weapon]);
+        writer.WriteByte(0);
+    }
+    writer.WriteZeros(8);
+    writer.WriteUShort((uint16_t)(this->proj_cash / 1000));
+    writer.WriteZeros(2);
+    writer.WriteUShort((uint16_t)(this->over_head / 1000));
+    writer.WriteZeros(2);
+    writer.WriteInt32LE(this->weapons_costs / 1000);
+    writer.WriteZeros(4);
 
     this->kill_board[PilotsId::PLAYER][KillBoardType::AIR_KILL] = this->air_kills;
     this->kill_board[PilotsId::PLAYER][KillBoardType::GROUND_KILL] = this->ground_kills;
     for (int i = 0; i < 8; i++) {
-        int record = 0x199 + i * 6;
-        int air = this->kill_board[i][KillBoardType::AIR_KILL];
-        int ground = this->kill_board[i][KillBoardType::GROUND_KILL];
-        buffer[record] = air & 0xFF;
-        buffer[record + 1] = (air >> 8) & 0xFF;
-        buffer[record + 2] = ground & 0xFF;
-        buffer[record + 3] = (ground >> 8) & 0xFF;
-        buffer[record + 4] = this->pilot_roaster[i];
+        writer.WriteShort(this->kill_board[i][KillBoardType::AIR_KILL]);
+        writer.WriteShort(this->kill_board[i][KillBoardType::GROUND_KILL]);
+        writer.WriteByte(this->pilot_roaster[i]);
+        writer.WriteByte(0);
     }
-
-    // Weapon inventory
-    if (this->weapon_inventory.count(ID_AIM9J)) buffer[0x16F] = this->weapon_inventory[ID_AIM9J];
-    if (this->weapon_inventory.count(ID_AIM9M)) buffer[0x171] = this->weapon_inventory[ID_AIM9M];
-    if (this->weapon_inventory.count(ID_AGM65D)) buffer[0x173] = this->weapon_inventory[ID_AGM65D];
-    if (this->weapon_inventory.count(ID_DURANDAL)) buffer[0x175] = this->weapon_inventory[ID_DURANDAL];
-    if (this->weapon_inventory.count(ID_MK20)) buffer[0x177] = this->weapon_inventory[ID_MK20];
-    if (this->weapon_inventory.count(ID_MK82)) buffer[0x179] = this->weapon_inventory[ID_MK82];
-    if (this->weapon_inventory.count(ID_GBU15)) buffer[0x17B] = this->weapon_inventory[ID_GBU15];
-    if (this->weapon_inventory.count(ID_LAU3)) buffer[0x17D] = this->weapon_inventory[ID_LAU3];
-    if (this->weapon_inventory.count(ID_AIM120)) buffer[0x17F] = this->weapon_inventory[ID_AIM120];
-
-    // Player names
-    std::copy(this->player_name.begin(), 
-              this->player_name.length() > 19 ? this->player_name.begin() + 19 : this->player_name.end(), 
-              buffer.begin() + 0x1C9);
-
-    std::copy(this->player_firstname.begin(), 
-              this->player_firstname.length() > 19 ? this->player_firstname.begin() + 19 : this->player_firstname.end(), 
-              buffer.begin() + 0x1DD);
-
-    std::copy(this->player_callsign.begin(), 
-              this->player_callsign.length() > 19 ? this->player_callsign.begin() + 19 : this->player_callsign.end(), 
-              buffer.begin() + 0x1F1);
-
-    // Wingman
-    std::copy(this->wingman.begin(), 
-              this->wingman.length() > 19 ? this->wingman.begin() + 19 : this->wingman.end(), 
-              buffer.begin() + 0x208);
-
-    buffer[0x205] = this->lost_aircraft & 0xFF;
-    buffer[0x206] = (this->lost_aircraft >> 8) & 0xFF;
-    buffer[0x24C] = this->tune_modifier;
-    // Score
-    buffer[0x24D] = this->score & 0xFF;
-    buffer[0x24E] = (this->score >> 8) & 0xFF;
-    buffer[0x24F] = 0x00; // Padding byte
-    buffer[0x250] = 0x00; // Padding byte
-    // Write to file
-    std::ofstream file(filename, std::ios::binary);
-    if (!file) {
+    writer.WriteFixedString(this->player_name, name_size);
+    writer.WriteFixedString(this->player_firstname, name_size);
+    writer.WriteFixedString(this->player_callsign, name_size);
+    writer.WriteUShort((uint16_t)this->lost_aircraft);
+    writer.WriteByte(0);
+    writer.WriteFixedString(this->wingman, name_size);
+    writer.WriteZeros(48);
+    writer.WriteByte(this->tune_modifier);
+    writer.WriteUShort((uint16_t)this->score);
+    writer.WriteZeros(2);
+    if (!writer.SaveToFile(filename)) {
         std::cerr << "Failed to open file for writing: " << filename << std::endl;
-        return;
     }
-
-    file.write(reinterpret_cast<const char*>(buffer.data()), buffer.size());
-    file.close();
 }
 
 void SCState::Reset() {
