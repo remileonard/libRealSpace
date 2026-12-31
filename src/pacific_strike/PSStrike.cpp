@@ -2,6 +2,7 @@
 #include "PSVirtualCockpit.h"
 #include "PSFlightOptions.h"
 #include "PSPlane.h"
+#include "PSArea.h"
 #include "PSState.h"
 #include "PSEntity.h"
 #include "PSMissionActors.h"
@@ -67,12 +68,39 @@ void PSStrike::refreshFlightSettings() {
     this->victim_view = state.flightOption(PSState::OPTION_VICTIM_CAMERA, false) != 0;
     this->auto_switching = state.flightOption(PSState::OPTION_AUTO_CAMERA_SWITCH, false) != 0;
     this->terrain_in_gun_camera = true;
+    this->refreshGraphicSettings();
     printf("CAMERA: Pacific Strike, victime %d, arme %d, retour automatique %d\n", this->victim_view, this->weapon_camera, this->auto_switching);
     PSMission *mission = dynamic_cast<PSMission *>(this->current_mission);
     if (mission != nullptr && mission->applyFlightOptions()) {
         this->stopAllSounds("reglages audio");
     }
     printf("PSStrike: reglages appliques, modele de vol %d, IA ennemie %d, munitions illimitees %d, atterrissage facile %d, armes visibles %d\n", flight_model, enemy_ai, this->player_plane->infinite_ammo, easy_landings, this->current_mission->show_weapons);
+}
+
+void PSStrike::refreshGraphicSettings() {
+    static const std::map<int, int> VIEW_DISTANCES = {
+        {0, 160000},
+        {1, 100000},
+        {2, 40000}
+    };
+    PSState &state = PSState::getInstance();
+    SCRenderer &renderer = SCRenderer::getInstance();
+    int distance = state.flightOption(PSState::OPTION_TERRAIN_DISTANCE, true);
+    if (VIEW_DISTANCES.count(distance) == 0) {
+        distance = 0;
+    }
+    renderer.show_textured = state.flightOption(PSState::OPTION_OBJECT_TEXTURES, false) != 0;
+    renderer.object_gouraud = state.flightOption(PSState::OPTION_OBJECT_SHADING, false) != 0;
+    renderer.lodLevel = state.flightOption(PSState::OPTION_OBJECT_DETAIL, true);
+    renderer.max_view_distance = VIEW_DISTANCES.at(distance);
+    renderer.resetCameraPerspective();
+    PSArea *map = dynamic_cast<PSArea *>(this->current_mission->area);
+    if (map != nullptr) {
+        map->sky_texture = state.flightOption(PSState::OPTION_SKY_TEXTURE, false) != 0;
+        map->water_texture = state.flightOption(PSState::OPTION_WATER_TEXTURE, false) != 0;
+        printf("PSStrike: ciel texture %d, mer texturee %d\n", map->sky_texture, map->water_texture);
+    }
+    printf("PSStrike: textures des objets %d, degrade %d, niveau de detail le plus fin %d, distance de vue %d m\n", renderer.show_textured, renderer.object_gouraud, renderer.lodLevel, renderer.max_view_distance);
 }
 
 void PSStrike::keyInfiniteAmmoToggle() {
@@ -476,8 +504,27 @@ void PSStrike::keySpecKey1() {
     this->weapon_camera = this->toggleCamera(PSState::OPTION_WEAPON_CAMERA, "Weapon Camera");
 }
 
+bool PSStrike::isPilotSeatView() {
+    switch (this->camera_mode) {
+    case View::FRONT:
+    case View::RIGHT:
+    case View::LEFT:
+    case View::REAR:
+    case View::REAL:
+    case View::EYE_ON_TARGET:
+    case View::CONTROLLER_LOOK:
+        return true;
+    default:
+        return false;
+    }
+}
+
 void PSStrike::afterInput() {
     SCStrike::afterInput();
+    PSMission *mission = dynamic_cast<PSMission *>(this->current_mission);
+    if (mission != nullptr) {
+        mission->pilot_seat_view = this->isPilotSeatView();
+    }
     if (this->manned_turret != nullptr) {
         if (this->camera_mode != View::FRONT || this->isPlayerKilled() || this->player_plane->ejected) {
             this->leaveTurret();

@@ -43,7 +43,8 @@ bool PSMission::applyFlightOptions() {
     bool effects_changed = effects != this->synth_fx || speech != this->speech_on;
     this->difficulty = state.flightOption(PSState::OPTION_ENEMY_AI, true);
     this->applyDifficulty();
-    this->easy_gun_hits = false;
+    this->easy_gun_hits = state.flightOption(PSState::OPTION_EASY_GUN_HITS, false) != 0;
+    this->midair_collisions = state.flightOption(PSState::OPTION_MIDAIR_COLLISIONS, false) != 0;
     this->effects_by_option = true;
     this->digital_fx = effects;
     this->synth_fx = effects;
@@ -57,6 +58,7 @@ bool PSMission::applyFlightOptions() {
             this->Mixer.stopMusic(true);
         }
     }
+    printf("PSMission: tir facilite %d, collisions du joueur %d\n", this->easy_gun_hits, this->midair_collisions);
     printf("PSMission: musique %d, effets %d, voix %d, moteur %d, IA ennemie %d\n", music, effects, speech, engine, this->difficulty);
     return effects_changed;
 }
@@ -227,6 +229,129 @@ int PSMission::hitPoints(SCMissionActors *victim, SCSimulatedObject *weapon) {
     }
     printf("DEGATS: %s touche par %s, %d points au lieu de %d, modele de vol %d\n", victim->actor_name.c_str(), weapon->obj->name.c_str(), received, points, flight_model);
     return received;
+}
+
+bool PSMission::canCollide(SCMissionActors *actor) {
+    if (actor->plane == nullptr || actor->is_destroyed || !actor->object->alive) {
+        return false;
+    }
+    if (actor != this->player && (!actor->is_active || actor->is_hidden)) {
+        return false;
+    }
+    return !actor->plane->ejected && !actor->plane->crached;
+}
+
+bool PSMission::collisionZones(SCMissionActors *first, SCMissionActors *second, float seconds, std::string &first_zone, std::string &second_zone) {
+    Vector3D first_position(first->plane->x, first->plane->y, first->plane->z);
+    Vector3D second_position(second->plane->x, second->plane->y, second->plane->z);
+    Vector3D first_velocity = first->plane->worldVelocity();
+    Vector3D second_velocity = second->plane->worldVelocity();
+    Vector3D gap = second_position - first_position;
+    Vector3D closing = second_velocity - first_velocity;
+    float reach = first->object->entity->extent_radius + second->object->entity->extent_radius;
+    if (gap.Length() > reach + closing.Length() * seconds) {
+        return false;
+    }
+    float closest = 0.0f;
+    float speed_squared = closing.DotProduct(&closing);
+    if (speed_squared > 0.0f) {
+        closest = std::clamp(-gap.DotProduct(&closing) / speed_squared, 0.0f, seconds);
+    }
+    const float moments[] = {
+        0.0f,
+        closest,
+    };
+    for (float moment : moments) {
+        std::vector<PlaneBox> first_boxes = this->planeBoxes(first, first_position + first_velocity * moment);
+        std::vector<PlaneBox> second_boxes = this->planeBoxes(second, second_position + second_velocity * moment);
+        std::vector<std::string> first_zones;
+        std::unordered_map<std::string, std::string> second_zones;
+        for (auto &first_box : first_boxes) {
+            std::vector<std::string> touched;
+            for (auto &second_box : second_boxes) {
+                if (boxesTouch(first_box, second_box)) {
+                    touched.push_back(second_box.zone);
+                }
+            }
+            std::string zone = this->selectHitZone(touched);
+            if (!zone.empty()) {
+                first_zones.push_back(first_box.zone);
+                second_zones[first_box.zone] = zone;
+            }
+        }
+        first_zone = this->selectHitZone(first_zones);
+        if (!first_zone.empty()) {
+            second_zone = second_zones[first_zone];
+            return true;
+        }
+    }
+    return false;
+}
+
+void PSMission::collidePlane(SCMissionActors *victim, SCMissionActors *other, const std::string &zone) {
+    const int player_side = 1;
+    const int contact_points = 100;
+    int points = contact_points;
+    if (victim->team_id == player_side) {
+        points = PSMission::blastPoints(points, PSState::getInstance().flightOption(PSState::OPTION_FLIGHT_MODEL, true));
+    }
+    victim->last_hit_by = other;
+    if (victim == this->player) {
+        this->player_hit = true;
+    }
+    if (victim->brain != nullptr) {
+        victim->brain->just_hit = true;
+        victim->brain->last_attacker = other;
+        victim->brain->noteHit(nullptr, other);
+    }
+    PSPlane *plane = static_cast<PSPlane *>(victim->plane);
+    plane->spawnDebris();
+    plane->takeZoneDamage(zone, points);
+    victim->health = plane->systemsLeft();
+    int percent = plane->damagePercent();
+    int limit = (int)victim->object->entity->damage_loss_percent;
+    printf("COLLISION: %s recoit %d points de %s sur %s, degats %d %%, perte a %d %%\n", victim->actor_name.c_str(), points, other->actor_name.c_str(), zone.c_str(), percent, limit);
+    if (percent < limit) {
+        return;
+    }
+    this->noteDestroyed(victim, nullptr, other);
+    victim->object->alive = false;
+    if (victim->brain != nullptr) {
+        victim->brain->planeDestroyed();
+    }
+    if (victim->object->entity->explos != nullptr) {
+        this->explosions.push_back(new SCExplosion(victim->object->entity->explos->objct, victim->object->position));
+        this->playEffect(SoundEffectIds::EXPLOSION_1, victim->object->position);
+    }
+    other->score += 100;
+    other->plane_down += 1;
+}
+
+void PSMission::checkMidairCollisions(float seconds) {
+    if (this->player == nullptr) {
+        return;
+    }
+    for (size_t i = 0; i < this->actors.size(); i++) {
+        SCMissionActors *first = this->actors[i];
+        for (size_t j = i + 1; j < this->actors.size() && this->canCollide(first); j++) {
+            SCMissionActors *second = this->actors[j];
+            if (!this->canCollide(second)) {
+                continue;
+            }
+            bool with_player = first == this->player || second == this->player;
+            if (with_player && !this->midair_collisions) {
+                continue;
+            }
+            std::string first_zone;
+            std::string second_zone;
+            if (!this->collisionZones(first, second, seconds, first_zone, second_zone)) {
+                continue;
+            }
+            printf("COLLISION: %s#%d (%s) et %s#%d (%s)\n", first->actor_name.c_str(), first->actor_id, first_zone.c_str(), second->actor_name.c_str(), second->actor_id, second_zone.c_str());
+            this->collidePlane(first, second, first_zone);
+            this->collidePlane(second, first, second_zone);
+        }
+    }
 }
 
 PSMission::~PSMission() {
@@ -692,7 +817,20 @@ void PSMission::update() {
         smoke.part->position.y = smoke.height;
     }
     SCMission::update();
+    this->stopInactiveEngines();
     this->createSmokes();
+}
+
+void PSMission::stopInactiveEngines() {
+    for (auto actor : this->actors) {
+        if (actor == this->player || actor->is_active) {
+            continue;
+        }
+        PSPlane *plane = dynamic_cast<PSPlane *>(actor->plane);
+        if (plane != nullptr) {
+            plane->updateEngineSound();
+        }
+    }
 }
 
 void PSMission::addSmoke(Vector3D position, uint16_t azymuth) {

@@ -194,7 +194,7 @@ public:
     std::vector<PlaneBox> planeBoxes(SCMissionActors *actor, Vector3D position);
     static bool boxesTouch(const PlaneBox &first, const PlaneBox &second);
     bool planesTouch(SCMissionActors *first, SCMissionActors *second, float seconds, std::string &first_zone, std::string &second_zone);
-    void checkMidairCollisions(float seconds);
+    virtual void checkMidairCollisions(float seconds);
     virtual bool usesComponentDamage() { return true; }
     virtual bool usesHitBoxes(SCSimulatedObject *weapon, SCMissionActors *victim);
     virtual bool usesBlast(SCSimulatedObject *weapon);

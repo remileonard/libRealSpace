@@ -43,7 +43,9 @@ enum SoundEffectIds {
     GUN_FIRE = 34,
     TURRET_FIRE = 35,
     SEEKER_SEARCH = 36,
-    SEEKER_LOCK = 37
+    SEEKER_LOCK = 37,
+    ENGINE_COCKPIT_NOTCH = 64,
+    ENGINE_OUTSIDE_NOTCH = 80
 };
 
 struct MemSound {

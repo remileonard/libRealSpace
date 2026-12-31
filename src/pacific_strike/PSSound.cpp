@@ -6,10 +6,13 @@
 #include "PSSound.h"
 #include "../engine/RSMixer.h"
 
+static const int ENGINE_NOTCHES = 10;
+static const int ENGINE_COCKPIT_RANK = 27;
+static const int ENGINE_OUTSIDE_RANK = 38;
+
 // DigitalSFX_Construct_5AE86 : rang dans DSOUNDFX.PAK de chaque effet du jeu (SOUND_EFFECTS.md § 3.5). Explosion = effet 2
 // (rangs 13 et 16) ; gerbe d'une traçante dans l'eau = 15 ; impact = 9 ; joueur touché = 8 ;
-// départ d'une roquette = 26 ; lâcher d'une bombe = 7 ; train qui rentre = 5, qui sort = 6 ; toucher des roues = 11. Le moteur
-// n'est pas associé.
+// départ d'une roquette = 26 ; lâcher d'une bombe = 7 ; train qui rentre = 5, qui sort = 6 ; toucher des roues = 11.
 void PSSound::initEffects() {
     this->addEffect(SoundEffectIds::EXPLOSION_1, 13);
     this->addEffect(SoundEffectIds::EXPLOSION_1, 16);
@@ -30,6 +33,10 @@ void PSSound::initEffects() {
     this->fx_effects[SoundEffectIds::GUN_FIRE] = 1;
     this->addEffect(SoundEffectIds::TURRET_FIRE, 24);
     this->fx_effects[SoundEffectIds::TURRET_FIRE] = 24;
+    for (int notch = 1; notch <= ENGINE_NOTCHES; notch++) {
+        this->addEffect((SoundEffectIds)(SoundEffectIds::ENGINE_COCKPIT_NOTCH + notch), ENGINE_COCKPIT_RANK + notch);
+        this->addEffect((SoundEffectIds)(SoundEffectIds::ENGINE_OUTSIDE_NOTCH + notch), ENGINE_OUTSIDE_RANK + notch);
+    }
     this->fx_effects[SoundEffectIds::EXPLOSION_1] = 2;
     this->fx_effects[SoundEffectIds::EXPLOSION_3] = 2;
     this->fx_effects[SoundEffectIds::EXPLOSION_4] = 2;

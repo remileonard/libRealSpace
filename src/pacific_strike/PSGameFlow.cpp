@@ -5,11 +5,13 @@
 
 #include "PSGameFlow.h"
 #include "PSScene.h"
+#include "PSKillBoardScene.h"
 #include "PSGameFlowParser.h"
 #include "PSConvplayer.h"
 #include "PSStrike.h"
 #include "PSAnimationPlayer.h"
 #include "PSShot.h"
+#include "PSDossierShot.h"
 #include "PSStringParser.h"
 #include "PSTravelShot.h"
 
@@ -57,6 +59,12 @@ void PSGameFlow::flyMission(uint8_t missionid) {
     this->missionToFly = nullptr;
     fly_mission.push(fly);
     this->next_miss = GameState.mission_id;
+}
+
+void PSGameFlow::lookAtKillBoard() {
+    this->retireScene();
+    this->scen = new PSKillBoardScene(&this->optShps, &this->optPals);
+    this->zones = this->scen->init(this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen], nullptr, std::bind(&PSGameFlow::returnFromScene, this, std::placeholders::_1, std::placeholders::_2));
 }
 
 void PSGameFlow::chargeFlightCosts(void) {
@@ -344,12 +352,15 @@ void PSGameFlow::opSetScene(EFCT *instruction) {
     this->opScen(instruction);
 }
 
-// SHOW_DOSSIER (29) : Gameflow_ShowDossier_D3F00, page n de DOSSIER.PAK ; écran pas encore porté.
+// SHOW_DOSSIER (29) : Gameflow_ShowDossier_D3F00, page n de DOSSIER.PAK (PSDossierShot).
 void PSGameFlow::opShowDossier(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
     }
-    printf("PS GAMEFLOW: SHOW_DOSSIER %d, ecran pas encore porte\n", instruction->value);
+    PSDossierShot *dossier = PSDossierShot::create();
+    dossier->init();
+    dossier->setPage(instruction->value);
+    this->pending_activities.push(dossier);
 }
 
 // SET_VARIABLE (35) : GameVar_Set_564BB(a, b), a = octet bas, b = octet haut de l'argument.

@@ -1,6 +1,7 @@
 #include "PSPlane.h"
 #include "PSArea.h"
 #include "PSDamage.h"
+#include "PSMission.h"
 #include "PSTorpedo.h"
 
 PSPlane::PSPlane(RSArea *area, MISN_PART *part) : SCJetpPlane(area, part) {
@@ -11,6 +12,43 @@ PSPlane::PSPlane(RSArea *area, MISN_PART *part) : SCJetpPlane(area, part) {
 void PSPlane::setDifficulty(int player_flight_model, int enemy_intelligence) {
     this->flight_model = player_flight_model;
     this->enemy_ai = enemy_intelligence;
+}
+
+void PSPlane::updateEngineSound() {
+    if (this->pilot == nullptr || this->pilot->mission == nullptr) {
+        return;
+    }
+    PSMission *mission = dynamic_cast<PSMission *>(this->pilot->mission);
+    if (mission == nullptr) {
+        return;
+    }
+    bool is_player = this->pilot == mission->player;
+    bool present = this->pilot->is_active || is_player;
+    bool heard = present && mission->engine_on && mission->digital_fx && this->object->alive;
+    if (mission->engine_nearest_only && mission->engine_plane != this) {
+        heard = false;
+    }
+    int notch = std::clamp(this->GetThrottle() / 10, 0, 10);
+    int next = -1;
+    if (heard && notch > 0) {
+        next = SoundEffectIds::ENGINE_OUTSIDE_NOTCH + notch;
+        if (is_player && mission->pilot_seat_view) {
+            next = SoundEffectIds::ENGINE_COCKPIT_NOTCH + notch;
+        }
+    }
+    if (next != this->engine_sound) {
+        if (this->engine_sound != -1) {
+            mission->stopEffect((SoundEffectIds)this->engine_sound, this);
+        }
+        if (is_player) {
+            printf("PSPlane: moteur du joueur, cran %d, vue du poste de pilotage %d, son %d\n", notch, mission->pilot_seat_view, next);
+        }
+        this->engine_sound = next;
+    }
+    if (this->engine_sound == -1) {
+        return;
+    }
+    mission->playOrUpdateEffect((SoundEffectIds)this->engine_sound, this, this->position, true, mission->engine_gain);
 }
 
 float PSPlane::lowSpeedPowerFactor() {

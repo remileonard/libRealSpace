@@ -224,6 +224,13 @@ RSImage *PSArea::seaTile() {
     return this->textures[1]->GetImageById(7);
 }
 
+RSImage *PSArea::skyTile() {
+    if (this->textures.size() < 2) {
+        return nullptr;
+    }
+    return this->textures[1]->GetImageById(SKY_TEXTURE);
+}
+
 // Render_SkyAndSeaBackground_2D6FC : water1 = place 7 de TXM\ACC_LIST.IFF, entrée 7 d'ACCPACK.PAK (128 x 128)
 uint16_t PSArea::waterImage() {
     if (this->water_image_id != 0xFF) {

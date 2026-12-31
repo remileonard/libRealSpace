@@ -339,6 +339,7 @@ std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &
         return nullptr;
     }
     const bool dynamic = light.dynamic && light.ranges && !light.ranges->empty();
+    const bool plainTextures = area->tileSet() == TileSet::PACIFIC_STRIKE;
     auto model = std::make_shared<Model>();
     model->source = "terrain";
 
@@ -461,7 +462,7 @@ std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &
         model->images.push_back(std::move(atlas));
         m.name = "terrain textures";
         m.shading = Shading::PALETTE_RAMP;
-        m.vertexColors = !dynamic;
+        m.vertexColors = !dynamic || plainTextures;
         m.rampAmbient = light.lighting.ambient;
         m.rampLight = light.lighting.light;
         m.indexImage = (int)model->images.size() - 1;
@@ -501,6 +502,7 @@ std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &
         Material m;
         m.name = "sea";
         m.shading = Shading::UNLIT;
+        m.diffuse = {1, 1, 1, 1};
         m.diffuseImage = (int)model->images.size() - 1;
         m.decal = true;
         m.doubleSided = true;
@@ -517,6 +519,7 @@ std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &
         Material m;
         m.name = "terrain detail";
         m.shading = Shading::UNLIT;
+        m.diffuse = {1, 1, 1, 1};
         m.diffuseImage = (int)model->images.size() - 1;
         m.alpha = AlphaMode::MULTIPLY;
         m.decal = true;
@@ -532,6 +535,7 @@ std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &
             Material m;
             m.name = "water waves " + std::to_string(layer + 1);
             m.shading = Shading::UNLIT;
+            m.diffuse = {1, 1, 1, 1};
             m.diffuseImage = (int)model->images.size() - 1;
             m.vertexColors = true;
             m.alpha = AlphaMode::MULTIPLY;
@@ -663,6 +667,9 @@ std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &
         if (area->isTerrainFlat()) {
             float average = (intensity[0] + intensity[1] + intensity[2]) / 3;
             std::fill(intensity, intensity + 3, average);
+        }
+        if (plainTextures) {
+            std::fill(intensity, intensity + 3, 1.0f);
         }
         for (int k = 0; k < 3; k++) {
             uint32_t level = (uint32_t)(intensity[k] * 255 + 0.5f);

@@ -2,6 +2,7 @@
 #include "../strike_commander/precomp.h"
 #include "PSCockpitDef.h"
 #include "PSBrain.h"
+#include "PSState.h"
 
 // Cockpit de Pacific Strike : fichier OBJECTS\<nom du chunk CKPT de l'avion>.IFF (PSCockpitDef), tableau de bord ARTP
 // et instruments du FORM INST.
@@ -58,6 +59,7 @@ public:
     PSCockpit() = default;
     ~PSCockpit() override;
     void init() override;
+    void refreshOptions() override;
     void Render(CockpitFace face) override;
     PSCockpitDef *definition();
     void openGunnerSeat(const std::string &name);

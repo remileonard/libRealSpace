@@ -21,6 +21,8 @@ public:
     SCMission *createMission(char const *missionName) override;
     SCFlightOptions *createFlightOptions() override;
     void refreshFlightSettings() override;
+    void refreshGraphicSettings();
+    bool isPilotSeatView();
     void keyInfiniteAmmoToggle() override;
     void keyMfdWeapons() override;
     void keyWeaponModeToggle() override;

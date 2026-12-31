@@ -201,7 +201,7 @@ public:
     virtual ~SCCockpit();
     virtual void init();
     void Update();
-    void refreshOptions();
+    virtual void refreshOptions();
     void updateScreenEffect(Vector3D look, bool cockpit_view, float seconds);
     virtual void Render(CockpitFace face);
     void updateRadarMode();

@@ -29,6 +29,8 @@ public:
     std::unordered_map<SCMissionActors *, SCMissionActors *> random_targets;
     std::unordered_map<SCMissionActors *, size_t> landing_spots;
     std::vector<PSMissionActorsTurret *> turrets;
+    bool pilot_seat_view{ false };
+    void stopInactiveEngines();
 
 protected:
     void createTurrets(SCMissionActors *actor);
@@ -44,6 +46,10 @@ protected:
     bool usesZoneDamage(SCMissionActors *victim) override;
     bool damageByZone(SCMissionActors *victim, SCSimulatedObject *weapon, int points) override;
     int hitPoints(SCMissionActors *victim, SCSimulatedObject *weapon) override;
+    void checkMidairCollisions(float seconds) override;
+    bool canCollide(SCMissionActors *actor);
+    bool collisionZones(SCMissionActors *first, SCMissionActors *second, float seconds, std::string &first_zone, std::string &second_zone);
+    void collidePlane(SCMissionActors *victim, SCMissionActors *other, const std::string &zone);
     static int shellPointsOnPlane(int points, int flight_model);
     static int shellPointsOnShip(int points, int flight_model);
     static int blastPoints(int points, int flight_model);

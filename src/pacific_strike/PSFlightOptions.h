@@ -73,5 +73,6 @@ protected:
     void click(Setting &setting);
     void runAction(Action action);
     void applyPreset(int level);
+    void eraseControlTitle(FrameBuffer *frameBuffer);
     void drawText(FrameBuffer *frameBuffer, int x, int y, const std::string &text);
 };

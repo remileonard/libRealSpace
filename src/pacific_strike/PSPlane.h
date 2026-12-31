@@ -77,6 +77,7 @@ protected:
     void updateGear(float dt) override;
 
 public:
+    void updateEngineSound() override;
     void setDifficulty(int player_flight_model, int enemy_intelligence);
     PSPlane(RSArea *area, MISN_PART *part);
     void computeThrust() override;

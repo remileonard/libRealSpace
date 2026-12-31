@@ -427,6 +427,14 @@ size_t PSCockpit::artImage(CockpitFace face) {
     }
 }
 
+void PSCockpit::refreshOptions() {
+    SCCockpit::refreshOptions();
+    bool palette_effects = PSState::getInstance().flightOption(PSState::OPTION_PALETTE_EFFECTS, false) != 0;
+    this->g_effects = palette_effects;
+    this->sun_glare = palette_effects;
+    printf("PSCockpit: effets de palette %d\n", palette_effects);
+}
+
 PSCockpitDef *PSCockpit::loadDefinition(const std::string &name) {
     TreEntry *entry = Assets.GetEntryByName("..\\..\\DATA\\OBJECTS\\" + name + ".IFF");
     if (entry == nullptr) {

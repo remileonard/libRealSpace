@@ -18,7 +18,7 @@ void PSCockpitDef::parseCKPT(uint8_t *data, size_t size) {
     handlers["REAL"] = std::bind(&PSCockpitDef::parseREAL, this, std::placeholders::_1, std::placeholders::_2);
     handlers["INST"] = std::bind(&PSCockpitDef::parsePSINST, this, std::placeholders::_1, std::placeholders::_2);
     handlers["DAMG"] = std::bind(&PSCockpitDef::parseDAMG, this, std::placeholders::_1, std::placeholders::_2);
-    handlers["FADE"] = std::bind(&PSCockpitDef::parsePSFADE, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["FADE"] = std::bind(&PSCockpitDef::parseFADE, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
     printf("PSCockpitDef: %zu entrees INFO, %d images ARTP, %zu instruments, %zu entrees DAMG\n", this->info_entries.size(), (int)this->ARTP.GetNumImages(), this->instruments.size(), this->damage.size());
 }
@@ -146,25 +146,6 @@ void PSCockpitDef::parseDAMG_SHAP(uint8_t *data, size_t size) {
     PakArchive *pak = this->newArchive();
     pak->InitFromRAM("DAMG", copy, size);
     this->damage_shapes.InitFromSubPakEntry(pak);
-}
-
-void PSCockpitDef::parsePSFADE(uint8_t *data, size_t size) {
-    if (size < 46) {
-        return;
-    }
-    ByteStream bs(data, size);
-    for (int k = 0; k < 8; k++) {
-        this->fade_values[k] = bs.ReadInt32LE();
-    }
-    for (int k = 0; k < 3; k++) {
-        this->fade_bytes[k] = bs.ReadByte();
-    }
-    for (int k = 0; k < 2; k++) {
-        this->fade_values_2[k] = bs.ReadInt32LE();
-    }
-    for (int k = 0; k < 3; k++) {
-        this->fade_bytes_2[k] = bs.ReadByte();
-    }
 }
 
 PSCockpitInstrument *PSCockpitDef::instrument(PSInstrumentType type) {
