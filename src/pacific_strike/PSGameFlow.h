@@ -43,13 +43,13 @@ public:
     static const uint16_t VAR_SAVED_MISSION = 130;
 
     static const uint8_t MISSION_AFTER_AIRFIELD = 1;
-    static const uint8_t SCREENS_MUSIC = 2;
 
     PSGameFlow();
     ~PSGameFlow();
     void init() override;
     void initInstructions() override;
     void createScen() override;
+    void runEffect() override;
     void playConv(uint8_t convId) override;
     void flyMission(uint8_t missionid) override;
     void lookAtKillBoard() override;
@@ -62,6 +62,7 @@ protected:
     void loadGame(std::string filename) override;
     void saveGame(std::string filename) override;
     void resumeSavedGame();
+    void playSceneMusic();
     void saveUnderName(std::string filename);
     void opSaveGame(EFCT *instruction) override;
     void opLoadGame(EFCT *instruction) override;

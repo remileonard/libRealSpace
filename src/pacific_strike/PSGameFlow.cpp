@@ -98,8 +98,26 @@ void PSGameFlow::resumeSavedGame() {
     if (PSGameState.mission_chosen) {
         this->playFlyMission(GameState.mission_flyed);
     }
-    this->setMusic(SCREENS_MUSIC);
+    this->playSceneMusic();
     printf("PS GAMEFLOW: reprise, mission %d, ecran %d, vol choisi %s\n", this->current_miss, GameState.current_scene, this->missionToFly != nullptr ? this->missionToFly : "(aucun)");
+}
+
+void PSGameFlow::runEffect() {
+    SCGameFlow::runEffect();
+    if (this->efect != nullptr || !this->fly_mission.empty() || this->next_miss > 0 || this->isGameOver) {
+        return;
+    }
+    this->playSceneMusic();
+}
+
+void PSGameFlow::playSceneMusic() {
+    std::vector<GAMEFLOW_SCEN *> &scenes = this->gameFlowParser.game.game[this->current_miss]->scen;
+    if (scenes.empty()) {
+        return;
+    }
+    GAMEFLOW_SCEN *scene = scenes[this->current_scen];
+    printf("PS GAMEFLOW: ecran %d, morceau %d%s\n", scene->info.ID, scene->tune, scene->tune == 255 ? " (aucun, la musique continue)" : "");
+    this->setMusic(scene->tune);
 }
 
 void PSGameFlow::opSaveGame(EFCT *instruction) {

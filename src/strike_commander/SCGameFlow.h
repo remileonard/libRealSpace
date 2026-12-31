@@ -130,7 +130,7 @@ protected:
     virtual void saveGame(std::string filename);
     void returnFromScene(std::vector<EFCT *> *script, uint8_t id);
     void loadoutExit(bool fly);
-    void runEffect();
+    virtual void runEffect();
     void runEffectAfterLoad();
     void restartMusicAfterLoad(void);
     // Instructions du script : numéro de commande → fonction (initInstructions). Chaque fonction lit et modifie l'état
