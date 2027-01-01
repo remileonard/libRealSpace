@@ -1666,30 +1666,119 @@ bool green(const MapVertex *a, const MapVertex *b, const MapVertex *c) {
     return (type == TERRAIN_GREEN || type == TERRAIN_JUNGLE) && a->type != TERRAIN_WATER && b->type != TERRAIN_WATER && c->type != TERRAIN_WATER;
 }
 
+// a triangle of the map whose image shows something on the ground: from the texels of the image to the ground
+class TextureTriangle {
+public:
+    TextureTriangle(const MapVertex *a, const MapVertex *b, const MapVertex *c, const float (*uv)[2], float width, float height);
+    // the image has no area on the triangle
+    bool isFlat() const;
+    // a texel as shares of the sides a b and a c
+    r4::Vec2 shares(r4::Vec2 texel) const;
+    static bool contains(r4::Vec2 shares, float tolerance = 0.0f);
+    r4::Vec3 ground(r4::Vec2 shares) const;
+
+private:
+    r4::Vec3 corner[3];
+    r4::Vec2 texel[3];
+    float det;
+};
+
+TextureTriangle::TextureTriangle(const MapVertex *a, const MapVertex *b, const MapVertex *c, const float (*uv)[2], float width, float height) {
+    const MapVertex *vertices[3] = {a, b, c};
+    for (int k = 0; k < 3; k++) {
+        this->corner[k] = {vertices[k]->v.x, vertices[k]->v.y, vertices[k]->v.z};
+        this->texel[k] = {uv[k][0] * width, uv[k][1] * height};
+    }
+    this->det = (this->texel[1].x - this->texel[0].x) * (this->texel[2].y - this->texel[0].y) - (this->texel[2].x - this->texel[0].x) * (this->texel[1].y - this->texel[0].y);
+}
+
+bool TextureTriangle::isFlat() const {
+    return std::abs(this->det) < 1e-6f;
+}
+
+r4::Vec2 TextureTriangle::shares(r4::Vec2 p) const {
+    const r4::Vec2 &t0 = this->texel[0];
+    const r4::Vec2 &t1 = this->texel[1];
+    const r4::Vec2 &t2 = this->texel[2];
+    const float s = ((p.x - t0.x) * (t2.y - t0.y) - (t2.x - t0.x) * (p.y - t0.y)) / this->det;
+    const float t = ((t1.x - t0.x) * (p.y - t0.y) - (p.x - t0.x) * (t1.y - t0.y)) / this->det;
+    return r4::Vec2{s, t};
+}
+
+bool TextureTriangle::contains(r4::Vec2 shares, float tolerance) {
+    return shares.x >= -tolerance && shares.y >= -tolerance && shares.x + shares.y <= 1 + tolerance;
+}
+
+r4::Vec3 TextureTriangle::ground(r4::Vec2 shares) const {
+    return this->corner[0] + (this->corner[1] - this->corner[0]) * shares.x + (this->corner[2] - this->corner[0]) * shares.y;
+}
+
+// the forests of an area: the chunks with some green, then the trees of a chunk
+class ForestPlanter {
+public:
+    ForestPlanter(RSArea *area, const ForestSettings &settings);
+    std::vector<ForestChunk> findChunks();
+    void plantChunk(ForestChunk &chunk);
+
+private:
+    struct Triangle {
+        const MapVertex *a;
+        const MapVertex *b;
+        const MapVertex *c;
+        int image;
+        uint32_t key; // its number on the map, for the random generator of its trees
+        const float (*uv)[2];
+    };
+    struct Box {
+        float x0;
+        float z0;
+        float x1;
+        float z1;
+    };
+
+    std::vector<Triangle> chunkTriangles(int cx, int cz) const;
+    bool hasTrees(const Triangle &triangle);
+    const std::vector<uint32_t> &treeTexels(int id);
+    void findRunways();
+    bool isFree(float x, float z) const;
+    Random randomOf(const Triangle &triangle) const;
+    void plant(ForestChunk &chunk, r4::Vec3 position, bool jungle, float species, float turn, float size);
+    void plantFromTexture(ForestChunk &chunk, const Triangle &triangle);
+    void plantFromNoise(ForestChunk &chunk, const Triangle &triangle);
+
+    RSArea *area;
+    const ForestSettings &settings;
+    int cells; // the side of a chunk in cells of the map
+    std::vector<Box> runways;
+};
+
+ForestPlanter::ForestPlanter(RSArea *area, const ForestSettings &settings) : area(area), settings(settings) {
+    this->cells = std::max(1, (int)std::lround(settings.chunk / kCell));
+}
+
 // the lower then the upper triangle of each cell of a chunk, as RSArea
-template <class F> void forEachTriangle(RSArea *area, int cx, int cz, int cellsPerChunk, F f) {
-    for (int y = cz * cellsPerChunk; y < (cz + 1) * cellsPerChunk; y++) {
-        for (int x = cx * cellsPerChunk; x < (cx + 1) * cellsPerChunk; x++) {
-            const MapVertex *cur = mapVertex(area, x, y);
-            const MapVertex *right = mapVertex(area, x + 1, y);
-            const MapVertex *bottomRight = mapVertex(area, x + 1, y + 1);
-            const MapVertex *bottom = mapVertex(area, x, y + 1);
+std::vector<ForestPlanter::Triangle> ForestPlanter::chunkTriangles(int cx, int cz) const {
+    std::vector<Triangle> triangles;
+    for (int y = cz * this->cells; y < (cz + 1) * this->cells; y++) {
+        for (int x = cx * this->cells; x < (cx + 1) * this->cells; x++) {
+            const MapVertex *cur = mapVertex(this->area, x, y);
+            const MapVertex *right = mapVertex(this->area, x + 1, y);
+            const MapVertex *bottomRight = mapVertex(this->area, x + 1, y + 1);
+            const MapVertex *bottom = mapVertex(this->area, x, y + 1);
             if (!cur || !right || !bottomRight || !bottom) {
                 continue;
             }
-            uint32_t key = (uint32_t)(y * kMapSide + x) * 2;
-            f(cur, bottomRight, bottom, (int)cur->lowerImageID, key, cur->lowerUV);
-            f(cur, right, bottomRight, (int)cur->upperImageID, key + 1, cur->upperUV);
+            const uint32_t key = (uint32_t)(y * kMapSide + x) * 2;
+            triangles.push_back({cur, bottomRight, bottom, (int)cur->lowerImageID, key, cur->lowerUV});
+            triangles.push_back({cur, right, bottomRight, (int)cur->upperImageID, key + 1, cur->upperUV});
         }
     }
-}
-
-int cellsPerChunk(const ForestSettings &st) {
-    return std::max(1, (int)std::lround(st.chunk / kCell));
+    return triangles;
 }
 
 // dark green texels whose neighbors vary; none when they are too few
-const std::vector<uint32_t> &treeTexelsOf(RSArea *area, const ForestSettings &st, int id) {
+const std::vector<uint32_t> &ForestPlanter::treeTexels(int id) {
+    const ForestSettings &st = this->settings;
     static const std::vector<uint32_t> none;
     const int sc = scImage(st.tiles, id);
     if (id == TEXTURE_NONE || !st.palette || st.notWoods.count(sc) || st.bare.count(sc)) {
@@ -1701,7 +1790,7 @@ const std::vector<uint32_t> &treeTexelsOf(RSArea *area, const ForestSettings &st
         return it->second;
     }
     std::vector<uint32_t> &out = cache[id];
-    RSImage *img = area->GetImageByID(id);
+    RSImage *img = this->area->GetImageByID(id);
     if (!img || !img->data || !img->width || !img->height) {
         return out;
     }
@@ -1741,39 +1830,40 @@ const std::vector<uint32_t> &treeTexelsOf(RSArea *area, const ForestSettings &st
     return out;
 }
 
-} // namespace
-
-std::vector<ForestChunk> forestChunks(RSArea *area, const ForestSettings &st) {
-    std::vector<ForestChunk> chunks;
-    if (!area) {
-        return chunks;
+bool ForestPlanter::hasTrees(const Triangle &triangle) {
+    if (this->settings.mode == ForestMode::TEXTURES) {
+        return !this->treeTexels(triangle.image).empty();
     }
-    const int cells = cellsPerChunk(st);
-    const int perSide = (kMapSide - 1 + cells - 1) / cells;
+    return green(triangle.a, triangle.b, triangle.c);
+}
+
+std::vector<ForestChunk> ForestPlanter::findChunks() {
+    std::vector<ForestChunk> chunks;
+    const int perSide = (kMapSide - 1 + this->cells - 1) / this->cells;
     const float half = BLOCK_WIDTH * BLOCK_PER_MAP_SIDE_DIV_2;
     for (int cz = 0; cz < perSide; cz++) {
         for (int cx = 0; cx < perSide; cx++) {
             bool any = false;
             float low = 1e30f;
             float high = -1e30f;
-            forEachTriangle(area, cx, cz, cells, [&](const MapVertex *a, const MapVertex *b, const MapVertex *c, int image, uint32_t, const float (*)[2]) {
-                if (st.mode == ForestMode::TEXTURES ? treeTexelsOf(area, st, image).empty() : !green(a, b, c)) {
-                    return;
+            for (const Triangle &triangle : this->chunkTriangles(cx, cz)) {
+                if (!this->hasTrees(triangle)) {
+                    continue;
                 }
                 any = true;
-                for (const MapVertex *v : {a, b, c}) {
+                for (const MapVertex *v : {triangle.a, triangle.b, triangle.c}) {
                     low = std::min(low, v->v.y);
                     high = std::max(high, v->v.y);
                 }
-            });
+            }
             if (!any) {
                 continue;
             }
             ForestChunk chunk;
             chunk.cx = cx;
             chunk.cz = cz;
-            float side = cells * kCell;
-            float trees = 40 * st.treeScale;
+            float side = this->cells * kCell;
+            float trees = 40 * this->settings.treeScale;
             chunk.center = {-half + (cx + 0.5f) * side, (low + high + trees) / 2, -half + (cz + 0.5f) * side};
             float dy = (high + trees - low) / 2;
             chunk.radius = std::sqrt(side * side / 2 + dy * dy);
@@ -1783,21 +1873,10 @@ std::vector<ForestChunk> forestChunks(RSArea *area, const ForestSettings &st) {
     return chunks;
 }
 
-void plantForest(RSArea *area, const ForestSettings &st, ForestChunk &chunk) {
-    for (auto &t : chunk.trees) {
-        t.clear();
-    }
-    if (!area) {
-        return;
-    }
-    struct Box {
-        float x0;
-        float z0;
-        float x1;
-        float z1;
-    };
-    std::vector<Box> runways;
-    for (const AreaOverlay &ov : area->objectOverlay) {
+// the runways with a margin: no tree on them
+void ForestPlanter::findRunways() {
+    this->runways.clear();
+    for (const AreaOverlay &ov : this->area->objectOverlay) {
         if (ov.verticesVec.empty()) {
             continue;
         }
@@ -1809,113 +1888,146 @@ void plantForest(RSArea *area, const ForestSettings &st, ForestChunk &chunk) {
             b.z1 = std::max(b.z1, (float)p.z);
         }
         const float margin = 300;
-        runways.push_back({b.x0 - margin, b.z0 - margin, b.x1 + margin, b.z1 + margin});
+        this->runways.push_back({b.x0 - margin, b.z0 - margin, b.x1 + margin, b.z1 + margin});
     }
-    auto free = [&](float x, float z) {
-        for (const Box &b : runways) {
-            if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) {
-                return false;
+}
+
+bool ForestPlanter::isFree(float x, float z) const {
+    for (const Box &b : this->runways) {
+        if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) {
+            return false;
+        }
+    }
+    for (const r4::Vec3 &k : this->settings.keepOut) {
+        if ((x - k.x) * (x - k.x) + (z - k.y) * (z - k.y) < k.z * k.z) {
+            return false;
+        }
+    }
+    return true;
+}
+
+Random ForestPlanter::randomOf(const Triangle &triangle) const {
+    return Random{triangle.key * 2654435761u + this->settings.seed * 97u + 1};
+}
+
+void ForestPlanter::plant(ForestChunk &chunk, r4::Vec3 position, bool jungle, float species, float turn, float size) {
+    float conifers = jungle ? 0.1f : 0.35f + std::clamp((position.y - 500) / 3000, 0.0f, 0.5f);
+    int sp = species < conifers ? (jungle ? TREE_JUNGLE_CONIFER : TREE_CONIFER) : (jungle ? TREE_JUNGLE_BROADLEAF : TREE_BROADLEAF);
+    r4::scene::Placement t;
+    t.position = position;
+    t.heading = turn * 6.2831853f;
+    t.scale = (0.7f + size * 0.6f) * this->settings.treeScale;
+    t.scaleUp = t.scale * (0.85f + species * 0.3f);
+    chunk.trees[sp].push_back(t);
+}
+
+// TEXTURES: a tree on some of the tree texels that the triangle shows
+void ForestPlanter::plantFromTexture(ForestChunk &chunk, const Triangle &triangle) {
+    const std::vector<uint32_t> &texels = this->treeTexels(triangle.image);
+    if (texels.empty()) {
+        return;
+    }
+    RSImage *img = this->area->GetImageByID(triangle.image);
+    const float w = (float)img->width;
+    const float h = (float)img->height;
+    const TextureTriangle texture(triangle.a, triangle.b, triangle.c, triangle.uv, w, h);
+    if (texture.isFlat()) {
+        return;
+    }
+    const bool jungle = RSArea::highestVertex(triangle.a, triangle.b, triangle.c)->type == TERRAIN_JUNGLE;
+    const float chance = (kCell / w) * (kCell / h) / this->settings.areaPerTree * this->settings.density;
+    Random rnd = this->randomOf(triangle);
+    for (uint32_t texel : texels) {
+        r4::Vec2 tex{(float)(texel % (uint32_t)w) + rnd.next(), (float)(texel / (uint32_t)w) + rnd.next()};
+        float keep = rnd.next();
+        float species = rnd.next();
+        float turn = rnd.next();
+        float size = rnd.next();
+        if (keep >= chance) {
+            continue;
+        }
+        const r4::Vec2 shares = texture.shares(tex);
+        if (!TextureTriangle::contains(shares)) {
+            continue;
+        }
+        const r4::Vec3 p = texture.ground(shares);
+        if (this->isFree(p.x, p.z)) {
+            this->plant(chunk, p, jungle, species, turn, size);
+        }
+    }
+}
+
+// NOISE: trees at random on the green triangles, in the woods of the noise or as many as their image says
+void ForestPlanter::plantFromNoise(ForestChunk &chunk, const Triangle &triangle) {
+    const ForestSettings &st = this->settings;
+    const int sc = scImage(st.tiles, triangle.image);
+    if (!green(triangle.a, triangle.b, triangle.c) || st.bare.count(sc)) {
+        return;
+    }
+    const bool jungle = RSArea::highestVertex(triangle.a, triangle.b, triangle.c)->type == TERRAIN_JUNGLE;
+    auto it = st.images.find(sc);
+    bool woodImage = triangle.image != TEXTURE_NONE && it != st.images.end();
+    r4::Vec3 pa{triangle.a->v.x, triangle.a->v.y, triangle.a->v.z};
+    r4::Vec3 pb{triangle.b->v.x, triangle.b->v.y, triangle.b->v.z};
+    r4::Vec3 pc{triangle.c->v.x, triangle.c->v.y, triangle.c->v.z};
+    float areaKm2 = 0.5f * std::abs((pb.x - pa.x) * (pc.z - pa.z) - (pc.x - pa.x) * (pb.z - pa.z)) / 1e6f;
+    Random rnd = this->randomOf(triangle);
+    float top = (woodImage ? it->second : st.perKm2 * kWoodCore) * st.density * (jungle ? st.jungleDensity : 1.0f);
+    float expected = top * areaKm2;
+    int n = (int)expected + (rnd.next() < expected - (int)expected ? 1 : 0);
+    for (int i = 0; i < n; i++) {
+        float u = rnd.next();
+        float v = rnd.next();
+        if (u + v > 1) {
+            u = 1 - u;
+            v = 1 - v;
+        }
+        r4::Vec3 p = pa + (pb - pa) * u + (pc - pa) * v;
+        float keep = rnd.next();
+        float species = rnd.next();
+        float turn = rnd.next();
+        float size = rnd.next();
+        if (!woodImage) {
+            float wood = valueNoise(p.x, p.z, 2500, st.seed) * 0.7f + valueNoise(p.x, p.z, 600, st.seed + 7) * 0.3f;
+            float share = std::clamp((wood - (jungle ? 0.45f : 0.6f)) * 5.0f, 0.0f, 1.0f) + kScattered / kWoodCore;
+            if (keep > share) {
+                continue;
             }
         }
-        for (const r4::Vec3 &k : st.keepOut) {
-            if ((x - k.x) * (x - k.x) + (z - k.y) * (z - k.y) < k.z * k.z) {
-                return false;
-            }
+        if (this->isFree(p.x, p.z)) {
+            this->plant(chunk, p, jungle, species, turn, size);
         }
-        return true;
-    };
-    auto plant = [&](r4::Vec3 p, bool jungle, float species, float turn, float size) {
-        float conifers = jungle ? 0.1f : 0.35f + std::clamp((p.y - 500) / 3000, 0.0f, 0.5f);
-        int sp = species < conifers ? (jungle ? TREE_JUNGLE_CONIFER : TREE_CONIFER) : (jungle ? TREE_JUNGLE_BROADLEAF : TREE_BROADLEAF);
-        r4::scene::Placement t;
-        t.position = p;
-        t.heading = turn * 6.2831853f;
-        t.scale = (0.7f + size * 0.6f) * st.treeScale;
-        t.scaleUp = t.scale * (0.85f + species * 0.3f);
-        chunk.trees[sp].push_back(t);
-    };
-    forEachTriangle(area, chunk.cx, chunk.cz, cellsPerChunk(st), [&](const MapVertex *a, const MapVertex *b, const MapVertex *c, int image, uint32_t key, const float (*uv)[2]) {
-        if (st.mode == ForestMode::TEXTURES) {
-            const std::vector<uint32_t> &texels = treeTexelsOf(area, st, image);
-            if (texels.empty()) {
-                return;
-            }
-            RSImage *img = area->GetImageByID(image);
-            const float w = (float)img->width;
-            const float h = (float)img->height;
-            r4::Vec2 t0{uv[0][0] * w, uv[0][1] * h};
-            r4::Vec2 t1{uv[1][0] * w, uv[1][1] * h};
-            r4::Vec2 t2{uv[2][0] * w, uv[2][1] * h};
-            float det = (t1.x - t0.x) * (t2.y - t0.y) - (t2.x - t0.x) * (t1.y - t0.y);
-            if (std::abs(det) < 1e-6f) {
-                return;
-            }
-            r4::Vec3 pa{a->v.x, a->v.y, a->v.z};
-            r4::Vec3 pb{b->v.x, b->v.y, b->v.z};
-            r4::Vec3 pc{c->v.x, c->v.y, c->v.z};
-            const bool jungle = RSArea::highestVertex(a, b, c)->type == TERRAIN_JUNGLE;
-            const float chance = (kCell / w) * (kCell / h) / st.areaPerTree * st.density;
-            Random rnd{key * 2654435761u + st.seed * 97u + 1};
-            for (uint32_t texel : texels) {
-                r4::Vec2 tex{(float)(texel % (uint32_t)w) + rnd.next(), (float)(texel / (uint32_t)w) + rnd.next()};
-                float keep = rnd.next();
-                float species = rnd.next();
-                float turn = rnd.next();
-                float size = rnd.next();
-                if (keep >= chance) {
-                    continue;
-                }
-                float s = ((tex.x - t0.x) * (t2.y - t0.y) - (t2.x - t0.x) * (tex.y - t0.y)) / det;
-                float t = ((t1.x - t0.x) * (tex.y - t0.y) - (tex.x - t0.x) * (t1.y - t0.y)) / det;
-                if (s < 0 || t < 0 || s + t > 1) {
-                    continue;
-                }
-                r4::Vec3 p = pa + (pb - pa) * s + (pc - pa) * t;
-                if (free(p.x, p.z)) {
-                    plant(p, jungle, species, turn, size);
-                }
-            }
-            return;
+    }
+}
+
+void ForestPlanter::plantChunk(ForestChunk &chunk) {
+    this->findRunways();
+    for (const Triangle &triangle : this->chunkTriangles(chunk.cx, chunk.cz)) {
+        if (this->settings.mode == ForestMode::TEXTURES) {
+            this->plantFromTexture(chunk, triangle);
+        } else {
+            this->plantFromNoise(chunk, triangle);
         }
-        const int sc = scImage(st.tiles, image);
-        if (!green(a, b, c) || st.bare.count(sc)) {
-            return;
-        }
-        const bool jungle = RSArea::highestVertex(a, b, c)->type == TERRAIN_JUNGLE;
-        auto it = st.images.find(sc);
-        bool woodImage = image != TEXTURE_NONE && it != st.images.end();
-        r4::Vec3 pa{a->v.x, a->v.y, a->v.z};
-        r4::Vec3 pb{b->v.x, b->v.y, b->v.z};
-        r4::Vec3 pc{c->v.x, c->v.y, c->v.z};
-        float areaKm2 = 0.5f * std::abs((pb.x - pa.x) * (pc.z - pa.z) - (pc.x - pa.x) * (pb.z - pa.z)) / 1e6f;
-        Random rnd{key * 2654435761u + st.seed * 97u + 1};
-        float top = (woodImage ? it->second : st.perKm2 * kWoodCore) * st.density * (jungle ? st.jungleDensity : 1.0f);
-        float expected = top * areaKm2;
-        int n = (int)expected + (rnd.next() < expected - (int)expected ? 1 : 0);
-        for (int i = 0; i < n; i++) {
-            float u = rnd.next();
-            float v = rnd.next();
-            if (u + v > 1) {
-                u = 1 - u;
-                v = 1 - v;
-            }
-            r4::Vec3 p = pa + (pb - pa) * u + (pc - pa) * v;
-            float keep = rnd.next();
-            float species = rnd.next();
-            float turn = rnd.next();
-            float size = rnd.next();
-            if (!woodImage) {
-                float wood = valueNoise(p.x, p.z, 2500, st.seed) * 0.7f + valueNoise(p.x, p.z, 600, st.seed + 7) * 0.3f;
-                float share = std::clamp((wood - (jungle ? 0.45f : 0.6f)) * 5.0f, 0.0f, 1.0f) + kScattered / kWoodCore;
-                if (keep > share) {
-                    continue;
-                }
-            }
-            if (free(p.x, p.z)) {
-                plant(p, jungle, species, turn, size);
-            }
-        }
-    });
+    }
+}
+
+} // namespace
+
+std::vector<ForestChunk> forestChunks(RSArea *area, const ForestSettings &settings) {
+    if (!area) {
+        return {};
+    }
+    return ForestPlanter(area, settings).findChunks();
+}
+
+void plantForest(RSArea *area, const ForestSettings &settings, ForestChunk &chunk) {
+    for (std::vector<r4::scene::Placement> &trees : chunk.trees) {
+        trees.clear();
+    }
+    if (!area) {
+        return;
+    }
+    ForestPlanter(area, settings).plantChunk(chunk);
 }
 
 namespace {
