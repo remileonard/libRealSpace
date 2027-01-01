@@ -23,7 +23,8 @@ void PSGameFlow::loadData(Loader *loader) {
     AssetManager &assets = AssetManager::getInstance();
     loader->setProgress(0.0f);
     std::vector<std::string> cdTreFiles = {
-        "PACIFIC.DAT"
+        "PACIFIC.DAT",
+        "SPEECH.DAT"
     };
     assets.init(cdTreFiles);
     loader->setProgress(50.0f);

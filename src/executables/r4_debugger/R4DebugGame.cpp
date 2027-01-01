@@ -212,6 +212,7 @@ void loadPacificStrike(Loader *loader) {
     loader->setProgress(0.0f);
     std::vector<std::string> archives;
     archives.push_back("PACIFIC.DAT");
+    archives.push_back("SPEECH.DAT");
     assets.init(archives);
     loader->setProgress(50.0f);
     assets.setPaths("GAMEFLOW.IFF", "OPTIONS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");

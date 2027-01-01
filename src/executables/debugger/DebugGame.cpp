@@ -360,7 +360,8 @@ void DebugGame::loadPacificMISN() {
     // Load all TREs and PAKs
 
     std::vector<std::string> cdTreFiles = {
-        "PACIFIC.DAT"
+        "PACIFIC.DAT",
+        "SPEECH.DAT"
     };
     Assets.init(cdTreFiles);
     Assets.setPaths("GAMEFLOW.IFF", "OPTIONS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
