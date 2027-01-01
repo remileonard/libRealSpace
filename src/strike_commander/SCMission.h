@@ -227,7 +227,6 @@ public:
     void startScenes();
     void placeRelativeToPlayer(SCMissionActors *actor);
     virtual float groundUnder(SCMissionActors *actor);
-    void respawnActor(SCMissionActors *actor);
     virtual void createAiPlane(SCMissionActors *actor);
     virtual SCPilot *createPilot();
     virtual SCPlane *createPlane(MISN_PART *part);

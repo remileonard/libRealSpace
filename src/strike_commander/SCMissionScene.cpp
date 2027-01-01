@@ -70,7 +70,8 @@ void SCMissionScene::spawnCast() {
                     }
                     if (actor->actor_id == part->id && (actor->is_active == false)) {
                         if (actor->is_destroyed) {
-                            sc_mission->respawnActor(actor);
+                            printf("SCENE: %s#%d detruit, pas reactive\n", actor->actor_name.c_str(), actor->actor_id);
+                            break;
                         }
                         actor->is_active = true;
                         actor->is_hidden = false;

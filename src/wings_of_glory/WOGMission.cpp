@@ -288,7 +288,6 @@ void WOGMission::loadMission() {
                 actor->actor_name = cast->actor;
                 actor->actor_id = part->id;
                 actor->object = part;
-                actor->creation_part = *part;
                 actor->health = part->entity->health;
                 actor->profile = this->LoadProfile(cast->actor);
                 if (actor->profile != nullptr) {

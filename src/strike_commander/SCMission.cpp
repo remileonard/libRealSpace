@@ -103,46 +103,6 @@ void SCMission::onEvent(const EventMessage &event) {
     }
 }
 
-void SCMission::respawnActor(SCMissionActors *actor) {
-    printf("MISSION: %s#%d remis à l'état de création par la scène\n", actor->actor_name.c_str(), actor->actor_id);
-    *actor->object = actor->creation_part;
-    MISN_PART *part = actor->object;
-    actor->is_destroyed = false;
-    actor->health = part->entity->health;
-    actor->team_id = part->team;
-    actor->target = nullptr;
-    actor->attacker = nullptr;
-    actor->last_hit_by = nullptr;
-    actor->weapon_shooted_at_me = nullptr;
-    actor->current_target = SCMissionActors::NO_TARGET;
-    actor->current_command = prog_op::OP_NOOP;
-    actor->current_command_arg = 0;
-    actor->current_command_arg2 = 0xFF;
-    actor->current_command_executed = false;
-    actor->prog_executed = false;
-    actor->taken_off = false;
-    actor->executed_opcodes.clear();
-    actor->wait_timer = 0.0f;
-    delete actor->smoke;
-    actor->smoke = nullptr;
-    /*if (actor->brain != nullptr) {
-        delete actor->brain;
-        actor->brain = new SCAIBrain(actor);
-    }*/
-    if (actor->plane == nullptr) {
-        return;
-    }
-    for (auto weapon : actor->plane->weaps_object) {
-        this->keepRemovedWeapon(weapon);
-    }
-    actor->plane->weaps_object.clear();
-    delete actor->plane;
-    actor->plane = nullptr;
-    delete actor->pilot;
-    actor->pilot = nullptr;
-    this->createAiPlane(actor);
-}
-
 SCPlane *SCMission::createPlane(MISN_PART *part) {
     return new SCJetpPlane(this->area, part);
 }
@@ -347,7 +307,6 @@ void SCMission::loadMission() {
                 actor->actor_name = cast->actor;
                 actor->actor_id = part->id;
                 actor->object = part;
-                actor->creation_part = *part;
                 actor->health = part->entity->health;
                 actor->profile = this->LoadProfile(cast->actor);
                 if (actor->profile != nullptr) {

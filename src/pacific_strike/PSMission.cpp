@@ -406,7 +406,6 @@ void PSMission::createTurrets(SCMissionActors *actor) {
         turret->actor_name = child->name;
         turret->actor_id = actor->actor_id;
         turret->object = part;
-        turret->creation_part = *part;
         turret->health = child->objct->health;
         turret->team_id = actor->team_id;
         turret->mission = this;
@@ -729,7 +728,6 @@ void PSMission::loadMission() {
                 actor->actor_name = cast->actor;
                 actor->actor_id = part->id;
                 actor->object = part;
-                actor->creation_part = *part;
                 if (part->entity == nullptr) {
                     actor->health = 50;
                 } else {
