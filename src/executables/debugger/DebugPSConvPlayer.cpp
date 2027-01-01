@@ -4,6 +4,13 @@ DebugPSConvPlayer::DebugPSConvPlayer() {}
 
 DebugPSConvPlayer::~DebugPSConvPlayer() {}
 
+void DebugPSConvPlayer::CheckFrameExpired(void) {
+    if (this->paused) {
+        return;
+    }
+    PSConvPlayer::CheckFrameExpired();
+}
+
 void DebugPSConvPlayer::SetID(int conv_id) {
     DebugConvPlayer::init();
     PSConvPlayer::SetID(conv_id);

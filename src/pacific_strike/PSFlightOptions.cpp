@@ -6,6 +6,11 @@
 #include "PSState.h"
 
 static const int SETTING_HEIGHT = 10;
+static const int CONTROL_TITLE_LEFT = 48;
+static const int CONTROL_TITLE_TOP = 127;
+static const int CONTROL_TITLE_RIGHT = 160;
+static const int CONTROL_TITLE_BOTTOM = 136;
+static const uint8_t PAPER_COLOR = 62;
 
 PSFlightOptions::PSFlightOptions() {
 }
@@ -76,14 +81,6 @@ void PSFlightOptions::init() {
     skill.push_back(" Ace");
     skill.push_back(" Veteran");
     skill.push_back(" Rookie");
-    std::vector<std::string> flight;
-    flight.push_back(" Keyboard");
-    flight.push_back(" Mouse");
-    flight.push_back(" Joystick");
-    flight.push_back(" FS Pro");
-    flight.push_back(" TM FCS");
-    std::vector<std::string> panning = flight;
-    panning.push_back(" Fixed");
     std::vector<std::string> detail;
     detail.push_back(" Hi");
     detail.push_back(" Medium");
@@ -102,10 +99,6 @@ void PSFlightOptions::init() {
     this->addSwitch(50, 92, 110, "Easy Landings", PSState::OPTION_EASY_LANDINGS);
     this->addList(50, 102, 110, "Flight Model:", PSState::OPTION_FLIGHT_MODEL, skill);
     this->addSwitch(50, 112, 113, "Auto Camera Switch:", PSState::OPTION_AUTO_CAMERA_SWITCH);
-    // CONTROL OPTIONS
-    this->addList(50, 137, 110, "Flight Ctrl:", PSState::OPTION_FLIGHT_CONTROL, flight);
-    this->addList(50, 147, 110, "Panning Ctrl:", PSState::OPTION_PANNING_CONTROL, panning);
-    this->addSwitch(50, 157, 110, "Rudder Pedals", PSState::OPTION_RUDDER_PEDALS);
     // GRAPHICS OPTIONS
     this->addSwitch(172, 42, 110, "Object Textures", PSState::OPTION_OBJECT_TEXTURES);
     this->addSwitch(172, 52, 110, "Object Shading", PSState::OPTION_OBJECT_SHADING);
@@ -259,6 +252,12 @@ void PSFlightOptions::drawText(FrameBuffer *frameBuffer, int x, int y, const std
     frameBuffer->printText(this->font, &position, (char *)text.c_str(), 0, 0, (uint32_t)text.size(), 1, 0);
 }
 
+void PSFlightOptions::eraseControlTitle(FrameBuffer *frameBuffer) {
+    for (int y = CONTROL_TITLE_TOP; y <= CONTROL_TITLE_BOTTOM; y++) {
+        frameBuffer->line(CONTROL_TITLE_LEFT, y, CONTROL_TITLE_RIGHT, y, PAPER_COLOR);
+    }
+}
+
 void PSFlightOptions::draw(FrameBuffer *frameBuffer) {
     if (this->screen == SCREEN_EXIT) {
         SCFlightOptions::draw(frameBuffer);
@@ -271,6 +270,7 @@ void PSFlightOptions::draw(FrameBuffer *frameBuffer) {
         position.y = 0;
         shape->SetPosition(&position);
         frameBuffer->drawShape(shape);
+        this->eraseControlTitle(frameBuffer);
     }
     for (Setting &setting : this->settings) {
         this->drawText(frameBuffer, setting.x, setting.y, this->text(setting));

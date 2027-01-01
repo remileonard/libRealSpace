@@ -239,6 +239,38 @@ void EndMissionScene::init() {
     }
 }
 
+void EndMissionScene::drawKills(int kills, Point2D position, int first_sprite) {
+    const int last_sprite = (int)this->scoringSprites->sequence.size() - 1;
+    int remaining = kills;
+    int column = 0;
+    int row = 0;
+    while (remaining > 0) {
+        if (column >= KILL_MARKS_PER_ROW) {
+            column = 0;
+            row++;
+        }
+        int sprite = first_sprite;
+        int marks = 1;
+        if (remaining >= 10) {
+            sprite = first_sprite + 2;
+            marks = 10;
+        } else if (remaining >= 5) {
+            sprite = first_sprite + 1;
+            marks = 5;
+        }
+        sprite = (std::min)(sprite, last_sprite);
+        Point2D mark_position = {
+            position.x + column * KILL_MARK_SIZE,
+            position.y + row * KILL_MARK_SIZE
+        };
+        RLEShape *shape = this->scoringSprites->GetShape(this->scoringSprites->sequence[sprite]);
+        shape->SetPosition(&mark_position);
+        VGA.getFrameBuffer()->drawShape(shape);
+        remaining -= marks;
+        column++;
+    }
+}
+
 void EndMissionScene::runFrame() {
     if (this->rawPalette == nullptr) {
         Game->stopTopActivity();
@@ -275,48 +307,10 @@ void EndMissionScene::runFrame() {
                 int air_kill    = state.kill_board[PilotsId::PLAYER][KillBoardType::AIR_KILL];
                 int ground_kill = state.kill_board[PilotsId::PLAYER][KillBoardType::GROUND_KILL];
 
-                int mark_w = 16;
-                int mark_h = 16;
-
-                // seq_base : index du sprite ×1 pour ce type de kill (1=air, 4=ground)
-                auto drawKills = [&](int kills, Point2D base_pos, int seq_base) {
-                    int remaining = kills;
-                    int col = 0, row = 0;
-                    while (remaining > 0) {
-                        if (col >= 8) { col = 0; row++; }
-
-                        int seq_idx, marks_used;
-                        if (remaining >= 10) { 
-                            seq_idx = seq_base + 2;
-                            marks_used = 10; 
-                        } else if (remaining >= 5) {
-                            seq_idx = seq_base + 1;
-                            marks_used = 5;  
-                        } else { 
-                            seq_idx = seq_base;
-                            marks_used = 1;
-                        }
-
-                        Point2D pos = { 
-                            base_pos.x + col * mark_w,
-                            base_pos.y + row * mark_h 
-                        };
-                        if (seq_idx > this->scoringSprites->sequence.size() - 1) {
-                            seq_idx = this->scoringSprites->sequence.size() - 1;
-                        }
-                        RLEShape *shape = this->scoringSprites->GetShape(this->scoringSprites->sequence[seq_idx]);
-                        shape->SetPosition(&pos);
-                        VGA.getFrameBuffer()->drawShape(shape);
-
-                        remaining -= marks_used;
-                        col++;
-                    }
-                };
-
                 Point2D air_pos    = { 110, 75 };
-                Point2D ground_pos = { 110, 75 + mark_h + 4 };
-                drawKills(air_kill,    air_pos,    1);  // sprites 1,2,3
-                drawKills(ground_kill, ground_pos, 4);  // sprites 4,5,6
+                Point2D ground_pos = { 110, 75 + KILL_MARK_SIZE + 4 };
+                this->drawKills(air_kill, air_pos, 1);  // sprites 1,2,3
+                this->drawKills(ground_kill, ground_pos, 4);  // sprites 4,5,6
             }
             break;
     }

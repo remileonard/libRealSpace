@@ -1,10 +1,17 @@
 #include "PSState.h"
 #include "PSFlagsParser.h"
 #include "PSMiscParser.h"
+#include "PSStringParser.h"
+#include "../commons/ByteStream.h"
+#include "../commons/ByteWriter.h"
 #include "../engine/Config.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iterator>
 #include <map>
 
 static const char *OPTIONS_SECTION = "PacificStrike";
@@ -63,13 +70,241 @@ void PSState::setFlag(uint16_t number, int16_t value) {
     }
 }
 
+void PSState::clearPlans() {
+    this->launch_plan = PSLaunchPlan();
+    this->flight_plan.reset();
+    this->original_plan.reset();
+    this->instant_plan.reset();
+    this->setFlag(FLAG_MISSION_EDITED, 0);
+}
+
 void PSState::Reset() {
     this->flags.clear();
     this->score = 0;
+    this->mission_chosen = false;
+    this->byte_1382 = 0;
     this->report = FlightReport();
-    this->launch_plan = PSLaunchPlan();
+    this->clearPlans();
     this->loadStartingFlags();
     this->loadPilots();
+}
+
+std::string PSState::upper(const std::string &text) {
+    std::string result = text;
+    std::transform(result.begin(), result.end(), result.begin(), ::toupper);
+    return result;
+}
+
+bool PSState::checkVersion(const std::string &filename) {
+    std::ifstream file(filename, std::ios::binary);
+    std::string version(SAVE_HEADER_SIZE, '\0');
+    file.read(&version[0], (std::streamsize)SAVE_HEADER_SIZE);
+    return version == SAVE_HEADER;
+}
+
+std::vector<std::string> PSState::listSaves() {
+    std::multimap<std::filesystem::file_time_type, std::string, std::greater<std::filesystem::file_time_type>> by_date;
+    for (const auto &entry : std::filesystem::directory_iterator(".")) {
+        std::string filename = entry.path().filename().string();
+        bool save_name = PSState::upper(entry.path().extension().string()) == ".SAV";
+        if (save_name && entry.is_regular_file() && PSState::checkVersion(filename)) {
+            by_date.emplace(entry.last_write_time(), entry.path().stem().string());
+        }
+    }
+    std::vector<std::string> names;
+    for (auto &file : by_date) {
+        names.push_back(file.second);
+    }
+    printf("PSState: %zu sauvegardes trouvees\n", names.size());
+    return names;
+}
+
+std::string PSState::savePath(const std::string &name) {
+    std::string wanted = PSState::upper(name) + ".SAV";
+    for (const auto &entry : std::filesystem::directory_iterator(".")) {
+        std::string filename = entry.path().filename().string();
+        if (PSState::upper(filename) == wanted) {
+            return filename;
+        }
+    }
+    return wanted;
+}
+
+bool PSState::saveExists(const std::string &name) {
+    return std::filesystem::exists(PSState::savePath(name));
+}
+
+bool PSState::checkFormat(const std::string &filename, const std::vector<uint8_t> &content) {
+    if (content.size() < SAVE_SIZE || !std::equal(content.begin(), content.begin() + SAVE_HEADER_SIZE, SAVE_HEADER)) {
+        printf("PSState: %s refuse, %zu octets, absent ou d'un autre format\n", filename.c_str(), content.size());
+        return false;
+    }
+    bool has_plan = content[SAVE_SIZE - 2] != 0 || content[SAVE_SIZE - 1] != 0;
+    if (has_plan && content.size() < SAVE_SIZE + SAVED_PLAN_SIZE) {
+        printf("PSState: %s refuse, plan de vol incomplet\n", filename.c_str());
+        return false;
+    }
+    return true;
+}
+
+void PSState::writeCampaign(ByteWriter &writer) {
+    SCState &game = SCState::getInstance();
+    writer.WriteByte(this->mission_chosen ? game.mission_flyed : NO_MISSION);
+    writer.WriteByte(game.current_mission);
+    writer.WriteByte(game.mission_id != 0 ? game.mission_id : NO_MISSION);
+    writer.WriteByte(game.current_scene);
+    for (int i = 0; i < SAVED_MISSION_COUNT; i++) {
+        writer.WriteByte(game.mission_flyed_success[(uint8_t)i] ? 1 : 0);
+    }
+    for (int i = 0; i < DEPARTURE_PLACES; i++) {
+        writer.WriteByte(255);
+        writer.WriteShort(0);
+    }
+    writer.WriteZeros(4);
+    writer.WriteByte(this->byte_1382);
+    writer.WriteInt32LE(this->score);
+    for (int i = 0; i < PILOT_COUNT; i++) {
+        bool available = i == PILOT_PLAYER || this->getFlag(PSState::pilotStatusVariable(i)) == PILOT_AVAILABLE;
+        writer.WriteFixedString(this->pilots[i].name, SAVED_NAME_SIZE);
+        writer.WriteShort((int16_t)this->pilots[i].air);
+        writer.WriteShort((int16_t)this->pilots[i].ground);
+        writer.WriteShort((int16_t)this->pilots[i].ships);
+        writer.WriteByte(available ? 1 : 0);
+    }
+}
+
+void PSState::readCampaign(ByteStream &stream) {
+    SCState &game = SCState::getInstance();
+    uint8_t chosen_mission = stream.ReadByte();
+    this->mission_chosen = chosen_mission != NO_MISSION;
+    game.mission_flyed = this->mission_chosen ? chosen_mission : 0;
+    game.current_mission = stream.ReadByte();
+    uint8_t next_mission = stream.ReadByte();
+    game.mission_id = next_mission != NO_MISSION ? next_mission : 0;
+    game.current_scene = stream.ReadByte();
+    for (int i = 0; i < SAVED_MISSION_COUNT; i++) {
+        game.mission_flyed_success[(uint8_t)i] = stream.ReadByte() == 1;
+    }
+    stream.MoveForward(DEPARTURE_PLACES * 3 + 4);
+    uint8_t saved_1382 = stream.ReadByte();
+    this->byte_1382 = saved_1382 != 0 ? saved_1382 : 1;
+    this->score = stream.ReadInt32LE();
+    for (PilotRecord &pilot : this->pilots) {
+        pilot.name = stream.ReadFixedString(SAVED_NAME_SIZE);
+        pilot.air = stream.ReadShort();
+        pilot.ground = stream.ReadShort();
+        pilot.ships = stream.ReadShort();
+        stream.MoveForward(1);
+    }
+}
+
+void PSState::writeFlags(ByteWriter &writer) {
+    for (int i = 0; i < SAVED_VARIABLE_COUNT; i++) {
+        writer.WriteShort(this->getFlag((uint16_t)i));
+    }
+    for (int i = 0; i < SAVED_FLAG_COUNT; i += 8) {
+        uint8_t packed = 0;
+        for (int bit = 0; bit < 8; bit++) {
+            if (this->getFlag((uint16_t)(SAVED_VARIABLE_COUNT + i + bit)) != 0) {
+                packed |= (uint8_t)(1 << bit);
+            }
+        }
+        writer.WriteByte(packed);
+    }
+}
+
+void PSState::readFlags(ByteStream &stream) {
+    this->flags.clear();
+    for (int i = 0; i < SAVED_VARIABLE_COUNT; i++) {
+        int16_t value = stream.ReadShort();
+        if (value != 0) {
+            this->setFlag((uint16_t)i, value);
+        }
+    }
+    for (int i = 0; i < SAVED_FLAG_COUNT; i += 8) {
+        uint8_t packed = stream.ReadByte();
+        for (int bit = 0; bit < 8; bit++) {
+            if ((packed & (1 << bit)) != 0) {
+                this->setFlag((uint16_t)(SAVED_VARIABLE_COUNT + i + bit), 1);
+            }
+        }
+    }
+}
+
+void PSState::writePlan(ByteWriter &writer) {
+    if (!this->flight_plan.has_value()) {
+        writer.WriteUShort(0);
+        return;
+    }
+    ByteWriter plan;
+    this->flight_plan->write(plan);
+    writer.WriteByte(plan.GetBytes()[0]);
+    writer.WriteByte(plan.GetBytes()[1]);
+    writer.WriteBytes(plan.GetBytes());
+}
+
+void PSState::readPlan(ByteStream &stream) {
+    if (stream.ReadUShort() == 0) {
+        return;
+    }
+    AssetManager &Assets = AssetManager::getInstance();
+    TreEntry *entry = Assets.GetEntryByName(Assets.gameflow_root_path + "STRING.IFF");
+    PSStringParser strings;
+    strings.InitFromRam(entry->data, entry->size);
+    PSFlightPlan plan(strings);
+    plan.read(stream);
+    this->flight_plan = plan;
+}
+
+bool PSState::save(const std::string &filename) {
+    SCState &game = SCState::getInstance();
+    this->setFlag(VAR_SAVED, VAR_SAVED);
+    ByteWriter writer;
+    writer.WriteText(SAVE_HEADER);
+    this->writeCampaign(writer);
+    this->writeFlags(writer);
+    writer.WriteFixedString(game.player_firstname, SAVED_NAME_SIZE);
+    writer.WriteFixedString(game.player_name, SAVED_NAME_SIZE);
+    writer.WriteFixedString(game.player_callsign, SAVED_NAME_SIZE);
+    writer.WriteShort((int16_t)game.lost_aircraft);
+    writer.WriteByte(game.mission_accepted ? 1 : 0);
+    writer.WriteFixedString(game.wingman, SAVED_NAME_SIZE);
+    writer.WriteFixedString(game.wingman_second, SAVED_NAME_SIZE);
+    writer.WriteFixedString(game.wingman_third, SAVED_NAME_SIZE);
+    this->writePlan(writer);
+    if (!writer.SaveToFile(filename)) {
+        printf("PSState: ecriture de %s impossible\n", filename.c_str());
+        return false;
+    }
+    printf("PSState: %s ecrit, %zu octets, mission %d, ecran %d, plan de vol %s\n", filename.c_str(), writer.GetSize(), game.current_mission, game.current_scene, this->flight_plan.has_value() ? "present" : "absent");
+    return true;
+}
+
+bool PSState::load(const std::string &filename) {
+    std::ifstream file(filename, std::ios::binary);
+    std::vector<uint8_t> content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    if (!this->checkFormat(filename, content)) {
+        return false;
+    }
+    SCState &game = SCState::getInstance();
+    game.Reset();
+    this->clearPlans();
+    this->report = FlightReport();
+    ByteStream stream(content.data(), content.size());
+    stream.MoveForward(SAVE_HEADER_SIZE);
+    this->readCampaign(stream);
+    this->readFlags(stream);
+    game.player_firstname = stream.ReadFixedString(SAVED_NAME_SIZE);
+    game.player_name = stream.ReadFixedString(SAVED_NAME_SIZE);
+    game.player_callsign = stream.ReadFixedString(SAVED_NAME_SIZE);
+    game.lost_aircraft = stream.ReadShort();
+    game.mission_accepted = stream.ReadByte() != 0;
+    game.wingman = stream.ReadFixedString(SAVED_NAME_SIZE);
+    game.wingman_second = stream.ReadFixedString(SAVED_NAME_SIZE);
+    game.wingman_third = stream.ReadFixedString(SAVED_NAME_SIZE);
+    this->readPlan(stream);
+    printf("PSState: %s lu, pilote %s, mission %d, ecran %d, score %d, %zu variables et drapeaux, plan de vol %s\n", filename.c_str(), game.player_callsign.c_str(), game.current_mission, game.current_scene, this->score, this->flags.size(), this->flight_plan.has_value() ? "present" : "absent");
+    return true;
 }
 
 void PSState::loadStartingFlags() {

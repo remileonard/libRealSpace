@@ -2,6 +2,7 @@
 #include "EventManager.h"
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <fstream>
 #include <sstream>
 #include <unordered_set>
@@ -88,6 +89,10 @@ void InputActionSystem::bindInput(const InputAction actionId, const InputBinding
     m_actions[actionId].bindings.push_back(binding);
 }
 
+bool InputBinding::isSameInput(const InputBinding &other) const {
+    return this->type == other.type && this->deviceId == other.deviceId && this->code == other.code && this->modifiers == other.modifiers && this->device == other.device;
+}
+
 void InputActionSystem::unbindInput(const InputAction actionId, const InputBinding& binding) {
     auto it = m_actions.find(actionId);
     if (it != m_actions.end()) {
@@ -95,14 +100,7 @@ void InputActionSystem::unbindInput(const InputAction actionId, const InputBindi
         
         // Supprimer les liaisons correspondantes
         bindings.erase(
-            std::remove_if(bindings.begin(), bindings.end(),
-                           [&binding](const InputBinding &b) {
-                               return b.type == binding.type &&
-                                      b.deviceId == binding.deviceId &&
-                                      b.code == binding.code &&
-                                      b.modifiers == binding.modifiers &&
-                                      b.device == binding.device;
-                           }),
+            std::remove_if(bindings.begin(), bindings.end(), std::bind(&InputBinding::isSameInput, &binding, std::placeholders::_1)),
             bindings.end());
     }
 }
@@ -112,6 +110,11 @@ void InputActionSystem::setBinding(const InputAction actionId, size_t index, con
     if (it != m_actions.end() && index < it->second.bindings.size()) {
         it->second.bindings[index] = binding;
     }
+}
+
+bool InputActionSystem::isUnbound(const InputAction actionId) const {
+    const std::vector<InputBinding> *list = this->getBindings(actionId);
+    return list == nullptr || list->empty();
 }
 
 void InputActionSystem::clearBindings(const InputAction actionId) {
@@ -364,21 +367,23 @@ void InputActionSystem::startTextInput(const SDL_Rect* inputRect) {
     m_eventManager->startTextInput(inputRect);
     
     // Configurer les callbacks de texte
-    m_eventManager->setTextInputCallback([this](const char* text) {
-        if (m_textInputCallback) {
-            m_textInputCallback(text);
-        }
-    });
+    m_eventManager->setTextInputCallback(std::bind(&InputActionSystem::onTextInput, this, std::placeholders::_1));
     
-    m_eventManager->setTextEditingCallback([this](const char* text, int start, int length) {
-        if (m_textEditingCallback) {
-            m_textEditingCallback(text, start, length);
-        }
-    });
+    m_eventManager->setTextEditingCallback(std::bind(&InputActionSystem::onTextEditing, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
     
-    m_eventManager->setKeyPressCallback([this](SDL_Keycode keycode, Uint16 mod) {
-        handleSpecialKeys(keycode);
-    });
+    m_eventManager->setKeyPressCallback(std::bind(&InputActionSystem::handleSpecialKeys, this, std::placeholders::_1));
+}
+
+void InputActionSystem::onTextInput(const char* text) {
+    if (m_textInputCallback) {
+        m_textInputCallback(text);
+    }
+}
+
+void InputActionSystem::onTextEditing(const char* text, int start, int length) {
+    if (m_textEditingCallback) {
+        m_textEditingCallback(text, start, length);
+    }
 }
 
 void InputActionSystem::stopTextInput() {

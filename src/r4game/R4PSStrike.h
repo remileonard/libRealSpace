@@ -45,4 +45,5 @@ public:
 protected:
     SCMission *createMission(char const *missionName) override;
     void afterCameraPlaced() override;
+    void renderWorld() override;
 };

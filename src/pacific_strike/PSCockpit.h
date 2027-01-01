@@ -1,7 +1,9 @@
 #pragma once
 #include "../strike_commander/precomp.h"
 #include "PSCockpitDef.h"
+#include "PSCockpitSides.h"
 #include "PSBrain.h"
+#include "PSState.h"
 
 // Cockpit de Pacific Strike : fichier OBJECTS\<nom du chunk CKPT de l'avion>.IFF (PSCockpitDef), tableau de bord ARTP
 // et instruments du FORM INST.
@@ -15,6 +17,11 @@ protected:
     float altimeter_scale{ 1.0f };
     PSCockpitDef *gunner_cockpit{ nullptr };
     bool gunner_seat{ false };
+    std::map<CockpitFace, PSCockpitSides> sides;
+    PSCockpitSides gunner_sides;
+    bool has_gunner_sides{ false };
+    void buildSides(const std::string &name);
+    PSCockpitSides *currentSides();
     PSCockpitDef *loadDefinition(const std::string &name);
 
     // Cadre, centre et état de l'instrument pour la vue (sub_1792C) : vue 0 = premier cadre, vue 1 = second cadre.
@@ -58,6 +65,7 @@ public:
     PSCockpit() = default;
     ~PSCockpit() override;
     void init() override;
+    void refreshOptions() override;
     void Render(CockpitFace face) override;
     PSCockpitDef *definition();
     void openGunnerSeat(const std::string &name);

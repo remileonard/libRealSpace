@@ -22,9 +22,9 @@ protected:
     void loadoutRange(uint8_t weapon, int &first_hp, int &last_hp, int &max_per_side) override;
     RSImageSet *getShape(uint8_t shpid);
     void updateWeaponDisplay() override;
+    void addSpriteZone(uint8_t sprite, std::function<void(std::vector<EFCT *> *, uint8_t)> action) override;
 
 private:
     // SCZone::draw dessine l'image 0 : l'image vide mise en 0 par InitFromPakEntry est retirée.
     void dropEmptyFirstImage(RSImageSet *img);
-    void addSpriteZone(uint8_t sprite, std::function<void(std::vector<EFCT *> *, uint8_t)> action);
 };

@@ -43,7 +43,6 @@ public:
 
 private:
     void fillRect(int x, int y, int w, int h, uint8_t color);
-    uint8_t nearestColor(int r, int g, int b) const;
     bool drawButton(int x, int y, int w, int h, const char *text, bool pressed, uint8_t fill);
     void drawCursor(float scale);
     int textWidth(const std::string &text) const;

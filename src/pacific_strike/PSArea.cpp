@@ -121,20 +121,20 @@ void PSArea::ParseTriFile(PakEntry *entry) {
 }
 
 // Pont d'un porte-avions actif sous le point : le point est ramené dans le repère du navire (position et cap de son
-// PART, modèle : x = longueur, z = largeur) et comparé à la boîte du modèle ; hauteur = navire + hauteur du chunk CARD
-// (Aircraft_ContactWithObject_3CA69 pose l'avion à cette hauteur). Le point d'origine du navire lui-même n'est pas
-// sur son pont : c'est la question que pose le placement du navire.
+// PART, modèle : x = longueur, z = largeur) et comparé à la boîte du modèle ; hauteur = navire + surface du pont dans le
+// modèle à cet endroit (PSEntity::deckSurface).
 bool PSArea::carrierDeckAt(float x, float z, float &deck) {
-    bool found = false;
+    return this->carrierUnder(x, z, deck) != nullptr;
+}
+
+SCMissionActors *PSArea::carrierUnder(float x, float z, float &deck) {
+    SCMissionActors *found = nullptr;
     for (auto carrier : this->carriers) {
         if (!carrier->is_active || carrier->is_destroyed) {
             continue;
         }
         float dx = x - carrier->object->position.x;
         float dz = z - carrier->object->position.z;
-        if (fabsf(dx) < 1.0f && fabsf(dz) < 1.0f) {
-            continue;
-        }
         PSEntity *entity = static_cast<PSEntity *>(carrier->object->entity);
         float angle = (360.0f - (float)carrier->object->azymuth + 90.0f) * (float)M_PI / 180.0f;
         float local_x = dx * cosf(angle) - dz * sinf(angle);
@@ -143,13 +143,37 @@ bool PSArea::carrierDeckAt(float x, float z, float &deck) {
         if (local_x < box->min.x || local_x > box->max.x || local_z < box->min.z || local_z > box->max.z) {
             continue;
         }
-        float height = carrier->object->position.y + entity->deck_height;
-        if (!found || height > deck) {
-            deck = height;
+        float surface = 0.0f;
+        if (!entity->deckSurface(local_x, local_z, surface)) {
+            continue;
         }
-        found = true;
+        float height = carrier->object->position.y + surface;
+        if (found == nullptr || height > deck) {
+            deck = height;
+            found = carrier;
+        }
     }
     return found;
+}
+
+// Porte-avions du camp donné dont les câbles d'arrêt sont à moins de 20 m du point (Landing_CheckTouchdown_B1790) : point A
+// du chunk CARD, tourné au cap du navire. Nul s'il n'y en a pas.
+SCMissionActors *PSArea::carrierWireAt(const Vector3D &point, int team_id) {
+    for (auto carrier : this->carriers) {
+        if (!carrier->is_active || carrier->is_destroyed || carrier->team_id != team_id) {
+            continue;
+        }
+        const Vector3D &wire = static_cast<PSEntity *>(carrier->object->entity)->deck_point_a;
+        float heading = (float)carrier->object->azymuth * (float)M_PI / 180.0f;
+        Vector3D gap = point - carrier->object->position;
+        gap.x -= wire.x * cosf(heading) - wire.z * sinf(heading);
+        gap.y -= wire.y;
+        gap.z -= wire.x * sinf(heading) + wire.z * cosf(heading);
+        if (gap.Length() < WIRE_REACH) {
+            return carrier;
+        }
+    }
+    return nullptr;
 }
 
 float PSArea::getY(float x, float z) {
@@ -222,6 +246,13 @@ RSImage *PSArea::seaTile() {
         return nullptr;
     }
     return this->textures[1]->GetImageById(7);
+}
+
+RSImage *PSArea::skyTile() {
+    if (this->textures.size() < 2) {
+        return nullptr;
+    }
+    return this->textures[1]->GetImageById(SKY_TEXTURE);
 }
 
 // Render_SkyAndSeaBackground_2D6FC : water1 = place 7 de TXM\ACC_LIST.IFF, entrée 7 d'ACCPACK.PAK (128 x 128)

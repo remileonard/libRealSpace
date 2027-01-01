@@ -45,28 +45,24 @@ void GameEngine::init() {
 
 void GameEngine::bindFlightAxes() {
     InputActionSystem &input = InputActionSystem::getInstance();
-    auto unbound = [&](SimActionOfst axis) {
-        const std::vector<InputBinding> *list = input.getBindings(CreateAction(InputAction::SIM_START, axis));
-        return list == nullptr || list->empty();
-    };
     // Les liaisons des anciens sticks (55 a 58), que le jeu ne lit plus.
     for (int old = 55; old <= 58; old++) {
         input.clearBindings(CreateAction(InputAction::SIM_START, old));
     }
-    if (unbound(SimActionOfst::AXIS_ROLL)) {
+    if (input.isUnbound(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_ROLL))) {
         m_keyboard->bindGamepadAxisToAction(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_ROLL), 0, SDL_CONTROLLER_AXIS_LEFTX, 1.0f);
     }
-    if (unbound(SimActionOfst::AXIS_PITCH)) {
+    if (input.isUnbound(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_PITCH))) {
         m_keyboard->bindGamepadAxisToAction(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_PITCH), 0, SDL_CONTROLLER_AXIS_LEFTY, 1.0f);
     }
-    if (unbound(SimActionOfst::AXIS_LOOK_X)) {
+    if (input.isUnbound(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_LOOK_X))) {
         m_keyboard->bindGamepadAxisToAction(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_LOOK_X), 0, SDL_CONTROLLER_AXIS_RIGHTX, 1.0f);
     }
-    if (unbound(SimActionOfst::AXIS_LOOK_Y)) {
+    if (input.isUnbound(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_LOOK_Y))) {
         m_keyboard->bindGamepadAxisToAction(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_LOOK_Y), 0, SDL_CONTROLLER_AXIS_RIGHTY, -1.0f);
     }
     // Le palonnier sur les gachettes : la gauche vers la gauche, la droite vers la droite.
-    if (unbound(SimActionOfst::AXIS_RUDDER)) {
+    if (input.isUnbound(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_RUDDER))) {
         m_keyboard->bindGamepadAxisToAction(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_RUDDER), 0, SDL_CONTROLLER_AXIS_TRIGGERLEFT, -1.0f);
         m_keyboard->bindGamepadAxisToAction(CreateAction(InputAction::SIM_START, SimActionOfst::AXIS_RUDDER), 0, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 1.0f);
     }
@@ -271,6 +267,10 @@ void GameEngine::initKeyboard() {
     m_keyboard->saveActionBindings("default_bindings.cfg");
 }
 
+bool GameEngine::isButtonDown(InputAction action) const {
+    return m_keyboard->getActionValue(action) > 0.5f;
+}
+
 void GameEngine::pumpEvents(void) {
 
     // Menus use relative mouse motion: capture the pointer so the system cursor can not run
@@ -344,16 +344,10 @@ void GameEngine::pumpEvents(void) {
     // On combine les états "down" de chaque source puis on émet UNE transition.
     static bool prevDown[3] = { false, false, false };
 
-    auto isDown = [&](InputAction a) -> bool {
-        // Hypothèse: getActionValue(a) retourne 1.0f si enfoncé, 0.0f sinon.
-        // Si ce n'est pas le cas, exposez un isActionDown(a) et utilisez-le ici.
-        return m_keyboard->getActionValue(a) > 0.5f;
-    };
-
     bool currentDown[3];
-    currentDown[0] = isDown(InputAction::MOUSE_LEFT)   || isDown(InputAction::CONTROLLER_BUTTON_A);
-    currentDown[1] = isDown(InputAction::MOUSE_MIDDLE) || isDown(InputAction::CONTROLLER_BUTTON_B);
-    currentDown[2] = isDown(InputAction::MOUSE_RIGHT); // ajoutez ici d'autres boutons pad si besoin
+    currentDown[0] = isButtonDown(InputAction::MOUSE_LEFT)   || isButtonDown(InputAction::CONTROLLER_BUTTON_A);
+    currentDown[1] = isButtonDown(InputAction::MOUSE_MIDDLE) || isButtonDown(InputAction::CONTROLLER_BUTTON_B);
+    currentDown[2] = isButtonDown(InputAction::MOUSE_RIGHT); // ajoutez ici d'autres boutons pad si besoin
 
     for (int i = 0; i < 3; ++i) {
         MouseButton::EventType e = MouseButton::NONE;

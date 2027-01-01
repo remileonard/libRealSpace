@@ -13,6 +13,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <vector>
 #include "AILAdlibDriver.h"
 #include "../commons/Nuked-OPL3/opl3.h"
@@ -49,9 +50,7 @@ class OplDevice : public MusicDevice {
 public:
     void init(int sampleRate) {
         OPL3_Reset(&chip, (uint32_t)sampleRate);
-        adl.init([this](uint16_t reg, uint8_t val) {
-            OPL3_WriteReg(&chip, reg, val);
-        });
+        adl.init(std::bind(&OplDevice::writeRegister, this, std::placeholders::_1, std::placeholders::_2));
     }
     void send(int status, int d1, int d2) override { adl.send(status, d1, d2); }
     bool hasTimbre(int bank, int patch) override { return adl.timbreStatus(bank, patch); }
@@ -78,6 +77,8 @@ public:
     AILAdlibDriver adl;
 
 private:
+    void writeRegister(uint16_t reg, uint8_t val) { OPL3_WriteReg(&chip, reg, val); }
+
     opl3_chip chip;
     std::vector<int16_t> buffer;
 };

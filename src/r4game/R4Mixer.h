@@ -115,6 +115,7 @@ private:
     bool effectAccepted(const std::shared_ptr<r4::audio::Sound> &sound, const r4::Vec3 &position, float distance);
 
     void onMusicMessage(int status, int data1, int data2);
+    void fillMusic(int16_t *out, int frames);
     R4MusicMonitor monitor_;
     uint32_t monitorRow_ = 0;
     std::array<float, R4MusicState::SAMPLES> lastSamples_{};

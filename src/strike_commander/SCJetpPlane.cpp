@@ -973,20 +973,7 @@ void SCJetpPlane::Simulate() {
 
     this->updateGear(dt);
 
-    for (auto sim_obj : this->weaps_object) {
-        sim_obj->Simulate(this->tps);
-    }
-    // Purge des objets d'armement detruits (boucle explicite, pas de lambda).
-    size_t writeIndex = 0;
-    for (size_t readIndex = 0; readIndex < this->weaps_object.size(); ++readIndex) {
-        if (this->weaps_object[readIndex]->alive) {
-            this->weaps_object[writeIndex] = this->weaps_object[readIndex];
-            ++writeIndex;
-        } else {
-            this->pilot->mission->keepRemovedWeapon(this->weaps_object[readIndex]);
-        }
-    }
-    this->weaps_object.resize(writeIndex);
+    this->updateWeapons();
 
     this->object->entity->position.x = this->x;
     this->object->entity->position.y = this->y;

@@ -145,7 +145,6 @@ public:
     }
 
     static bool hasInstance() { return (bool)s_instance; }
-    virtual int nearestPaletteColour(int r, int g, int b);
     virtual void ensureDetailTexture();
     virtual void renderTerrainDetail(RSArea *area, int LOD, const std::vector<int> &blocks);
     virtual void ensureWaveTexture();

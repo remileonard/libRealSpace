@@ -30,9 +30,32 @@ void PSCockpit::init() {
     this->ps_cockpit = new PSCockpitDef();
     this->ps_cockpit->InitFromRam(cockpit_def->data, cockpit_def->size);
     this->cockpit = this->ps_cockpit;
+    this->buildSides(name);
     this->debug_framebuffer = new FrameBuffer(320, 200);
     this->comm_framebuffer = new FrameBuffer(320, 13);
     printf("PSCockpit: %s charge, %d images ARTP, %zu instruments\n", name.c_str(), (int)this->ps_cockpit->ARTP.GetNumImages(), this->ps_cockpit->instruments.size());
+}
+
+void PSCockpit::buildSides(const std::string &name) {
+    this->sides.clear();
+    for (int index = CockpitFace::CP_FRONT; index <= CockpitFace::CP_BIG; index++) {
+        CockpitFace view = (CockpitFace)index;
+        if (this->artImage(view) >= this->ps_cockpit->ARTP.GetNumImages()) {
+            continue;
+        }
+        if (!this->sides[view].build(name, view, this->ps_cockpit->ARTP.GetShape(this->artImage(view)))) {
+            this->sides.erase(view);
+        }
+    }
+}
+
+// Prolongement de l'image affichée, nullptr si elle n'en a pas.
+PSCockpitSides *PSCockpit::currentSides() {
+    if (this->gunner_seat) {
+        return this->has_gunner_sides ? &this->gunner_sides : nullptr;
+    }
+    auto found = this->sides.find(this->face);
+    return found == this->sides.end() ? nullptr : &found->second;
 }
 
 PSCockpit::InstrumentView PSCockpit::selectView(PSCockpitInstrument *instrument) {
@@ -427,6 +450,14 @@ size_t PSCockpit::artImage(CockpitFace face) {
     }
 }
 
+void PSCockpit::refreshOptions() {
+    SCCockpit::refreshOptions();
+    bool palette_effects = PSState::getInstance().flightOption(PSState::OPTION_PALETTE_EFFECTS, false) != 0;
+    this->g_effects = palette_effects;
+    this->sun_glare = palette_effects;
+    printf("PSCockpit: effets de palette %d\n", palette_effects);
+}
+
 PSCockpitDef *PSCockpit::loadDefinition(const std::string &name) {
     TreEntry *entry = Assets.GetEntryByName("..\\..\\DATA\\OBJECTS\\" + name + ".IFF");
     if (entry == nullptr) {
@@ -441,6 +472,9 @@ PSCockpitDef *PSCockpit::loadDefinition(const std::string &name) {
 void PSCockpit::openGunnerSeat(const std::string &name) {
     if (this->gunner_cockpit == nullptr) {
         this->gunner_cockpit = this->loadDefinition(name);
+        if (this->gunner_cockpit != nullptr) {
+            this->has_gunner_sides = this->gunner_sides.build(name, CockpitFace::CP_FRONT, this->gunner_cockpit->ARTP.GetShape(0));
+        }
     }
     this->gunner_seat = this->gunner_cockpit != nullptr;
 }
@@ -534,7 +568,13 @@ void PSCockpit::Render(CockpitFace face) {
     if (this->mouse_control && !this->gunner_seat) {
         Mouse.draw();
     }
+    PSCockpitSides *view_sides = this->currentSides();
+    if (view_sides != nullptr) {
+        view_sides->joinRightEdge(fb);
+        VGA.setSideImages(view_sides->leftImage(), view_sides->rightImage());
+    }
     VGA.vSync();
+    VGA.setSideImages(nullptr, nullptr);
     VGA.upscale = upscale;
     VGA.wide_screen = wide_screen;
 }
@@ -546,7 +586,10 @@ std::vector<SCMissionActors *> PSCockpit::commReceivers() {
         if (receivers.size() >= 8) {
             break;
         }
-        if (actor == player || actor->plane == nullptr || actor->is_destroyed || !actor->is_active) {
+        if (actor == player || actor->is_destroyed || !actor->is_active) {
+            continue;
+        }
+        if (actor->plane == nullptr && actor->object->entity->entity_type != EntityType::carr) {
             continue;
         }
         if (actor->team_id != player->team_id || actor->profile == nullptr || actor->profile->radi.opts.empty()) {
@@ -561,7 +604,9 @@ bool PSCockpit::commOptionAvailable(char ask, SCMissionActors *receiver) {
     SCMissionActors *player = this->current_mission->player;
     PSBrain *brain = dynamic_cast<PSBrain *>(receiver->brain);
     bool airborne = !this->player_plane->on_ground;
-    float distance = (this->player_plane->position - receiver->plane->position).Length();
+    Vector3D receiver_position = receiver->plane != nullptr ? receiver->plane->position : receiver->object->position;
+    float distance = (this->player_plane->position - receiver_position).Length();
+    bool carrier = receiver->object->entity->entity_type == EntityType::carr;
     switch (ask) {
         case 'd':
             return true;
@@ -584,7 +629,7 @@ bool PSCockpit::commOptionAvailable(char ask, SCMissionActors *receiver) {
         case 'm':
             return !receiver->talkative;
         case 'n':
-            return airborne && distance < 5000.0f;
+            return !carrier && airborne && distance < 5000.0f;
         default:
             return false;
     }

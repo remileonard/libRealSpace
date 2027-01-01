@@ -118,6 +118,9 @@ private:
     float rollStickFromError(float error, float dt);
     float maxRollRate(float dt);
     float clampPitch(float stick);
+protected:
+    virtual bool limitElevation(float &e, float p);
+
 public:
     Vector3D target_waypoint{0.0f, 0.0f, 0.0f};   // lecture exterieure seulement (DebugStrike)
     Vector3D steer_waypoint{0.0f, 0.0f, 0.0f};

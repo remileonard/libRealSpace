@@ -1,6 +1,7 @@
 #include "PSPlane.h"
 #include "PSArea.h"
 #include "PSDamage.h"
+#include "PSMission.h"
 #include "PSTorpedo.h"
 
 PSPlane::PSPlane(RSArea *area, MISN_PART *part) : SCJetpPlane(area, part) {
@@ -11,6 +12,43 @@ PSPlane::PSPlane(RSArea *area, MISN_PART *part) : SCJetpPlane(area, part) {
 void PSPlane::setDifficulty(int player_flight_model, int enemy_intelligence) {
     this->flight_model = player_flight_model;
     this->enemy_ai = enemy_intelligence;
+}
+
+void PSPlane::updateEngineSound() {
+    if (this->pilot == nullptr || this->pilot->mission == nullptr) {
+        return;
+    }
+    PSMission *mission = dynamic_cast<PSMission *>(this->pilot->mission);
+    if (mission == nullptr) {
+        return;
+    }
+    bool is_player = this->pilot == mission->player;
+    bool present = this->pilot->is_active || is_player;
+    bool heard = present && mission->engine_on && mission->digital_fx && this->object->alive;
+    if (mission->engine_nearest_only && mission->engine_plane != this) {
+        heard = false;
+    }
+    int notch = std::clamp(this->GetThrottle() / 10, 0, 10);
+    int next = -1;
+    if (heard && notch > 0) {
+        next = SoundEffectIds::ENGINE_OUTSIDE_NOTCH + notch;
+        if (is_player && mission->pilot_seat_view) {
+            next = SoundEffectIds::ENGINE_COCKPIT_NOTCH + notch;
+        }
+    }
+    if (next != this->engine_sound) {
+        if (this->engine_sound != -1) {
+            mission->stopEffect((SoundEffectIds)this->engine_sound, this);
+        }
+        if (is_player) {
+            printf("PSPlane: moteur du joueur, cran %d, vue du poste de pilotage %d, son %d\n", notch, mission->pilot_seat_view, next);
+        }
+        this->engine_sound = next;
+    }
+    if (this->engine_sound == -1) {
+        return;
+    }
+    mission->playOrUpdateEffect((SoundEffectIds)this->engine_sound, this, this->position, true, mission->engine_gain);
 }
 
 float PSPlane::lowSpeedPowerFactor() {
@@ -558,6 +596,37 @@ void PSPlane::takeZoneDamage(const std::string &hit_zone, int points) {
     PSDamage::apply(this->object->entity, this->system_health, hit_zone, points);
 }
 
+// appelée pour chaque avion par les deux moteurs de rendu : la fumée, puis l'objet porté
+void PSPlane::RenderSmoke() {
+    SCJetpPlane::RenderSmoke();
+    if (this->carried_entity == nullptr) {
+        return;
+    }
+    float heading = tenthOfDegreeToRad(this->yaw + 900);
+    float pitch_angle = tenthOfDegreeToRad(this->pitch);
+    float roll_angle = -tenthOfDegreeToRad(this->roll);
+    Matrix placement;
+    placement.Identity();
+    placement.translateM(this->x, this->y, this->z);
+    placement.rotateM(heading, 0, 1, 0);
+    placement.rotateM(pitch_angle, 0, 0, 1);
+    placement.rotateM(roll_angle, 1, 0, 0);
+    placement.translateM(-this->carried_offset.z, this->carried_offset.y, this->carried_offset.x);
+    Vector3D position(placement.v[3][0], placement.v[3][1], placement.v[3][2]);
+    this->Renderer.drawModel(this->carried_entity, position, Vector3D(heading, pitch_angle, roll_angle));
+}
+
+void PSPlane::attachCarried(RSEntity *entity, Vector3D offset) {
+    this->carried_entity = entity;
+    this->carried_offset = offset;
+}
+
+bool PSPlane::detachCarried() {
+    bool was_carrying = this->carried_entity != nullptr;
+    this->carried_entity = nullptr;
+    return was_carrying;
+}
+
 void PSPlane::launchTorpedo(int hardpoint, SCMission *mission) {
     SCWeaponLoadoutHardPoint *station = this->weaps_load[hardpoint];
     if (station->nb_weap <= 0) {
@@ -750,15 +819,78 @@ void PSPlane::updateGear(float dt) {
     printf("PSPlane: %s train %s, etape %d / %d\n", this->object->member_name.c_str(), this->gear_out ? "sorti" : "rentre", this->wheel_index, steps);
 }
 
+// Sur un pont, l'avion du joueur doit avoir le train sorti, et une inclinaison et un tangage dans les limites de son modèle de
+// vol (Landing_CheckTouchdown_B1790) ; Easy Landings les saute.
 bool PSPlane::gearContactAllowed() {
     if (this->wrecked) {
         return false;
     }
     float deck = 0.0f;
-    if (static_cast<PSArea *>(this->area)->carrierDeckAt(this->x, this->z, deck)) {
+    SCMissionActors *carrier = static_cast<PSArea *>(this->area)->carrierUnder(this->x, this->z, deck);
+    if (carrier == nullptr || (this->pilot != nullptr && carrier->team_id != this->pilot->team_id)) {
+        return SCJetpPlane::gearContactAllowed();
+    }
+    if (!this->isPlayerPlane() || this->easy_landing) {
         return true;
     }
-    return SCJetpPlane::gearContactAllowed();
+    if (this->wheels == 0) {
+        return false;
+    }
+    if (fabsf(signedDegrees(this->roll)) >= this->ground_max_bank_deg) {
+        return false;
+    }
+    float nose = signedDegrees(this->pitch);
+    return nose < this->ground_max_nose_up_deg && nose > -(this->ground_max_nose_down_deg + WIRE_NOSE_DOWN_MARGIN);
+}
+
+// TypeCarrier::step (STR4395.CPP) : seul un avion du camp adverse abîme le porte-avions qu'il percute
+void PSPlane::strikeCarrier() {
+    if (this->pilot == nullptr || this->pilot->mission == nullptr) {
+        return;
+    }
+    float deck = 0.0f;
+    SCMissionActors *carrier = static_cast<PSArea *>(this->area)->carrierUnder(this->x, this->z, deck);
+    if (carrier == nullptr || carrier->team_id == this->pilot->team_id) {
+        return;
+    }
+    dynamic_cast<PSMission *>(this->pilot->mission)->planeStrikesShip(this->pilot, carrier);
+}
+
+void PSPlane::checkStatus() {
+    bool was_crashed = this->crached;
+    SCJetpPlane::checkStatus();
+    if (this->crached && !was_crashed) {
+        this->strikeCarrier();
+    }
+    if (!this->isPlayerPlane()) {
+        return;
+    }
+    if (!this->wire_armed) {
+        if (!this->on_ground && this->y > this->groundlevel + WIRE_ARM_HEIGHT) {
+            this->wire_armed = true;
+            printf("PSPlane: %s, cables d'arret actifs\n", this->object->member_name.c_str());
+        }
+        return;
+    }
+    if (this->on_ground && !this->crached) {
+        this->catchWire();
+    }
+}
+
+// L'avion posé près des câbles est ramené à 6 m/s le long de son nez ; les câbles se réarment en vol.
+void PSPlane::catchWire() {
+    SCMissionActors *carrier = static_cast<PSArea *>(this->area)->carrierWireAt(Vector3D(this->x, this->y, this->z), this->pilot->team_id);
+    if (carrier == nullptr) {
+        return;
+    }
+    float speed = this->velocity.Length();
+    Vector3D nose(-this->attitude.v[2][0], -this->attitude.v[2][1], -this->attitude.v[2][2]);
+    this->velocity = nose * WIRE_SPEED;
+    this->vx = 0.0f;
+    this->vy = 0.0f;
+    this->vz = -WIRE_SPEED;
+    this->wire_armed = false;
+    printf("PSPlane: %s accroche un cable de %s#%d, vitesse %.1f -> %.1f m/s\n", this->object->member_name.c_str(), carrier->actor_name.c_str(), carrier->actor_id, speed, WIRE_SPEED);
 }
 
 bool PSPlane::keepsLiftWhenWrecked() {

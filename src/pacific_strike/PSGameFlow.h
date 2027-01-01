@@ -46,20 +46,34 @@ public:
 
     PSGameFlow();
     ~PSGameFlow();
+    // Archives, chemins et données de Pacific Strike, lus pendant l'écran de chargement
+    static void loadData(Loader *loader);
     void init() override;
     void initInstructions() override;
     void createScen() override;
-    void playConv(uint8_t convId) override;
+    void runEffect() override;
+    void playConv(uint16_t convId) override;
     void flyMission(uint8_t missionid) override;
+    void lookAtKillBoard() override;
+    void openSavedGame();
 
 protected:
-    // [partie+1382], posé par SET_BYTE_1382 ; rôle non établi.
-    uint8_t byte_1382{ 0 };
     bool travel_skipped{ false };
 
+    void loadArchives();
+    void loadGame(std::string filename) override;
+    void saveGame(std::string filename) override;
+    void resumeSavedGame();
+    void playSceneMusic();
+    void saveUnderName(std::string filename);
+    void opSaveGame(EFCT *instruction) override;
+    void opLoadGame(EFCT *instruction) override;
     void opPlayScene(EFCT *instruction);
     void opPlayEnding(EFCT *instruction);
     void opCampaignResult(EFCT *instruction);
+    int countSet(const std::vector<uint16_t> &numbers);
+    int countUnset(const std::vector<uint16_t> &numbers);
+    void closePhase(bool won, uint16_t phase_flag);
     void opSetFlag(EFCT *instruction);
     void opClearFlag(EFCT *instruction);
     void opIfNotGameFlag(EFCT *instruction);

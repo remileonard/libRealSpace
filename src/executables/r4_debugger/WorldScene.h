@@ -24,6 +24,8 @@ class RSWorld;
 class RSGameFlow;
 class PSMissionParser;
 class WOGMissionParser;
+struct AREA;
+struct MISN_PART;
 
 // the format of the missions and of the terrains of a game, read as the game reads them
 enum class WorldFormat {
@@ -153,6 +155,13 @@ private:
     void clear();
     // as the game makes them appear
     void placeParts();
+    // the area of the mission, null without one
+    AREA *areaOf(int id) const;
+    bool isAircraft(const MISN_PART *part) const;
+    // raised to the ground when under it; an aircraft less than 10 m from it is set on it
+    void putOnGround(MISN_PART *part);
+    // the node of an area under the layer of the parts, made the first time
+    std::shared_ptr<r4::scene::Group> areaNode(int id);
     void useArea();
     void releaseArea();
     void readTerrain(r4::scene::Node &terrain);
@@ -185,6 +194,7 @@ private:
     std::shared_ptr<r4::scene::Switch> partsLayer_;
     std::shared_ptr<r4::scene::Switch> forests_;
     std::shared_ptr<r4::scene::Switch> buildings_;
+    std::map<int, std::shared_ptr<r4::scene::Group>> areaNodes_;
     std::vector<std::shared_ptr<r4::scene::Switch>> sceneLayers_; // the scenes, then "no scene"
     std::vector<Scene> scenes_;
     std::vector<Item> parts_;

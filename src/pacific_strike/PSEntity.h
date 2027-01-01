@@ -120,8 +120,21 @@ public:
     float deck_value_2{ 0.0f };
     Vector3D deck_point_a;
     Vector3D deck_point_b;
+    // Chunk LSOD de l'officier d'appontage (repère du navire : x = droite, y = haut, z = arrière) : écarts tolérés de pente et
+    // de cap, distance où il passe de l'un à l'autre, direction de l'approche vue des câbles, place sur le pont.
+    struct LandingOfficerData {
+        float glide_deg{ 0.0f };
+        float heading_deg{ 0.0f };
+        float range{ 0.0f };
+        Vector3D path;
+        Vector3D stand;
+    };
+    LandingOfficerData officer_data;
+    bool deckSurface(float x, float z, float &height);
+    static bool faceHeight(const Point3D &a, const Point3D &b, const Point3D &c, float x, float z, float &height);
     static PSWeaponId weaponId(RSEntity *weapon);
     void loadWeaponLoad(uint8_t *data, size_t size) override;
+    void initImpact(RSEntity *plane, int contact_points);
     // Chunk THRS de Pacific Strike (19 octets, AircraftDynamics_ReadThrustChunk_B81AC) : puissance du moteur (ch),
     // plafond (m), un u32 non employé par la poussée, vitesse de décrochage (m/s, sa moitié = vitesse plancher de la poussée).
     float engine_power_hp{ 0.0f };
@@ -139,6 +152,8 @@ public:
     int gearSteps() const override;
     RSEntity *gearModel(int step) const override;
     ~PSEntity();
+    // Chunk BAKA d'un JETP : objet porté sous l'avion, accroché par OP_SPAWN_AT_SPOT
+    std::string carried_name;
     std::string gunner_turret;
     std::string gunner_cockpit;
     std::vector<Vector3D> extra_barrels;
@@ -152,6 +167,7 @@ protected:
     void parseREAL_OBJT(uint8_t *data, size_t size) override;
     void parseREAL_OBJT_JETP(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_TCPT(uint8_t *data, size_t size);
+    void parseREAL_OBJT_JETP_BAKA(uint8_t *data, size_t size);
     void parseREAL_OBJT_GRND(uint8_t *data, size_t size);
     void parseREAL_OBJT_ORNT(uint8_t *data, size_t size);
     void parseREAL_OBJT_SWPN(uint8_t *data, size_t size);
@@ -169,6 +185,8 @@ protected:
     void parseREAL_OBJT_OMOB(uint8_t *data, size_t size);
     void parseREAL_OBJT_SMKG(uint8_t *data, size_t size);
     void parseREAL_OBJT_LSON(uint8_t *data, size_t size);
+    void parseREAL_OBJT_LSON_LSOD(uint8_t *data, size_t size);
+    void parseREAL_APPR(uint8_t *data, size_t size) override;
     void parseREAL_OBJT_EJEC(uint8_t *data, size_t size);
     void parseREAL_OBJT_SHIP(uint8_t *data, size_t size);
     void parseREAL_OBJT_CARR(uint8_t *data, size_t size);

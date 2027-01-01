@@ -87,23 +87,9 @@ void RSFlic::ApplyPalette(const FlicRecord &rec) {
     ByteStream stream;
     stream.Set(rec.data, rec.size);
     this->palette.ReadPatch(&stream);
-    uint8_t dark = this->DarkestColor();
+    uint8_t dark = this->palette.nearestColor(0, 0, 0);
     memset(this->screen, dark, FLC_WIDTH * 24);
     memset(this->screen + FLC_WIDTH * 176, dark, FLC_WIDTH * 24);
-}
-
-uint8_t RSFlic::DarkestColor(void) const {
-    int best = 0;
-    int bestDistance = 1 << 30;
-    for (int i = 0; i < 256; i++) {
-        const Texel &c = this->palette.colors[i];
-        int distance = c.r * c.r + c.g * c.g + c.b * c.b;
-        if (distance < bestDistance) {
-            bestDistance = distance;
-            best = i;
-        }
-    }
-    return (uint8_t)best;
 }
 
 // En-tête d'image (16 octets) : octet 1 = compression (0 aucune, 1 LZW du jeu), octet 2 = affichage

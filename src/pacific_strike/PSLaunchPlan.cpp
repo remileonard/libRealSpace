@@ -86,6 +86,11 @@ void PSLaunchPlan::chooseLoads(const PSStringParser &strings) {
 }
 
 void PSLaunchPlan::applyTo(PSMissionParser *mission) const {
+    const std::optional<PSFlightPlan> &flight_plan = PSState::getInstance().flight_plan;
+    if (flight_plan.has_value()) {
+        flight_plan->applyTo(mission, this->plane_name);
+        return;
+    }
     PSLaunchPlan::castPilots(mission);
     std::vector<MISN_PART *> &parts = mission->mission_data.parts;
     MISN_PART *leader = parts[parts.size() - FLIGHT_SIZE];

@@ -8,6 +8,7 @@
 #pragma once
 #include "../strike_commander/precomp.h"
 #include "WOGCockpitDef.h"
+#include "WOGCockpitSides.h"
 
 class WOGCockpit : public SCCockpit {
 protected:
@@ -23,7 +24,11 @@ protected:
     // état de la flamme GUNF (octet 632) : 2 au tir, puis 1, 3, 0
     uint8_t gun_flame_state{ 0 };
 
+    std::map<size_t, WOGCockpitSides> view_sides;
+
     size_t viewIndex(CockpitFace face);
+    std::vector<RLEShape *> viewShapes(size_t view);
+    void buildViewSides(const std::string &name, CockpitFace face);
     void updateTachometer();
     bool needleAngle(WOGCockpitInstrument *instrument, float &angle);
     float heading();

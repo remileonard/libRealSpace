@@ -110,6 +110,11 @@ std::string ByteStream::ReadStringNoSize(size_t maxLenght) {
 	}
 	return str;
 }
+std::string ByteStream::ReadFixedString(size_t length) {
+	std::vector<uint8_t> bytes = this->ReadBytes(length);
+	std::string str(bytes.begin(), bytes.end());
+	return str.substr(0, str.find('\0'));
+}
 void ByteStream::MoveForward(size_t bytes) {
 	if (this->position >= this->size) {
 		return;

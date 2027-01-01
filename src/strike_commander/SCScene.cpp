@@ -591,41 +591,36 @@ void WeaponLoadoutScene::removeWeapon(std::vector<EFCT *> *script, uint8_t id) {
     this->updateWeaponDisplay();
 }
 
+void WeaponLoadoutScene::addSpriteZone(uint8_t sprite, std::function<void(std::vector<EFCT *> *, uint8_t)> action) {
+    SCZone *z = this->createZone(this->sceneOpts->foreground->sprites[sprite], sprite);
+    z->active = true;
+    z->onclick = action;
+    this->zones.push_back(z);
+}
+
+// L'image de l'arme sous l'avion et les zones de ses points d'emport.
+void WeaponLoadoutScene::addWeaponZones(uint8_t weapon, const std::string &label, uint8_t extra_id, const std::vector<uint8_t> &pylon_ids) {
+    this->extra_zones.push_back(this->addExtraZone(extra_id));
+    for (auto id : pylon_ids) {
+        this->zones.push_back(this->addNoGfXZone(id, label, weapon));
+    }
+}
+
 void WeaponLoadoutScene::updateWeaponDisplay() {
 
     // Réinitialiser la liste des zones
     this->clearZones();
 
-    // Lambda pour créer et ajouter une zone fixe
-    auto createAndAddZone = [this](uint8_t spriteId, uint8_t zoneId, auto callback) {
-        SCZone *z  = createZone(this->sceneOpts->foreground->sprites[spriteId], zoneId);
-        z->active  = true;
-        z->onclick = callback;
-        this->zones.push_back(z);
-    };
-
     // Ajout des zones fixes
-    createAndAddZone(this->gameflow_scene->info.ID, this->gameflow_scene->info.ID, std::bind(&WeaponLoadoutScene::exitClicked, this, std::placeholders::_1, std::placeholders::_2));
-    createAndAddZone(FLY_SPRITE, FLY_SPRITE, std::bind(&WeaponLoadoutScene::exitClicked, this, std::placeholders::_1, std::placeholders::_2));
+    this->addSpriteZone(this->gameflow_scene->info.ID, std::bind(&WeaponLoadoutScene::exitClicked, this, std::placeholders::_1, std::placeholders::_2));
+    this->addSpriteZone(FLY_SPRITE, std::bind(&WeaponLoadoutScene::exitClicked, this, std::placeholders::_1, std::placeholders::_2));
     for (auto weap: GameState.weapon_inventory) {
         // Seules les armes qui ont un sprite dans l'écran sont proposées (l'écran du F-22 n'en a que 3).
         if (weap.second != 0 &&
             this->sceneOpts->foreground->sprites.count(weapon_inv_to_loadout[weapon_ids(weap.first)]) > 0) {
-            createAndAddZone(
-                weapon_inv_to_loadout[weapon_ids(weap.first)],
-                weapon_inv_to_loadout[weapon_ids(weap.first)],
-                std::bind(&WeaponLoadoutScene::addWeapon,this, std::placeholders::_1, std::placeholders::_2)
-            );
+            this->addSpriteZone(weapon_inv_to_loadout[weapon_ids(weap.first)], std::bind(&WeaponLoadoutScene::addWeapon, this, std::placeholders::_1, std::placeholders::_2));
         }
     }
-    // Lambda pour ajouter les zones de load-out (extra zones et zones "NoGfX")
-    auto addWeaponZones =
-        [this](uint8_t weaponType, const std::string &wlabel, uint8_t &extraIds, const std::vector<uint8_t> &noGfxIds) {
-            this->extra_zones.push_back(this->addExtraZone(extraIds));
-            for (auto nid : noGfxIds)
-                this->zones.push_back(this->addNoGfXZone(nid, wlabel, weaponType));
-        };
-
     std::string wlabel;
     // Pour chaque arme présente dans le load-out, ajouter les extra zones correspondantes
 
@@ -633,24 +628,24 @@ void WeaponLoadoutScene::updateWeaponDisplay() {
         switch (GameState.weapon_load_out[i]) {
         case AIM9J:
             wlabel = string_format("AIM9J(%d)", GameState.weapon_load_out[AIM9J]);
-            addWeaponZones(AIM9J, wlabel, weapon_pylones[i - 1][AIM9J][0][0], weapon_pylones[i - 1][AIM9J][1]);
+            this->addWeaponZones(AIM9J, wlabel, weapon_pylones[i - 1][AIM9J][0][0], weapon_pylones[i - 1][AIM9J][1]);
             break;
         case AIM9M:
             wlabel = string_format("AIM9M(%d)", GameState.weapon_load_out[AIM9M]);
-            addWeaponZones(AIM9M, wlabel, weapon_pylones[i - 1][AIM9M][0][0], weapon_pylones[i - 1][AIM9M][1]);
+            this->addWeaponZones(AIM9M, wlabel, weapon_pylones[i - 1][AIM9M][0][0], weapon_pylones[i - 1][AIM9M][1]);
             break;
         case AIM120:
             wlabel = string_format("AIM120(%d)", GameState.weapon_load_out[AIM120]);
             if (i == 3) {
                 if (GameState.weapon_load_out[AIM120] > 4 && GameState.weapon_load_out[i - 1] == AIM120) {
-                    addWeaponZones( AIM120, wlabel, weapon_pylones[i - 1][AIM120][0][1], weapon_pylones[i - 1][AIM120][1]);
+                    this->addWeaponZones(AIM120, wlabel, weapon_pylones[i - 1][AIM120][0][1], weapon_pylones[i - 1][AIM120][1]);
                 } if (GameState.weapon_load_out[AIM120] == 4 && GameState.weapon_load_out[i - 1] != AIM120) {
-                    addWeaponZones( AIM120, wlabel, weapon_pylones[i - 1][AIM120][0][1], weapon_pylones[i - 1][AIM120][1]);
+                    this->addWeaponZones(AIM120, wlabel, weapon_pylones[i - 1][AIM120][0][1], weapon_pylones[i - 1][AIM120][1]);
                 } else {
-                    addWeaponZones(AIM120, wlabel, weapon_pylones[i - 1][AIM120][0][0], weapon_pylones[i - 1][AIM120][1]);
+                    this->addWeaponZones(AIM120, wlabel, weapon_pylones[i - 1][AIM120][0][0], weapon_pylones[i - 1][AIM120][1]);
                 }
             } else {
-                addWeaponZones(AIM120, wlabel, weapon_pylones[i - 1][AIM120][0][0], weapon_pylones[i - 1][AIM120][1]);
+                this->addWeaponZones(AIM120, wlabel, weapon_pylones[i - 1][AIM120][0][0], weapon_pylones[i - 1][AIM120][1]);
             }
             break;
         case DURANDAL: {
@@ -672,7 +667,7 @@ void WeaponLoadoutScene::updateWeaponDisplay() {
                 nbweap = nbweap / 2;
                 nbweap = nbweap - 1;
             }
-            addWeaponZones(pylid, wlabel, weapon_pylones[i - 1][pylid][0][nbweap], weapon_pylones[i - 1][pylid][1]);
+            this->addWeaponZones(pylid, wlabel, weapon_pylones[i - 1][pylid][0][nbweap], weapon_pylones[i - 1][pylid][1]);
         } break;
         case MK20: {
             wlabel                   = string_format("MK20(%d)", GameState.weapon_load_out[MK20]);
@@ -697,7 +692,7 @@ void WeaponLoadoutScene::updateWeaponDisplay() {
                     nbweap = nbweap - 1;
                 }
             }
-            addWeaponZones(pylid, wlabel, weapon_pylones[i - 1][pylid][0][nbweap], weapon_pylones[i - 1][pylid][1]);
+            this->addWeaponZones(pylid, wlabel, weapon_pylones[i - 1][pylid][0][nbweap], weapon_pylones[i - 1][pylid][1]);
         } break;
         case AGM65D: {
             wlabel                   = string_format("AGM65D(%d)", GameState.weapon_load_out[AGM65D]);
@@ -718,7 +713,7 @@ void WeaponLoadoutScene::updateWeaponDisplay() {
                 nbweap = nbweap / 2;
                 nbweap = nbweap - 1;
             }
-            addWeaponZones(pylid, wlabel, weapon_pylones[i - 1][pylid][0][nbweap], weapon_pylones[i - 1][pylid][1]);
+            this->addWeaponZones(pylid, wlabel, weapon_pylones[i - 1][pylid][0][nbweap], weapon_pylones[i - 1][pylid][1]);
         } break;
         case MK82:
             {
@@ -745,12 +740,12 @@ void WeaponLoadoutScene::updateWeaponDisplay() {
                     }
                     
                 }
-                addWeaponZones(pylid, wlabel, weapon_pylones[i - 1][pylid][0][nbweap], weapon_pylones[i - 1][pylid][1]);
+                this->addWeaponZones(pylid, wlabel, weapon_pylones[i - 1][pylid][0][nbweap], weapon_pylones[i - 1][pylid][1]);
             }
             break;
         case GBU15:
             wlabel = string_format("GBU15(%d)", GameState.weapon_load_out[GBU15]);
-            addWeaponZones(GBU15, wlabel, weapon_pylones[i - 1][GBU15][0][0], weapon_pylones[i - 1][GBU15][1]);
+            this->addWeaponZones(GBU15, wlabel, weapon_pylones[i - 1][GBU15][0][0], weapon_pylones[i - 1][GBU15][1]);
             break;
         case LAU3: 
             {
@@ -773,7 +768,7 @@ void WeaponLoadoutScene::updateWeaponDisplay() {
                     nbweap = nbweap - 1;
                 }
                 if (nbweap >= 0) {
-                    addWeaponZones(pylid, wlabel, weapon_pylones[i - 1][pylid][0][nbweap], weapon_pylones[i - 1][pylid][1]);    
+                    this->addWeaponZones(pylid, wlabel, weapon_pylones[i - 1][pylid][0][nbweap], weapon_pylones[i - 1][pylid][1]);
                 }
             }
             break;
@@ -1633,6 +1628,12 @@ std::vector<SCZone *> *KillBoardScene::init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, st
     return (&this->zones);
 }
 
+bool KillBoardScene::moreKills(const std::pair<uint8_t, std::unordered_map<uint8_t, int16_t>> &a, const std::pair<uint8_t, std::unordered_map<uint8_t, int16_t>> &b) {
+    int scoreA = a.second.at(KillBoardType::AIR_KILL) + a.second.at(KillBoardType::GROUND_KILL);
+    int scoreB = b.second.at(KillBoardType::AIR_KILL) + b.second.at(KillBoardType::GROUND_KILL);
+    return scoreA > scoreB;
+}
+
 void KillBoardScene::Render() {
     this->palette = *this->layers[0]->img->palettes[0]->GetColorPalette();
     VGA.setPalette(&this->palette);
@@ -1643,11 +1644,7 @@ void KillBoardScene::Render() {
 
     // trier par score total (air + ground) décroissant pour affichage
     std::vector<std::pair<uint8_t, std::unordered_map<uint8_t, int16_t>>> sorted_board(GameState.kill_board.begin(), GameState.kill_board.end());
-    std::sort(sorted_board.begin(), sorted_board.end(), [](const auto &a, const auto &b) {
-        int scoreA = a.second.at(KillBoardType::AIR_KILL)+a.second.at(KillBoardType::GROUND_KILL);
-        int scoreB = b.second.at(KillBoardType::AIR_KILL)+b.second.at(KillBoardType::GROUND_KILL);
-        return scoreA > scoreB;
-    });
+    std::sort(sorted_board.begin(), sorted_board.end(), KillBoardScene::moreKills);
     
     fb->printText(this->font, {152, 60}, std::string("GROUND"), 0);
     fb->printText(this->font, {240, 60}, std::string("AIR"), 0);

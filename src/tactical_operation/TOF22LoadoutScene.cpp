@@ -145,11 +145,8 @@ void TOF22LoadoutScene::dropEmptyFirstImage(RSImageSet *img) {
 }
 
 void TOF22LoadoutScene::addSpriteZone(uint8_t sprite, std::function<void(std::vector<EFCT *> *, uint8_t)> action) {
-    SCZone *z = this->createZone(this->sceneOpts->foreground->sprites[sprite], sprite);
-    z->active = true;
-    z->onclick = action;
-    this->dropEmptyFirstImage(z->sprite->img);
-    this->zones.push_back(z);
+    WeaponLoadoutScene::addSpriteZone(sprite, action);
+    this->dropEmptyFirstImage(this->zones.back()->sprite->img);
 }
 
 // Copie de WeaponLoadoutScene::updateWeaponDisplay pour les trois armes du F-22 (points d'emport 0 et 1).

@@ -29,6 +29,7 @@ struct GAMEFLOW_SCEN {
 	std::vector<GAMEFLOW_SPRT*> sprt;
 	REQU *requ;
 	std::vector<uint8_t> weap;
+	uint8_t tune{ 255 };
 };
 
 struct MISS {
@@ -196,7 +197,7 @@ protected:
 	 * @param data The data to parse
 	 * @param size The size of the data
 	 */
-	void parseMISS_SCEN(uint8_t* data, size_t size);
+	virtual void parseMISS_SCEN(uint8_t* data, size_t size);
 
 	/**
 	 * Parses the mission scene info data

@@ -36,7 +36,8 @@ protected:
     virtual const std::map<uint8_t, Instruction> &instructionTable();
     static std::map<uint8_t, Instruction> buildInstructionTable();
 
-    // État du processeur, remis à zéro par execute.
+    // État du processeur, remis à zéro par execute ; sauf work_register et compare_flag, qu'opExecSubProg transmet au
+    // sous-programme et reprend à son retour.
     size_t pc{ 0 };
     size_t jump_to{ 0 };
     bool exec{ true };
@@ -106,6 +107,7 @@ protected:
     virtual void opMulFlagWithWork(const PROG &instruction);
     virtual void opCmpWorkWithFlag(const PROG &instruction);
     virtual void opBranchIfLessEqual(const PROG &instruction);
+    virtual void opBranchIfGreaterEqual(const PROG &instruction);
     virtual void opBranch(const PROG &instruction);
     virtual void opIsSceneEnabled(const PROG &instruction);
     virtual void opSetObjFlyToAreaCenter(const PROG &instruction);

@@ -1,3 +1,5 @@
+#pragma once
+#include "PSEntity.h"
 #include "PSMissionParser.h"
 #include "../strike_commander/precomp.h"
 #include "PSState.h"
@@ -11,14 +13,17 @@ public:
     PSMission(std::string mission_name, std::unordered_map<std::string, RSEntity *> *objCache);
     ~PSMission();
     void loadMission() override;
+    void loadForPlanning(const std::string &name);
     void update() override;
     void createAiPlane(SCMissionActors *actor) override;
+    float groundUnder(SCMissionActors *actor) override;
     SCPlane *createPlane(MISN_PART *part) override;
     void finishScenes() override;
     MissionReport buildReport(const std::string &report_name) override;
     void setGameFlag(uint16_t number, int16_t value);
     void playerEjected(int wound);
     RSEntity *createEntity() override;
+    SCPilot *createPilot() override;
     bool applyFlightOptions();
     void addSmoke(Vector3D position, uint16_t azymuth);
     static bool isRunwayName(const std::string &name);
@@ -29,6 +34,11 @@ public:
     std::unordered_map<SCMissionActors *, SCMissionActors *> random_targets;
     std::unordered_map<SCMissionActors *, size_t> landing_spots;
     std::vector<PSMissionActorsTurret *> turrets;
+    bool pilot_seat_view{ false };
+    void stopInactiveEngines();
+    RSEntity *loadListEntity(uint16_t rank);
+    RSEntity *scriptEntity(const std::string &name);
+    void planeStrikesShip(SCMissionActors *pilot, SCMissionActors *ship);
 
 protected:
     void createTurrets(SCMissionActors *actor);
@@ -44,6 +54,10 @@ protected:
     bool usesZoneDamage(SCMissionActors *victim) override;
     bool damageByZone(SCMissionActors *victim, SCSimulatedObject *weapon, int points) override;
     int hitPoints(SCMissionActors *victim, SCSimulatedObject *weapon) override;
+    void checkMidairCollisions(float seconds) override;
+    bool canCollide(SCMissionActors *actor);
+    bool collisionZones(SCMissionActors *first, SCMissionActors *second, float seconds, std::string &first_zone, std::string &second_zone);
+    void collidePlane(SCMissionActors *victim, SCMissionActors *other, const std::string &zone);
     static int shellPointsOnPlane(int points, int flight_model);
     static int shellPointsOnShip(int points, int flight_model);
     static int blastPoints(int points, int flight_model);
@@ -71,6 +85,10 @@ private:
     std::vector<PlacedSmoke> placed_smokes;
     static const uint8_t SMOKE_ACTOR_ID = 254;
     RSEntity *smoke_entity{ nullptr };
+    std::unordered_map<std::string, RSEntity *> script_entities;
+    std::unordered_map<RSEntity *, std::unique_ptr<PSEntity>> impact_entities;
+    PSEntity *impactEntity(RSEntity *plane);
+    static constexpr int CONTACT_POINTS = 100;
     void createSmokes();
     bool musicTuneLocked();
     bool musicTargetWithinRange();

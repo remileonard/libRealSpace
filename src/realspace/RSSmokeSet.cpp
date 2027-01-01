@@ -259,21 +259,22 @@ RSSmokeGeneratorInfo readSmokeGeneratorInfo(uint8_t *data, size_t size) {
     return info;
 }
 
-// Chunk FADE de FORM FTBL : tables de 256 octets.
-std::vector<uint8_t> loadFadeTables(uint8_t *data, size_t size) {
-    std::vector<uint8_t> tables;
+void RSFadeTables::InitFromRam(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
     IFFHandlers handlers;
-    handlers["FTBL"] = [&tables](uint8_t *form, size_t formSize) {
-        IFFSaxLexer inner;
-        IFFHandlers chunks;
-        chunks["FADE"] = [&tables](uint8_t *fade, size_t fadeSize) {
-            tables.assign(fade, fade + fadeSize - fadeSize % 256);
-        };
-        inner.InitFromRAM(form, formSize, chunks);
-    };
+    handlers["FTBL"] = std::bind(&RSFadeTables::parseFTBL, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
-    return tables;
+}
+
+void RSFadeTables::parseFTBL(uint8_t *data, size_t size) {
+    IFFSaxLexer lexer;
+    IFFHandlers handlers;
+    handlers["FADE"] = std::bind(&RSFadeTables::parseFTBL_FADE, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+
+void RSFadeTables::parseFTBL_FADE(uint8_t *data, size_t size) {
+    this->tables.assign(data, data + size - size % TABLE_SIZE);
 }
 
 // Moindres carrés sur les 256 couleurs : alpha et cible (SMOKE_SYSTEM.md § 6.1, tools/smoke_fade_fit.py).
@@ -419,8 +420,9 @@ void RSSmokeSet::buildTextures(VGAPalette *palette, uint8_t *palfade, size_t siz
         palette_rgb[3 * c + 1] = t->g;
         palette_rgb[3 * c + 2] = t->b;
     }
-    std::vector<uint8_t> fade = loadFadeTables(palfade, size);
-    fade_blends = fitFadeTables(palette_rgb.data(), fade.data(), fade.size());
+    RSFadeTables fade;
+    fade.InitFromRam(palfade, size);
+    fade_blends = fitFadeTables(palette_rgb.data(), fade.tables.data(), fade.tables.size());
     for (size_t mi = 0; mi < models.size(); mi++) {
         const RSSmokeModel &m = models[mi];
         if (m.renderMode != 1 && m.renderMode != 2) {

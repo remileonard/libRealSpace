@@ -60,7 +60,7 @@ void SCRegister::init() {
     m_zoneName->position = {87,99};
     m_zoneName->dimension = {60,6};
     m_zoneName->active = true;
-    m_zoneName->onclick = [this](void*, int){ activateEditor(0); };
+    m_zoneName->onclick = std::bind(&SCRegister::activateEditor, this, 0);
     zones.push_back(m_zoneName);
 
     m_zoneFirstName = new SCZone();
@@ -68,7 +68,7 @@ void SCRegister::init() {
     m_zoneFirstName->position = {171,99};
     m_zoneFirstName->dimension = {60,6};
     m_zoneFirstName->active = true;
-    m_zoneFirstName->onclick = [this](void*, int){ activateEditor(1); };
+    m_zoneFirstName->onclick = std::bind(&SCRegister::activateEditor, this, 1);
     zones.push_back(m_zoneFirstName);
 
     m_zoneCallsign = new SCZone();
@@ -76,7 +76,7 @@ void SCRegister::init() {
     m_zoneCallsign->position = {120,105};
     m_zoneCallsign->dimension = {60,6};
     m_zoneCallsign->active = true;
-    m_zoneCallsign->onclick = [this](void*, int){ activateEditor(2); };
+    m_zoneCallsign->onclick = std::bind(&SCRegister::activateEditor, this, 2);
     zones.push_back(m_zoneCallsign);
 
     m_editorFirstName->setText(GameState.player_firstname);

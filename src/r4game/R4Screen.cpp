@@ -187,6 +187,7 @@ void R4Screen::init(int width, int height, bool fullscreen) {
         this->height = drawableHeight;
     }
     SDL_GetWindowSize(m_window, &this->logical_width, &this->logical_height);
+    limitTo43();
     m_glContext = SDL_GL_CreateContext(m_window);
     if (!m_glContext) {
         std::printf("[R4Screen] SDL_GL_CreateContext: %s\n", SDL_GetError());
@@ -226,6 +227,17 @@ void R4Screen::init(int width, int height, bool fullscreen) {
     beginFrame();
 }
 
+void R4Screen::limitTo43() {
+    windowWidth_ = this->width;
+    gameX_ = 0;
+    if (!R4Settings::flag("display_4_3", false)) {
+        return;
+    }
+    this->width = std::min(windowWidth_, (int)((float)this->height * (4.0f / 3.0f)));
+    gameX_ = (windowWidth_ - this->width) / 2;
+    std::printf("[R4Screen] affichage 4:3 : image %d x %d, bandes noires de %d pixels\n", this->width, this->height, gameX_);
+}
+
 void R4Screen::openScreen(void) {
     if (!device_) {
         return;
@@ -233,7 +245,7 @@ void R4Screen::openScreen(void) {
     device_->beginHostInterop();
     R4Screen::countInterop();
     r4::gpu::ClearValues clear;
-    device_->beginPass(r4::gpu::RenderTargetHandle{}, 0, 0, this->width, this->height, clear);
+    device_->beginPass(r4::gpu::RenderTargetHandle{}, 0, 0, windowWidth_, this->height, clear);
     device_->endPass();
     device_->endHostInterop();
 }
@@ -325,7 +337,7 @@ void R4Screen::beginFrame() {
     if (post_ && !post) {
         post_->settings = user;
     }
-    if (!post && !xr_) {
+    if (!post && !xr_ && gameX_ == 0) {
         return;
     }
     device_->beginHostInterop();
@@ -334,7 +346,7 @@ void R4Screen::beginFrame() {
         frameTarget_ = post_->begin(this->width, this->height);
         post_->settings = user;
     } else {
-        // in VR, the frame is drawn into a target: the screen of the headset shows it
+        // in VR, the frame is drawn into a target: the screen of the headset shows it; with display_4_3, refresh puts it in the middle of the window
         if (!vrFrame_ || vrFrameWidth_ != this->width || vrFrameHeight_ != this->height) {
             device_->destroyRenderTarget(vrFrame_);
             r4::gpu::RenderTargetDesc d;
@@ -579,9 +591,9 @@ void R4Screen::vrMirror() {
     int y = 0;
     int w = 0;
     int h = 0;
-    r4::render::Overlay::fit((float)e.width / (float)std::max(1, e.height), this->width, this->height, x, y, w, h);
+    r4::render::Overlay::fit((float)e.width / (float)std::max(1, e.height), windowWidth_, this->height, x, y, w, h);
     r4::gpu::ClearValues clear;
-    device_->beginPass(r4::gpu::RenderTargetHandle{}, 0, 0, this->width, this->height, clear);
+    device_->beginPass(r4::gpu::RenderTargetHandle{}, 0, 0, windowWidth_, this->height, clear);
     device_->endPass();
     device_->copyRenderTargetToWindow(e.target, x, this->height - y - h, w, h);
 }
@@ -656,11 +668,11 @@ void R4Screen::refresh(void) {
         R4Screen::countInterop();
         beginGpuTimer(GpuTimer::POST_PROCESS);
         if (vrFrame_ && frameTarget_.id == vrFrame_.id) {
-            device_->copyRenderTargetToWindow(vrFrame_, 0, 0, this->width, this->height);
+            device_->copyRenderTargetToWindow(vrFrame_, gameX_, 0, this->width, this->height);
         } else if (postBegun_) {
             const r4::render::PostSettings user = post_->settings;
             applyScreenEffect();
-            post_->end(0, 0, this->width, this->height, this->width, this->height);
+            post_->end(gameX_, 0, this->width, this->height, windowWidth_, this->height);
             post_->settings = user;
         }
         device_->endGpuTimer();
@@ -682,9 +694,9 @@ void R4Screen::refresh(void) {
     R4Screen::countInterop();
     beginGpuTimer(GpuTimer::PANEL);
     const Uint64 panel = SDL_GetPerformanceCounter();
-    panel_->draw(m_window, this->width, this->height, &post_->settings, frameMs, frame);
-    configPanel_->draw(m_window, this->width, this->height);
-    drawOverlay(m_window, this->width, this->height);
+    panel_->draw(m_window, windowWidth_, this->height, &post_->settings, frameMs, frame);
+    configPanel_->draw(m_window, windowWidth_, this->height);
+    drawOverlay(m_window, windowWidth_, this->height);
     lastPanelMs_ = msSince(panel);
     device_->endGpuTimer();
     device_->endGpuFrame();
@@ -696,7 +708,7 @@ void R4Screen::refresh(void) {
     device_->beginHostInterop();
     R4Screen::countInterop();
     r4::gpu::ClearValues clear;
-    device_->beginPass(r4::gpu::RenderTargetHandle{}, 0, 0, this->width, this->height, clear);
+    device_->beginPass(r4::gpu::RenderTargetHandle{}, 0, 0, windowWidth_, this->height, clear);
     device_->endPass();
     device_->endHostInterop();
     beginFrame();
@@ -718,9 +730,6 @@ void R4Screen::fxTurnOnTv() {
         return;
     }
     const uint32_t white = r4::raster::rgba(255, 255, 255);
-    auto alpha = [](float a) {
-        return r4::raster::rgba(255, 255, 255, (uint8_t)std::clamp(a * 255.0f, 0.0f, 255.0f));
-    };
     const int w = kTvWidth;
     const int h = kTvHeight;
     tvSurface_.clear(r4::raster::rgba(0, 0, 0));
@@ -732,7 +741,7 @@ void R4Screen::fxTurnOnTv() {
         tvSurface_.fillRect(0, (h - lineHeight) / 2, w, std::max(lineHeight, 2), white);
     }
     if (t >= 0.3f && t < 0.7f) {
-        const uint32_t noise = alpha(1.0f - t / 0.8f);
+        const uint32_t noise = r4::raster::rgba(255, 255, 255, (uint8_t)((1.0f - t / 0.8f) * 255.0f));
         for (int i = 0; i < 4000; i++) {
             const int size = 1 + std::rand() % 2;
             tvSurface_.fillRect(std::rand() % w, std::rand() % h, size, size, noise);
@@ -741,10 +750,10 @@ void R4Screen::fxTurnOnTv() {
     if (t > 0.3f && t < 0.8f) {
         const float lineProgress = (t - 0.2f) / 0.6f;
         const int lineY = (int)((1.0f - lineProgress) * h);
-        tvSurface_.fillRect(0, lineY - h / 40, w, h / 20, alpha(0.8f));
+        tvSurface_.fillRect(0, lineY - h / 40, w, h / 20, r4::raster::rgba(255, 255, 255, (uint8_t)(0.8f * 255.0f)));
     }
     if (t > 0.5f) {
-        const uint32_t scanline = alpha((t - 0.5f) / 0.5f * 0.3f * 0.15f);
+        const uint32_t scanline = r4::raster::rgba(255, 255, 255, (uint8_t)((t - 0.5f) / 0.5f * 0.3f * 0.15f * 255.0f));
         for (int y = 0; y < h; y += 2) {
             tvSurface_.hline(0, w - 1, y, scanline);
         }

@@ -9,7 +9,6 @@
 #include "precomp.h"
 #include <cctype>
 #include <tuple>
-#include <optional>
 #include <algorithm>
 #include <cmath>
 #include "../engine/EventManager.h"
@@ -332,62 +331,27 @@ void SCStrike::autopilotCompute() {
             float top    = area->position.z - area->north;
             float bottom = area->position.z + area->south;
 
-            auto pointInRect = [&](const Vector2D &pt) -> bool {
-                return (pt.x >= left && pt.x <= right && pt.y >= top && pt.y <= bottom);
-            };
-            if (pointInRect(origine)) {
+            if (area->contains({origine.x, dest_y, origine.y})) {
                 printf("We are in area: %s\n", area->AreaName);
                 continue;
             }
 
-            auto doLinesIntersect = [&](const Vector2D &p1, const Vector2D &p2,
-                                            const Vector2D &p3, const Vector2D &p4) -> std::optional<Vector2D> {
-                float r_px = p2.x - p1.x;
-                float r_py = p2.y - p1.y;
-                float s_px = p4.x - p3.x;
-                float s_py = p4.y - p3.y;
-                float denominator = r_px * s_py - r_py * s_px;
-                if (fabs(denominator) < 1e-6f)
-                    return std::nullopt; // lines are parallel
-
-                float t = ((p3.x - p1.x) * s_py - (p3.y - p1.y) * s_px) / denominator;
-                float u = ((p3.x - p1.x) * r_py - (p3.y - p1.y) * r_px) / denominator;
-
-                if (t >= 0.0f && t <= 1.0f && u >= 0.0f && u <= 1.0f) {
-                    // Return the intersection point
-                    return Vector2D { p1.x + t * r_px, p1.y + t * r_py };
-                }
-                return std::nullopt;
+            const Vector2D corners[4] = {
+                {left, top},
+                {right, top},
+                {right, bottom},
+                {left, bottom}
             };
-
-            Vector2D r1 = {left, top};
-            Vector2D r2 = {right, top};
-            Vector2D r3 = {right, bottom};
-            Vector2D r4 = {left, bottom};
-
-            std::optional<Vector2D> i1 = doLinesIntersect(origine, destination, r1, r2);
-            std::optional<Vector2D> i2 = doLinesIntersect(origine, destination, r2, r3);
-            std::optional<Vector2D> i3 = doLinesIntersect(origine, destination, r3, r4);
-            std::optional<Vector2D> i4 = doLinesIntersect(origine, destination, r4, r1);
-
-            if (i1 != std::nullopt ||
-                i2 != std::nullopt ||
-                i3 != std::nullopt ||
-                i4 != std::nullopt)
-            {
+            bool crossed = false;
+            for (int side = 0; side < 4; side++) {
+                Vector2D point;
+                if (Vector2D::segmentIntersection(origine, destination, corners[side], corners[(side + 1) % 4], point)) {
+                    path.push_back(point);
+                    crossed = true;
+                }
+            }
+            if (crossed) {
                 printf("Collision detected with area: %s\n", area->AreaName);
-            }
-            if (i1 != std::nullopt) {
-                path.push_back(i1.value());
-            }
-            if (i2 != std::nullopt) {
-                path.push_back(i2.value());
-            }
-            if (i3 != std::nullopt) {
-                path.push_back(i3.value());
-            }
-            if (i4 != std::nullopt) {
-                path.push_back(i4.value());
             }
         }
     }
@@ -1763,6 +1727,24 @@ void SCStrike::initCockpit() {
 SCMission *SCStrike::createMission(char const *missionName) {
     return new SCMission(missionName, &object_cache);
 }
+void SCStrike::placePlayer() {
+    float ground = this->area->getY(new_position.x, new_position.z);
+    if (fabs(ground - new_position.y) > 10.0f) {
+        this->player_plane->on_ground = 0;
+        this->player_plane->SetThrottle(100);
+        this->player_plane->SetWheel();
+        this->player_plane->vz = -20;
+        // départ en vol : au moins la vitesse minimale de la mission le long du nez, sinon l'avion décroche
+        float min_air_speed = this->current_mission->minAirSpeed(this->player_plane);
+        float start_speed = this->player_plane->velocity.Length();
+        if (start_speed < min_air_speed) {
+            float start_yaw = tenthOfDegreeToRad(this->player_plane->yaw);
+            this->player_plane->velocity = Vector3D(-sinf(start_yaw) * min_air_speed, 0.0f, -cosf(start_yaw) * min_air_speed);
+            printf("STRIKE: depart en vol a %.0f m d'altitude, vitesse %.1f m/s portee a %.1f m/s\n", new_position.y - ground, start_speed, min_air_speed);
+        }
+        this->player_plane->Simulate();
+    }
+}
 void SCStrike::setMission(char const *missionName) {
     GameTimer::getInstance().setTimeScale(1.0f);
     printf("MISSION: %zu objets ejectes retires avant %s\n", this->simulated_objects.size(), missionName);
@@ -1798,22 +1780,7 @@ void SCStrike::setMission(char const *missionName) {
     this->player_plane = this->current_mission->player->plane;
     this->player_plane->yaw = (360 - playerCoord->azymuth) * 10.0f;
     this->player_plane->object = playerCoord;
-    float ground = this->area->getY(new_position.x, new_position.z);
-    if (fabs(ground - new_position.y) > 10.0f) {
-        this->player_plane->on_ground = 0;
-        this->player_plane->SetThrottle(100);
-        this->player_plane->SetWheel();
-        this->player_plane->vz = -20;
-        // départ en vol : au moins la vitesse minimale de la mission le long du nez, sinon l'avion décroche
-        float min_air_speed = this->current_mission->minAirSpeed(this->player_plane);
-        float start_speed = this->player_plane->velocity.Length();
-        if (start_speed < min_air_speed) {
-            float start_yaw = tenthOfDegreeToRad(this->player_plane->yaw);
-            this->player_plane->velocity = Vector3D(-sinf(start_yaw) * min_air_speed, 0.0f, -cosf(start_yaw) * min_air_speed);
-            printf("STRIKE: depart en vol a %.0f m d'altitude, vitesse %.1f m/s portee a %.1f m/s\n", new_position.y - ground, start_speed, min_air_speed);
-        }
-        this->player_plane->Simulate();
-    }
+    this->placePlayer();
     if (this->player_loadout && GameState.weapon_load_out.size() > 1) {
         this->player_plane->object->entity->weaps.clear();
         std::unordered_map<weapon_type_shp_id, std::string> weapon_names = {

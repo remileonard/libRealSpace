@@ -40,6 +40,11 @@ protected:
     uint32_t *right_side_buffer{nullptr};
     int side_buffer_w{0};
     int side_buffer_h{0};
+    // --- Images posées à gauche et à droite de l'écran 320x200 ---
+    FrameBuffer *left_side_image{nullptr};
+    FrameBuffer *right_side_image{nullptr};
+    void convertSideImages(const Texel *colors);
+    virtual void displaySideImages(int gameX, int gameWidth);
 
 public:
     bool upscale{false};
@@ -75,6 +80,8 @@ public:
     void setPalette(VGAPalette* newPalette);
     VGAPalette* getPalette(void);
     void vSync(void);
+    // images de même taille, en couleurs de palette (255 = transparent), affichées par vSync ; nullptr pour les retirer
+    void setSideImages(FrameBuffer *left, FrameBuffer *right);
     void fadeOut(int steps = 10, int delayMs = 50);
     FrameBuffer* getFrameBuffer(void){ return frameBuffer;};
 

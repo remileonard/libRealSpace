@@ -126,3 +126,8 @@ void R4PSStrike::afterCameraPlaced() {
     PSStrike::afterCameraPlaced();
     R4Strike::afterCameraPlaced();
 }
+
+void R4PSStrike::renderWorld() {
+    R4Strike::renderWorld();
+    this->renderLandingOfficers();
+}

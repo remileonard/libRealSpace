@@ -22,7 +22,13 @@ private:
     bool m_textInputEnabled = false;
 
     // Historique des touches "just pressed"
-    struct KeyHit { SDL_Scancode sc; float ttl; };
+    struct KeyHit {
+        SDL_Scancode sc;
+        float ttl;
+        bool isExpired() const {
+            return ttl <= 0.0f;
+        }
+    };
     std::vector<KeyHit> m_recentKeys;
 
     // Timing

@@ -86,7 +86,7 @@ protected:
     int engine_sound{ -1 };
     int engine_previous_notch{ 0 };
     float engine_sound_time{ 0.0f };
-    void updateEngineSound();
+    virtual void updateEngineSound();
     void playTouchDown();
     // au sol en mode cinématique à l'image précédente : -1 inconnu, 0 en l'air, 1 au sol
     int kinematic_ground{ -1 };
@@ -273,6 +273,8 @@ public:
     int damagePercent();
     void makeCrashCrater();
     void updateWreck();
+    // fait avancer les tirs en vol ; ceux qui sont terminés passent à la mission et quittent la liste
+    void updateWeapons();
     void spawnDebris();
     bool isPilotKilled();
     void playMissileLaunch(int weapon_id);

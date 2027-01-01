@@ -18,6 +18,7 @@
 #include <cstring>
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <set>
@@ -32,46 +33,9 @@ namespace {
 // SCRenderer::drawModel shows the next frame every 10 draws of the object: 6 a second at 60 Hz
 constexpr float kAnimationFramesPerSecond = 6;
 
-// a palette color as R4nkine's RGBA (R in the low byte)
-uint32_t rgba(const Texel &t, uint8_t alpha = 255) {
-    return (uint32_t)t.r | (uint32_t)t.g << 8 | (uint32_t)t.b << 16 | (uint32_t)alpha << 24;
-}
-
-// SCRenderer::shadeAlongRamp, as a color
-uint32_t shade(const VGAPalette &palette, const std::vector<PaletteRange> &ranges, int colour, float intensity, RampFirst first) {
-    const PaletteRange *range = nullptr;
-    for (const PaletteRange &r : ranges) {
-        if (r.first <= colour && colour <= r.first + r.fog) {
-            range = &r;
-            break;
-        }
-    }
-    auto pack = [](float r, float g, float b) {
-        auto c = [](float v) {
-            return (uint32_t)std::max(0.0f, std::min(255.0f, v + 0.5f));
-        };
-        return c(r) | c(g) << 8 | c(b) << 16 | 0xff000000u;
-    };
-    const Texel &c = palette.colors[colour & 0xff];
-    if (!range) {
-        return pack(c.r * intensity, c.g * intensity, c.b * intensity);
-    }
-    int n = colour - range->first;
-    if (n == 0 && first == RampFirst::ITSELF) {
-        return pack(c.r, c.g, c.b);
-    }
-    if (n == 0) {
-        n = range->shades;
-    }
-    if (n <= 0) {
-        return pack(c.r * intensity, c.g * intensity, c.b * intensity);
-    }
-    float t = intensity * n;
-    int k0 = std::min((int)t, n - 1);
-    float f = t - k0;
-    const Texel &a = palette.colors[(range->first + k0) & 0xff];
-    const Texel &b = palette.colors[(range->first + k0 + 1) & 0xff];
-    return pack(a.r + (b.r - a.r) * f, a.g + (b.g - a.g) * f, a.b + (b.b - a.b) * f);
+// a palette index as the color of a vertex
+uint32_t paletteColor(int index) {
+    return (uint32_t)(index & 0xff) | 0xff000000u;
 }
 
 // R4nkine's Z up by a turn of 90 degrees about X, which keeps the winding, or libRealSpace's Y up
@@ -106,7 +70,7 @@ r4::assets::Image rampImage(const VGAPalette &palette, const std::vector<Palette
     img.pixels.resize(256 * 32 * 4);
     for (int k = 0; k < 32; k++) {
         for (int i = 0; i < 256; i++) {
-            uint32_t c = shade(palette, ranges, i, k / 31.0f, first);
+            uint32_t c = palette.shade(ranges, i, k / 31.0f, first);
             std::memcpy(&img.pixels[((size_t)k * 256 + i) * 4], &c, 4);
         }
     }
@@ -233,24 +197,36 @@ r4::assets::Image cachedImage(uint64_t key, const std::function<r4::assets::Imag
 
 r4::assets::Image upscaled(const r4::assets::Image &image, r4::assets::Upscale mode) {
     const uint64_t salt = (uint64_t)image.width << 40 ^ (uint64_t)image.height << 20 ^ (uint64_t)image.channels << 8 ^ (uint64_t)mode;
-    return cachedImage(imageKey(image.pixels.data(), image.pixels.size(), salt), [&]() {
-        return r4::assets::upscale(image, mode);
-    });
+    return cachedImage(imageKey(image.pixels.data(), image.pixels.size(), salt), std::bind(r4::assets::upscale, std::cref(image), mode));
 }
+
+namespace {
+
+// the work of a thread: the next index that no other thread has taken, until the last one
+void runWork(std::atomic<size_t> &next, size_t count, const std::function<void(size_t)> &work) {
+    for (size_t i = next++; i < count; i = next++) {
+        work(i);
+    }
+}
+
+r4::assets::Image bledAndUpscaled(const r4::assets::Image &image, r4::assets::Upscale mode) {
+    r4::assets::Image out = image;
+    bleedClearTexels(out);
+    out = r4::assets::upscale(out, mode);
+    bleedClearTexels(out);
+    return out;
+}
+
+} // namespace
 
 void parallelFor(size_t count, const std::function<void(size_t)> &work) {
     const size_t threads = std::min<size_t>(count, std::max(1u, std::thread::hardware_concurrency()));
     std::atomic<size_t> next{0};
-    auto run = [&]() {
-        for (size_t i = next++; i < count; i = next++) {
-            work(i);
-        }
-    };
     std::vector<std::thread> pool;
     for (size_t t = 1; t < threads; t++) {
-        pool.emplace_back(run);
+        pool.emplace_back(runWork, std::ref(next), count, std::cref(work));
     }
-    run();
+    runWork(next, count, work);
     for (std::thread &t : pool) {
         t.join();
     }
@@ -267,13 +243,7 @@ void finishTexture(r4::assets::Image &img) {
     // the bleeding and the upscale of a texture, once in the game: the same images come back with each mission and each light
     const std::string name = img.name;
     const uint64_t salt = (uint64_t)img.width << 40 ^ (uint64_t)img.height << 20 ^ (uint64_t)img.channels << 8 ^ (uint64_t)q.upscale ^ 0xf1u << 4;
-    img = cachedImage(imageKey(img.pixels.data(), img.pixels.size(), salt), [&]() {
-        r4::assets::Image out = img;
-        bleedClearTexels(out);
-        out = r4::assets::upscale(out, q.upscale);
-        bleedClearTexels(out);
-        return out;
-    });
+    img = cachedImage(imageKey(img.pixels.data(), img.pixels.size(), salt), std::bind(bledAndUpscaled, std::cref(img), q.upscale));
     img.name = name;
     img.clampS = img.clampT = true;
     img.mipmaps = q.mipmaps;
@@ -283,91 +253,162 @@ r4::Mat4 realSpaceToR4() {
     return r4::axes::fromYUpMatrix();
 }
 
-std::shared_ptr<r4::assets::Model> toModel(RSEntity *e, const VGAPalette &palette, const std::vector<PaletteRange> &ranges, Lighting lighting, Axes axes, std::vector<std::vector<FaceSource>> *sources) {
-    using namespace r4::assets;
-    if (!e || e->vertices.empty()) {
-        return nullptr;
-    }
-    auto model = std::make_shared<Model>();
-    model->source = e->name;
-    if (sources != nullptr) {
-        sources->clear();
-    }
-    const size_t vertexCount = e->vertices.size();
-    auto inRange = [&](const uint16_t *ids, int n) {
-        for (int k = 0; k < n; k++) {
-            if (ids[k] >= vertexCount) {
-                return false;
-            }
-        }
-        return true;
+namespace {
+
+// the model of an entity: its materials, its textures and its levels of detail
+class EntityModelBuilder {
+public:
+    EntityModelBuilder(const RSEntity *entity, const VGAPalette &palette, const std::vector<PaletteRange> &ranges, Lighting lighting, Axes axes, std::vector<std::vector<FaceSource>> *sources);
+    std::shared_ptr<r4::assets::Model> build();
+
+private:
+    // the two first images of the model
+    static constexpr int RAMP_IMAGE = 0;
+    static constexpr int PLAIN_IMAGE = 1;
+
+    // a triangle or a quad of the entity
+    struct Face {
+        const uint16_t *ids;
+        int count;
+        FaceSource source;
+        uint8_t property;
+        bool twoSided;
     };
 
-    std::vector<std::vector<r4::Vec3>> normals(vertexCount);
-    auto faceNormal = [&](uint16_t a, uint16_t b, uint16_t c) {
-        r4::Vec3 A = toAxes(e->vertices[a], axes);
-        r4::Vec3 B = toAxes(e->vertices[b], axes);
-        r4::Vec3 C = toAxes(e->vertices[c], axes);
-        return r4::normalize(r4::cross(A - B, C - B));
+    // the faces of a level by material, and where they come from
+    struct Level {
+        std::map<int, r4::assets::Mesh> meshes;
+        std::map<int, std::vector<FaceSource>> sources;
     };
-    for (const Triangle &t : e->triangles) {
-        if (inRange(t.ids, 3)) {
-            r4::Vec3 n = faceNormal(t.ids[0], t.ids[1], t.ids[2]);
+
+    struct LevelFaces {
+        float distance;
+        std::vector<uint16_t> ids;
+    };
+
+    static Face triangleFace(const Triangle &triangle, uint16_t id);
+    static Face quadFace(const Quads &quad, uint16_t id, bool twoSided);
+    static bool isReplacedByTexture(const Face &face);
+    bool hasVertices(const uint16_t *ids, int count) const;
+    bool hasTexture(uint16_t texture) const;
+    bool isQuadTwoSided(uint16_t id) const;
+    r4::Vec3 faceNormal(uint16_t a, uint16_t b, uint16_t c) const;
+    void computeNormals();
+
+    void addImages();
+    int addMaterial(const std::string &key, r4::assets::Material material);
+    int colorMaterial(bool twoSided);
+    int clearMaterial(bool twoSided);
+    int textureMaterial(int texture, bool replaces, bool twoSided);
+
+    void collectLevels();
+    void addFace(Level &level, const Face &face, int material, uint32_t color, const UV *uvs = nullptr, float width = 1, float height = 1);
+    void addColorFace(Level &level, const Face &face, int color, int clearColor);
+    void addTexturedFace(Level &level, const Face &face, uint16_t texture, const UV *uvs);
+    void buildLevel(size_t index);
+    void addNodes();
+
+    const RSEntity *entity;
+    const VGAPalette &palette;
+    const std::vector<PaletteRange> &ranges;
+    Lighting lighting;
+    Axes axes;
+    std::vector<std::vector<FaceSource>> *sources;
+    std::shared_ptr<r4::assets::Model> model;
+    // the normals of the faces around each vertex
+    std::vector<std::vector<r4::Vec3>> normals;
+    std::map<std::string, int> materials;
+    // the image of the model for each image of the entity, -1 without one
+    std::vector<int> textureImage;
+    std::vector<LevelFaces> levels;
+    std::vector<r4::assets::Node> levelNodes;
+};
+
+EntityModelBuilder::EntityModelBuilder(const RSEntity *entity, const VGAPalette &palette, const std::vector<PaletteRange> &ranges, Lighting lighting, Axes axes, std::vector<std::vector<FaceSource>> *sources) : entity(entity), palette(palette), ranges(ranges), lighting(lighting), axes(axes), sources(sources) {
+    this->model = std::make_shared<r4::assets::Model>();
+    this->model->source = entity->name;
+    if (this->sources != nullptr) {
+        this->sources->clear();
+    }
+}
+
+EntityModelBuilder::Face EntityModelBuilder::triangleFace(const Triangle &triangle, uint16_t id) {
+    return {triangle.ids, 3, {false, id}, triangle.property, triangle.flags[2] == FACE_TWO_SIDED};
+}
+
+EntityModelBuilder::Face EntityModelBuilder::quadFace(const Quads &quad, uint16_t id, bool twoSided) {
+    return {quad.ids, 4, {true, id}, quad.property, twoSided};
+}
+
+// the texture of the face is drawn without a color under it
+bool EntityModelBuilder::isReplacedByTexture(const Face &face) {
+    return face.property == FACE_TEXTURE_SOLID || face.property == FACE_TEXTURE_SOLID_ALT;
+}
+
+bool EntityModelBuilder::hasVertices(const uint16_t *ids, int count) const {
+    for (int k = 0; k < count; k++) {
+        if (ids[k] >= this->entity->vertices.size()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool EntityModelBuilder::hasTexture(uint16_t texture) const {
+    return texture < this->entity->images.size() && this->textureImage[texture] >= 0;
+}
+
+bool EntityModelBuilder::isQuadTwoSided(uint16_t id) const {
+    for (const auto &[key, attribute] : this->entity->attrs) {
+        if (attribute && attribute->id == id && attribute->type == 'Q') {
+            return attribute->props2 == FACE_TWO_SIDED;
+        }
+    }
+    return false;
+}
+
+r4::Vec3 EntityModelBuilder::faceNormal(uint16_t a, uint16_t b, uint16_t c) const {
+    const r4::Vec3 pa = toAxes(this->entity->vertices[a], this->axes);
+    const r4::Vec3 pb = toAxes(this->entity->vertices[b], this->axes);
+    const r4::Vec3 pc = toAxes(this->entity->vertices[c], this->axes);
+    return r4::normalize(r4::cross(pa - pb, pc - pb));
+}
+
+void EntityModelBuilder::computeNormals() {
+    this->normals.resize(this->entity->vertices.size());
+    for (const Triangle &t : this->entity->triangles) {
+        if (this->hasVertices(t.ids, 3)) {
+            const r4::Vec3 normal = this->faceNormal(t.ids[0], t.ids[1], t.ids[2]);
             for (int k = 0; k < 3; k++) {
-                normals[t.ids[k]].push_back(n);
+                this->normals[t.ids[k]].push_back(normal);
             }
         }
     }
-    for (const Quads *q : e->quads) {
-        if (q && inRange(q->ids, 4)) {
-            r4::Vec3 n1 = faceNormal(q->ids[0], q->ids[1], q->ids[2]);
-            r4::Vec3 n2 = faceNormal(q->ids[0], q->ids[2], q->ids[3]);
+    for (const Quads *q : this->entity->quads) {
+        if (q && this->hasVertices(q->ids, 4)) {
+            const r4::Vec3 first = this->faceNormal(q->ids[0], q->ids[1], q->ids[2]);
+            const r4::Vec3 second = this->faceNormal(q->ids[0], q->ids[2], q->ids[3]);
             for (int k : {0, 1, 2}) {
-                normals[q->ids[k]].push_back(n1);
+                this->normals[q->ids[k]].push_back(first);
             }
             for (int k : {0, 2, 3}) {
-                normals[q->ids[k]].push_back(n2);
+                this->normals[q->ids[k]].push_back(second);
             }
         }
     }
+}
 
-    model->images.push_back(rampImage(palette, ranges));
-    model->images.push_back(rampImage(palette, {}));
-    model->images[1].name = "palette, no ramps";
-    std::map<std::string, int> materials;
-    auto material = [&](const std::string &key, Material m) {
-        auto it = materials.find(key);
-        if (it != materials.end()) {
-            return it->second;
-        }
-        m.shading = Shading::PALETTE_RAMP;
-        m.rampAmbient = lighting.ambient;
-        m.rampLight = lighting.light;
-        model->materials.push_back(m);
-        return materials[key] = (int)model->materials.size() - 1;
-    };
-    auto colorMaterial = [&](bool twoSided) {
-        Material m;
-        m.name = twoSided ? "palette ramp, two-sided" : "palette ramp";
-        m.diffuseImage = 0;
-        m.doubleSided = twoSided;
-        return material(twoSided ? "color2" : "color1", m);
-    };
-    auto clearMaterial = [&](bool twoSided) {
-        Material m;
-        m.name = twoSided ? "clear, two-sided" : "clear";
-        m.diffuseImage = 1;
-        m.doubleSided = twoSided;
-        m.alpha = AlphaMode::ADDITIVE;
-        return material(twoSided ? "clear2" : "clear1", m);
-    };
-    std::vector<int> textureImage(e->images.size(), -1);
-    for (size_t i = 0; i < e->images.size(); i++) {
-        RSImage *src = e->images[i];
+void EntityModelBuilder::addImages() {
+    this->model->images.push_back(rampImage(this->palette, this->ranges));
+    this->model->images.push_back(rampImage(this->palette, {}));
+    this->model->images[PLAIN_IMAGE].name = "palette, no ramps";
+    this->textureImage.assign(this->entity->images.size(), -1);
+    for (size_t i = 0; i < this->entity->images.size(); i++) {
+        const RSImage *src = this->entity->images[i];
         if (!src || !src->data || src->width == 0 || src->height == 0) {
             continue;
         }
-        Image img;
+        r4::assets::Image img;
         img.name = src->name;
         img.width = (int)src->width;
         img.height = (int)src->height * std::max<int>(1, src->nbframes);
@@ -375,196 +416,230 @@ std::shared_ptr<r4::assets::Model> toModel(RSEntity *e, const VGAPalette &palett
         img.pixels.resize((size_t)img.width * img.height * 4);
         for (int y = 0; y < img.height; y++) {
             for (int x = 0; x < img.width; x++) {
-                uint8_t index = src->data[(size_t)y * img.width + x];
-                uint32_t c = rgba(palette.colors[index], index == PALETTE_CLEAR ? 0 : 255);
+                const uint8_t index = src->data[(size_t)y * img.width + x];
+                const uint32_t c = this->palette.colors[index].rgba(index == PALETTE_CLEAR ? 0 : 255);
                 std::memcpy(&img.pixels[((size_t)(img.height - 1 - y) * img.width + x) * 4], &c, 4);
             }
         }
         finishTexture(img);
-        model->images.push_back(std::move(img));
-        textureImage[i] = (int)model->images.size() - 1;
+        this->model->images.push_back(std::move(img));
+        this->textureImage[i] = (int)this->model->images.size() - 1;
     }
-    auto textureMaterial = [&](int texture, bool replaces, bool twoSided) {
-        Material m;
-        m.name = std::string(e->images[texture]->name) + (replaces ? "" : " (decal)") + (twoSided ? ", two-sided" : "");
-        m.diffuseImage = textureImage[texture];
-        m.frames = std::max<int>(1, e->images[texture]->nbframes);
-        m.framesPerSecond = kAnimationFramesPerSecond;
-        m.rampTextured = true;
-        m.alpha = AlphaMode::BLEND;
-        m.alphaTest = 0.1f;
-        m.doubleSided = twoSided;
-        if (replaces) {
-            m.blendDepthWrite = true;
-        } else {
-            m.depthEqual = true;
-            m.depthWrite = false;
-        }
-        return material("tex" + std::to_string(texture) + (replaces ? "r" : "d") + (twoSided ? "2" : "1"), m);
-    };
+}
 
-    struct Level {
-        std::map<int, Mesh> meshes;
-        std::map<int, std::vector<FaceSource>> sources;
-        Axes axes;
-        void add(const RSEntity *e, const std::vector<r4::Vec3> &corners, int material, FaceSource source, const uint16_t *ids, int n, uint32_t color, const UV *uvs = nullptr, float w = 1, float h = 1) {
-            Mesh &m = meshes[material];
-            const int first = n == 4 ? (int)(std::min_element(ids, ids + n) - ids) : 0;
-            for (int k = 1; k + 1 < n; k++) {
-                sources[material].push_back(source);
-                for (int turn : {0, k + 1, k}) {
-                    const int j = (first + turn) % n;
-                    Vertex v;
-                    v.position = toAxes(e->vertices[ids[j]], axes);
-                    v.normal = corners[j];
-                    v.color = color;
-                    if (uvs) {
-                        v.uv = {uvs[j].u / w, 1 - uvs[j].v / h};
-                    }
-                    m.vertices.push_back(v);
-                    m.indices.push_back((uint32_t)m.vertices.size() - 1);
-                }
-            }
-        }
-    };
-    auto paletteColor = [](int index) {
-        return (uint32_t)(index & 0xff) | 0xff000000u;
-    };
-
-    std::vector<std::pair<float, std::vector<uint16_t>>> lods;
-    for (const Lod &lod : e->lods) {
-        lods.push_back({(float)lod.dist, std::vector<uint16_t>(lod.triangleIDs, lod.triangleIDs + lod.numTriangles)});
+// the material of this key, added the first time
+int EntityModelBuilder::addMaterial(const std::string &key, r4::assets::Material material) {
+    auto it = this->materials.find(key);
+    if (it != this->materials.end()) {
+        return it->second;
     }
-    if (lods.empty()) {
-        std::vector<uint16_t> all;
-        for (size_t i = 0; i < e->triangles.size(); i++) {
-            all.push_back((uint16_t)i);
-        }
-        lods.push_back({0.0f, all});
-    }
+    material.shading = r4::assets::Shading::PALETTE_RAMP;
+    material.rampAmbient = this->lighting.ambient;
+    material.rampLight = this->lighting.light;
+    this->model->materials.push_back(material);
+    const int index = (int)this->model->materials.size() - 1;
+    this->materials[key] = index;
+    return index;
+}
 
-    std::vector<Node> levelNodes;
-    for (size_t level = 0; level < lods.size(); level++) {
-        Level out;
-        out.axes = axes;
-        std::set<uint16_t> shownTriangles;
-        std::set<uint16_t> shownQuads;
-        for (uint16_t id : lods[level].second) {
-            bool isTriangle = true;
-            bool isQuad = true;
-            bool quadTwoSided = false;
-            uint16_t triangleID = id;
-            uint16_t quadID = id;
-            if (!e->attrs.empty()) {
-                auto it = e->attrs.find(id);
-                if (it == e->attrs.end() || !it->second) {
-                    continue;
-                }
-                const Attr *a = it->second;
-                isTriangle = a->type == 'T';
-                isQuad = a->type == 'Q';
-                triangleID = quadID = a->id;
-                quadTwoSided = a->props2 == FACE_TWO_SIDED;
-            }
-            if (isTriangle || !isQuad) {
-                shownTriangles.insert(triangleID);
-            }
-            if (isQuad) {
-                shownQuads.insert(quadID);
-            }
-            if (isTriangle && triangleID < e->triangles.size()) {
-                const Triangle &t = e->triangles[triangleID];
-                bool twoSided = t.flags[2] == FACE_TWO_SIDED;
-                std::vector<r4::Vec3> corners;
-                if (inRange(t.ids, 3)) {
-                    corners = cornerNormals(normals, t.ids, 3, faceNormal(t.ids[0], t.ids[1], t.ids[2]));
-                }
-                if (inRange(t.ids, 3) && t.property == RSEntity::SC_TRANSPARENT) {
-                    out.add(e, corners, clearMaterial(twoSided), {false, triangleID}, t.ids, 3, paletteColor(t.color - 1));
-                } else if (inRange(t.ids, 3) && t.property != FACE_TEXTURE_SOLID && t.property != FACE_TEXTURE_SOLID_ALT) {
-                    out.add(e, corners, colorMaterial(twoSided), {false, triangleID}, t.ids, 3, paletteColor(t.color));
-                }
-            }
-            if (isQuad && quadID < e->quads.size() && e->quads[quadID]) {
-                const Quads &q = *e->quads[quadID];
-                std::vector<r4::Vec3> corners;
-                if (inRange(q.ids, 4)) {
-                    corners = cornerNormals(normals, q.ids, 4, faceNormal(q.ids[0], q.ids[1], q.ids[2]));
-                }
-                if (inRange(q.ids, 4) && q.property == RSEntity::SC_TRANSPARENT) {
-                    out.add(e, corners, clearMaterial(quadTwoSided), {true, quadID}, q.ids, 4, paletteColor(q.color - 1));
-                } else if (inRange(q.ids, 4) && q.property != FACE_TEXTURE_SOLID && q.property != FACE_TEXTURE_SOLID_ALT) {
-                    out.add(e, corners, colorMaterial(quadTwoSided), {true, quadID}, q.ids, 4, paletteColor(q.color - 1));
-                }
-            }
-        }
-        for (const uvxyEntry &u : e->uvs) {
-            if (u.textureID >= e->images.size() || textureImage[u.textureID] < 0 || u.triangleID >= e->triangles.size() || !shownTriangles.count(u.triangleID)) {
-                continue;
-            }
-            const Triangle &t = e->triangles[u.triangleID];
-            if (!inRange(t.ids, 3)) {
-                continue;
-            }
-            RSImage *img = e->images[u.textureID];
-            bool replaces = t.property == FACE_TEXTURE_SOLID || t.property == FACE_TEXTURE_SOLID_ALT;
-            out.add(e, cornerNormals(normals, t.ids, 3, faceNormal(t.ids[0], t.ids[1], t.ids[2])), textureMaterial(u.textureID, replaces, t.flags[2] == FACE_TWO_SIDED), {false, u.triangleID}, t.ids, 3, 0xffffffffu, u.uvs, (float)img->width, (float)img->height);
-        }
-        for (const qmapuvxyEntry *u : e->qmapuvs) {
-            if (!u || u->textureID >= e->images.size() || textureImage[u->textureID] < 0 || u->triangleID >= e->quads.size() || !e->quads[u->triangleID] || !shownQuads.count(u->triangleID)) {
-                continue;
-            }
-            const Quads &q = *e->quads[u->triangleID];
-            if (!inRange(q.ids, 4)) {
-                continue;
-            }
-            bool twoSided = false;
-            for (const auto &[key, a] : e->attrs) {
-                if (a && a->id == u->triangleID && a->type == 'Q') {
-                    twoSided = a->props2 == FACE_TWO_SIDED;
-                    break;
-                }
-            }
-            RSImage *img = e->images[u->textureID];
-            bool replaces = q.property == FACE_TEXTURE_SOLID || q.property == FACE_TEXTURE_SOLID_ALT;
-            out.add(e, cornerNormals(normals, q.ids, 4, faceNormal(q.ids[0], q.ids[1], q.ids[2])), textureMaterial(u->textureID, replaces, twoSided), {true, u->triangleID}, q.ids, 4, 0xffffffffu, u->uvs, (float)img->width, (float)img->height);
-        }
-        Node node;
-        node.name = "LVL" + std::to_string(level);
-        for (auto &[mat, mesh] : out.meshes) {
-            mesh.name = model->materials[mat].name;
-            mesh.material = mat;
-            mesh.computeBounds();
-            model->meshes.push_back(std::move(mesh));
-            if (sources != nullptr) {
-                sources->push_back(out.sources[mat]);
-            }
-            node.meshes.push_back((int)model->meshes.size() - 1);
-        }
-        levelNodes.push_back(node);
-    }
+int EntityModelBuilder::colorMaterial(bool twoSided) {
+    r4::assets::Material m;
+    m.name = twoSided ? "palette ramp, two-sided" : "palette ramp";
+    m.diffuseImage = RAMP_IMAGE;
+    m.doubleSided = twoSided;
+    return this->addMaterial(twoSided ? "color2" : "color1", m);
+}
 
-    Node root;
-    root.name = e->name;
-    model->nodes.push_back(root);
-    if (levelNodes.size() == 1) {
-        model->nodes[0].meshes = levelNodes[0].meshes;
+int EntityModelBuilder::clearMaterial(bool twoSided) {
+    r4::assets::Material m;
+    m.name = twoSided ? "clear, two-sided" : "clear";
+    m.diffuseImage = PLAIN_IMAGE;
+    m.doubleSided = twoSided;
+    m.alpha = r4::assets::AlphaMode::ADDITIVE;
+    return this->addMaterial(twoSided ? "clear2" : "clear1", m);
+}
+
+int EntityModelBuilder::textureMaterial(int texture, bool replaces, bool twoSided) {
+    const RSImage *src = this->entity->images[texture];
+    r4::assets::Material m;
+    m.name = std::string(src->name) + (replaces ? "" : " (decal)") + (twoSided ? ", two-sided" : "");
+    m.diffuseImage = this->textureImage[texture];
+    m.frames = std::max<int>(1, src->nbframes);
+    m.framesPerSecond = kAnimationFramesPerSecond;
+    m.rampTextured = true;
+    m.alpha = r4::assets::AlphaMode::BLEND;
+    m.alphaTest = 0.1f;
+    m.doubleSided = twoSided;
+    if (replaces) {
+        m.blendDepthWrite = true;
     } else {
-        Node lod;
-        lod.name = "levels of detail";
-        lod.kind = NodeKind::LOD;
-        for (size_t i = 0; i < lods.size(); i++) {
-            lod.lodRanges.push_back(i == 0 ? 0.0f : lods[i].first);
-        }
-        lod.lodRanges.push_back(1e30f);
-        model->nodes.push_back(lod);
-        model->nodes[0].children.push_back(1);
-        for (Node &n : levelNodes) {
-            model->nodes.push_back(n);
-            model->nodes[1].children.push_back((int)model->nodes.size() - 1);
+        m.depthEqual = true;
+        m.depthWrite = false;
+    }
+    return this->addMaterial("tex" + std::to_string(texture) + (replaces ? "r" : "d") + (twoSided ? "2" : "1"), m);
+}
+
+// the faces of each level; an entity without levels has one, with all its triangles
+void EntityModelBuilder::collectLevels() {
+    for (const Lod &lod : this->entity->lods) {
+        this->levels.push_back({(float)lod.dist, std::vector<uint16_t>(lod.triangleIDs, lod.triangleIDs + lod.numTriangles)});
+    }
+    if (!this->levels.empty()) {
+        return;
+    }
+    LevelFaces all;
+    all.distance = 0.0f;
+    for (size_t i = 0; i < this->entity->triangles.size(); i++) {
+        all.ids.push_back((uint16_t)i);
+    }
+    this->levels.push_back(all);
+}
+
+// the triangles of a face, from its smallest vertex for a quad
+void EntityModelBuilder::addFace(Level &level, const Face &face, int material, uint32_t color, const UV *uvs, float width, float height) {
+    const std::vector<r4::Vec3> corners = cornerNormals(this->normals, face.ids, face.count, this->faceNormal(face.ids[0], face.ids[1], face.ids[2]));
+    r4::assets::Mesh &mesh = level.meshes[material];
+    const int first = face.count == 4 ? (int)(std::min_element(face.ids, face.ids + face.count) - face.ids) : 0;
+    for (int k = 1; k + 1 < face.count; k++) {
+        level.sources[material].push_back(face.source);
+        for (int turn : {0, k + 1, k}) {
+            const int j = (first + turn) % face.count;
+            r4::assets::Vertex v;
+            v.position = toAxes(this->entity->vertices[face.ids[j]], this->axes);
+            v.normal = corners[j];
+            v.color = color;
+            if (uvs) {
+                v.uv = {uvs[j].u / width, 1 - uvs[j].v / height};
+            }
+            mesh.vertices.push_back(v);
+            mesh.indices.push_back((uint32_t)mesh.vertices.size() - 1);
         }
     }
-    return model;
+}
+
+void EntityModelBuilder::addColorFace(Level &level, const Face &face, int color, int clearColor) {
+    if (!this->hasVertices(face.ids, face.count)) {
+        return;
+    }
+    if (face.property == RSEntity::SC_TRANSPARENT) {
+        this->addFace(level, face, this->clearMaterial(face.twoSided), paletteColor(clearColor));
+    } else if (!isReplacedByTexture(face)) {
+        this->addFace(level, face, this->colorMaterial(face.twoSided), paletteColor(color));
+    }
+}
+
+void EntityModelBuilder::addTexturedFace(Level &level, const Face &face, uint16_t texture, const UV *uvs) {
+    if (!this->hasVertices(face.ids, face.count)) {
+        return;
+    }
+    const RSImage *img = this->entity->images[texture];
+    this->addFace(level, face, this->textureMaterial(texture, isReplacedByTexture(face), face.twoSided), 0xffffffffu, uvs, (float)img->width, (float)img->height);
+}
+
+// a level: the colors of its faces, then the textures of those that are shown
+void EntityModelBuilder::buildLevel(size_t index) {
+    const RSEntity *e = this->entity;
+    Level level;
+    std::set<uint16_t> shownTriangles;
+    std::set<uint16_t> shownQuads;
+    for (uint16_t id : this->levels[index].ids) {
+        bool isTriangle = true;
+        bool isQuad = true;
+        bool quadTwoSided = false;
+        uint16_t faceID = id;
+        if (!e->attrs.empty()) {
+            auto it = e->attrs.find(id);
+            if (it == e->attrs.end() || !it->second) {
+                continue;
+            }
+            const Attr *attribute = it->second;
+            isTriangle = attribute->type == 'T';
+            isQuad = attribute->type == 'Q';
+            faceID = attribute->id;
+            quadTwoSided = attribute->props2 == FACE_TWO_SIDED;
+        }
+        if (isTriangle || !isQuad) {
+            shownTriangles.insert(faceID);
+        }
+        if (isQuad) {
+            shownQuads.insert(faceID);
+        }
+        if (isTriangle && faceID < e->triangles.size()) {
+            const Triangle &t = e->triangles[faceID];
+            this->addColorFace(level, triangleFace(t, faceID), t.color, t.color - 1);
+        }
+        if (isQuad && faceID < e->quads.size() && e->quads[faceID]) {
+            const Quads &q = *e->quads[faceID];
+            this->addColorFace(level, quadFace(q, faceID, quadTwoSided), q.color - 1, q.color - 1);
+        }
+    }
+    for (const uvxyEntry &u : e->uvs) {
+        if (this->hasTexture(u.textureID) && u.triangleID < e->triangles.size() && shownTriangles.count(u.triangleID)) {
+            this->addTexturedFace(level, triangleFace(e->triangles[u.triangleID], u.triangleID), u.textureID, u.uvs);
+        }
+    }
+    for (const qmapuvxyEntry *u : e->qmapuvs) {
+        if (u && this->hasTexture(u->textureID) && u->triangleID < e->quads.size() && e->quads[u->triangleID] && shownQuads.count(u->triangleID)) {
+            this->addTexturedFace(level, quadFace(*e->quads[u->triangleID], u->triangleID, this->isQuadTwoSided(u->triangleID)), u->textureID, u->uvs);
+        }
+    }
+    r4::assets::Node node;
+    node.name = "LVL" + std::to_string(index);
+    for (auto &[material, mesh] : level.meshes) {
+        mesh.name = this->model->materials[material].name;
+        mesh.material = material;
+        mesh.computeBounds();
+        this->model->meshes.push_back(std::move(mesh));
+        if (this->sources != nullptr) {
+            this->sources->push_back(level.sources[material]);
+        }
+        node.meshes.push_back((int)this->model->meshes.size() - 1);
+    }
+    this->levelNodes.push_back(node);
+}
+
+// the root, with the meshes of a single level or a LOD node over the levels
+void EntityModelBuilder::addNodes() {
+    r4::assets::Node root;
+    root.name = this->entity->name;
+    this->model->nodes.push_back(root);
+    if (this->levelNodes.size() == 1) {
+        this->model->nodes[0].meshes = this->levelNodes[0].meshes;
+        return;
+    }
+    r4::assets::Node lod;
+    lod.name = "levels of detail";
+    lod.kind = r4::assets::NodeKind::LOD;
+    for (size_t i = 0; i < this->levels.size(); i++) {
+        lod.lodRanges.push_back(i == 0 ? 0.0f : this->levels[i].distance);
+    }
+    lod.lodRanges.push_back(1e30f);
+    this->model->nodes.push_back(lod);
+    this->model->nodes[0].children.push_back(1);
+    for (const r4::assets::Node &node : this->levelNodes) {
+        this->model->nodes.push_back(node);
+        this->model->nodes[1].children.push_back((int)this->model->nodes.size() - 1);
+    }
+}
+
+std::shared_ptr<r4::assets::Model> EntityModelBuilder::build() {
+    this->computeNormals();
+    this->addImages();
+    this->collectLevels();
+    for (size_t i = 0; i < this->levels.size(); i++) {
+        this->buildLevel(i);
+    }
+    this->addNodes();
+    return this->model;
+}
+
+} // namespace
+
+std::shared_ptr<r4::assets::Model> toModel(RSEntity *e, const VGAPalette &palette, const std::vector<PaletteRange> &ranges, Lighting lighting, Axes axes, std::vector<std::vector<FaceSource>> *sources) {
+    if (!e || e->vertices.empty()) {
+        return nullptr;
+    }
+    return EntityModelBuilder(e, palette, ranges, lighting, axes, sources).build();
 }
 
 } // namespace r4bridge

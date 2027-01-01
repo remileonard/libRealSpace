@@ -21,7 +21,7 @@ void SCCredit::init(void) {
     TreEntry *entry = Assets.GetEntryByName(file);
     this->credits.InitFromRam(entry->data, entry->size);
     this->score_font = FontManager.GetFont("..\\..\\DATA\\FONTS\\CONVFONT.SHP");
-    this->score_color = this->nearestColor(50, 50, 50);
+    this->score_color = this->credits.palette.nearestVGAColor(50, 50, 50);
     this->layoutLines();
     printf("CREDITS: %zu lignes placées, couleur du score %u\n", this->layout.size(), this->score_color);
 }
@@ -130,21 +130,6 @@ void SCCredit::layoutLines(void) {
         }
         this->layout.push_back(placed);
     }
-}
-
-// sub_FA5F : indice de palette dont la somme des écarts absolus avec (r, g, b) est la plus petite (composantes 0 à 63).
-uint8_t SCCredit::nearestColor(int r, int g, int b) const {
-    int best = 0;
-    int best_distance = 0x7FFF;
-    for (int c = 0; c < 256; c++) {
-        int distance = std::abs(r - this->credits.palette_rgb[c * 3]) + std::abs(g - this->credits.palette_rgb[c * 3 + 1]) +
-                       std::abs(b - this->credits.palette_rgb[c * 3 + 2]);
-        if (distance < best_distance) {
-            best_distance = distance;
-            best = c;
-        }
-    }
-    return (uint8_t)best;
 }
 
 void SCCredit::setShownPalette(const std::vector<uint8_t> &rgb) {

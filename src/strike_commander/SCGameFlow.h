@@ -61,6 +61,9 @@ public:
     SCGameFlow();
     ~SCGameFlow();
 
+    // Archives, chemins et données de Strike Commander, lus pendant l'écran de chargement
+    static void loadData(Loader *loader, bool floppy);
+
     virtual void init();
     void InitFromGameState();
     inline static std::string gensave_filename{"scgsave.tmp"};
@@ -89,7 +92,7 @@ protected:
     uint8_t next_miss;
     int fps;
     uint8_t currentSpriteId{0};
-    uint8_t currentOptCode;
+    uint16_t currentOptCode;
     uint8_t requ;
     char *missionToFly;
     std::vector<EFCT *> *efect;
@@ -130,7 +133,7 @@ protected:
     virtual void saveGame(std::string filename);
     void returnFromScene(std::vector<EFCT *> *script, uint8_t id);
     void loadoutExit(bool fly);
-    void runEffect();
+    virtual void runEffect();
     void runEffectAfterLoad();
     void restartMusicAfterLoad(void);
     // Instructions du script : numéro de commande → fonction (initInstructions). Chaque fonction lit et modifie l'état
@@ -187,7 +190,7 @@ protected:
     virtual void playMapShot(std::vector<MAP_POINT *> *points, float speed);
     virtual void flyMission(uint8_t missionid);
     virtual void playShot(uint8_t shotId);
-    virtual void playConv(uint8_t convId);
+    virtual void playConv(uint16_t convId);
     virtual void playMidGame(uint8_t midGameId);
     virtual void playCredits(bool the_end_only, bool wait_music_end = false);
     virtual void playShowMap(uint8_t mapId);

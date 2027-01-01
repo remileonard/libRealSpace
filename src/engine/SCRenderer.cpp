@@ -22,6 +22,7 @@
 #include <cmath>
 #include <algorithm>
 #include <cstring>
+#include <functional>
 #include <limits>
 
 #ifndef GL_GENERATE_MIPMAP
@@ -1275,20 +1276,6 @@ void SCRenderer::drawModel(RSEntity *object, size_t lodLevel) {
     glEnable(GL_CULL_FACE);
 }
 
-int SCRenderer::nearestPaletteColour(int r, int g, int b) {
-    int best_idx = 0, best_d = 1 << 30;
-    for (int i = 0; i < 256; i++) {
-        const Texel *t = this->palette.GetRGBColor((uint8_t)i);
-        int dr = t->r - r, dg = t->g - g, db = t->b - b;
-        int d = dr * dr + dg * dg + db * db;
-        if (d < best_d) {
-            best_d = d;
-            best_idx = i;
-        }
-    }
-    return best_idx;
-}
-
 void SCRenderer::setLight(Point3D *l) { this->light = *l; }
 
 void SCRenderer::setModelAnimated(RSEntity *object, bool animated) {
@@ -1395,30 +1382,9 @@ float SCRenderer::objectIntensity(Vector3D normal) {
 }
 
 Vector3D SCRenderer::shadeAlongRamp(int colour, float intensity) {
-    const PaletteRange *range = nullptr;
-    for (const PaletteRange &r : this->terrain_ranges) {
-        if (r.first <= colour && colour <= r.first + r.fog) {
-            range = &r;
-            break;
-        }
-    }
-    if (range == nullptr) {
-        const Texel *c = this->palette.GetRGBColor((uint8_t)colour);
-        return {c->r / 255.0f * intensity, c->g / 255.0f * intensity, c->b / 255.0f * intensity};
-    }
-    int n = colour - range->first;
-    if (n == 0) {
-        n = range->shades;
-    }
-    float t = intensity * n;
-    int k0 = (int)t;
-    if (k0 > n - 1) {
-        k0 = n - 1;
-    }
-    float f = t - k0;
-    const Texel *a = this->palette.GetRGBColor((uint8_t)(range->first + k0));
-    const Texel *b = this->palette.GetRGBColor((uint8_t)(range->first + k0 + 1));
-    return {(a->r + (b->r - a->r) * f) / 255.0f, (a->g + (b->g - a->g) * f) / 255.0f, (a->b + (b->b - a->b) * f) / 255.0f};
+    float rgb[3];
+    this->palette.shadeAlongRamp(this->terrain_ranges, colour, intensity, RampFirst::WHOLE_RAMP, rgb);
+    return {rgb[0] / 255.0f, rgb[1] / 255.0f, rgb[2] / 255.0f};
 }
 
 void SCRenderer::prepare(RSEntity *object) {
@@ -1651,6 +1617,41 @@ void SCRenderer::renderBlock(RSArea *area, int LOD, int i, bool renderTexture,
     }
     
 }
+
+// Couleur du ciel, de l'horizon blanc (t = 0) au zénith bleu profond (t = 1)
+static void skyColor(float t, float &r, float &g, float &b) {
+    constexpr int KEYS = 5;
+    static const float position[KEYS] = {
+        0.00f,
+        0.08f,
+        0.25f,
+        0.60f,
+        1.00f
+    };
+    static const float color[KEYS][3] = {
+        {1.00f, 1.00f, 1.00f},
+        {0.72f, 0.83f, 0.97f},
+        {0.40f, 0.62f, 0.92f},
+        {0.18f, 0.44f, 0.82f},
+        {0.08f, 0.28f, 0.72f}
+    };
+    t = std::clamp(t, 0.0f, 1.0f);
+    int key = 0;
+    while (key < KEYS - 2 && t > position[key + 1]) {
+        key++;
+    }
+    const float f = (t - position[key]) / (position[key + 1] - position[key]);
+    r = color[key][0] + f * (color[key + 1][0] - color[key][0]);
+    g = color[key][1] + f * (color[key + 1][1] - color[key][1]);
+    b = color[key][2] + f * (color[key + 1][2] - color[key][2]);
+}
+
+// Ordre de dessin des nuages : du plus loin au plus proche de la caméra, dans le plan X/Z
+static bool isFartherCloud(const Point3D &camera, const Cloud *a, const Cloud *b) {
+    const float da = (a->position.x - camera.x) * (a->position.x - camera.x) + (a->position.z - camera.z) * (a->position.z - camera.z);
+    const float db = (b->position.x - camera.x) * (b->position.x - camera.x) + (b->position.z - camera.z) * (b->position.z - camera.z);
+    return da > db;
+}
 void SCRenderer::renderSkydome(int rings, int slices) {
     // Le dôme ne doit JAMAIS recevoir le brouillard du terrain
     GLboolean fogWasEnabled = glIsEnabled(GL_FOG);
@@ -1664,32 +1665,6 @@ void SCRenderer::renderSkydome(int rings, int slices) {
     const float radius = this->max_view_distance * 0.98f;
     Point3D cam = camera.getPosition();
 
-    // ── Palette : horizon blanc → ciel bleu ─────────────────────────────
-    // Clé de couleur : t=0 (équateur) … t=1 (zénith)
-    static const float skyT[]   = { 0.00f, 0.08f, 0.25f, 0.60f, 1.00f };
-    static const float skyRGB[][3] = {
-        { 1.00f, 1.00f, 1.00f },   // horizon : filet blanc pur
-        { 0.72f, 0.83f, 0.97f },   // juste au-dessus : bleu très pâle
-        { 0.40f, 0.62f, 0.92f },   // ciel moyen
-        { 0.18f, 0.44f, 0.82f },   // bleu soutenu
-        { 0.08f, 0.28f, 0.72f },   // zénith : bleu profond
-    };
-    constexpr int N = 5;
-
-    auto sampleSky = [&](float t, float& r, float& g, float& b) {
-        if (t <= 0.f) { r=skyRGB[0][0]; g=skyRGB[0][1]; b=skyRGB[0][2]; return; }
-        if (t >= 1.f) { r=skyRGB[N-1][0]; g=skyRGB[N-1][1]; b=skyRGB[N-1][2]; return; }
-        for (int i = 0; i < N-1; ++i) {
-            if (t >= skyT[i] && t <= skyT[i+1]) {
-                float f = (t - skyT[i]) / (skyT[i+1] - skyT[i]);
-                r = skyRGB[i][0] + f*(skyRGB[i+1][0]-skyRGB[i][0]);
-                g = skyRGB[i][1] + f*(skyRGB[i+1][1]-skyRGB[i][1]);
-                b = skyRGB[i][2] + f*(skyRGB[i+1][2]-skyRGB[i][2]);
-                return;
-            }
-        }
-    };
-
     // ── Hémisphère supérieure ────────────────────────────────────────────
     for (int r = 0; r < rings; ++r) {
         float t0  = (float)r       / rings;
@@ -1697,8 +1672,8 @@ void SCRenderer::renderSkydome(int rings, int slices) {
         float phi0 = (float)M_PI_2 * t0;
         float phi1 = (float)M_PI_2 * t1;
         float r0,g0,b0, r1,g1,b1;
-        sampleSky(t0, r0,g0,b0);
-        sampleSky(t1, r1,g1,b1);
+        skyColor(t0, r0, g0, b0);
+        skyColor(t1, r1, g1, b1);
 
         glBegin(GL_TRIANGLE_STRIP);
         for (int s = 0; s <= slices; ++s) {
@@ -1782,13 +1757,7 @@ void SCRenderer::renderClouds(RSArea *area) {
         }
         sorted.push_back(&c);
     }
-    std::sort(sorted.begin(), sorted.end(), [&](const Cloud* a, const Cloud* b) {
-        float da = (a->position.x-cam.x)*(a->position.x-cam.x)
-                 + (a->position.z-cam.z)*(a->position.z-cam.z);
-        float db = (b->position.x-cam.x)*(b->position.x-cam.x)
-                 + (b->position.z-cam.z)*(b->position.z-cam.z);
-        return da > db; // plus loin d'abord
-    });
+    std::sort(sorted.begin(), sorted.end(), std::bind(isFartherCloud, cam, std::placeholders::_1, std::placeholders::_2));
 
     for (const Cloud* c : sorted) {
         for (const auto& p : c->puffs) {

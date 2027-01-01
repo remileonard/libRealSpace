@@ -11,6 +11,7 @@
 #include <cmath>
 #include <math.h>
 #include <stdint.h>
+#include <vector>
 
 class Point2D{
 public:
@@ -42,6 +43,11 @@ public:
     int operator==(const Point2Df& other) {
         return this->x == other.x && this->y == other.y;
     };
+    bool operator<(const Point2Df &other) const;
+    // produit vectoriel de (a - this) et (b - this) : positif si this, a, b tournent dans le sens direct
+    float cross(const Point2Df &a, const Point2Df &b) const;
+    // enveloppe convexe (chaîne monotone d'Andrew)
+    static std::vector<Point2Df> convexHull(std::vector<Point2Df> points);
 };
 //typedef Point2D Vector2D;
 class Vector2D {
@@ -80,6 +86,8 @@ public:
         float newy = x * sin(angle) + y * cos(angle) + center.y;
         return {newx, newy};
     };
+    // vrai si les segments p1 p2 et p3 p4 se coupent, en point ; faux s'ils sont parallèles
+    static bool segmentIntersection(const Vector2D &p1, const Vector2D &p2, const Vector2D &p3, const Vector2D &p4, Vector2D &point);
 };
 
 // Long life to however came up with this. You rule man.
@@ -92,3 +100,6 @@ float norm3600(float angle);
 float signed1800(float angle);
 float signed180(float angle);
 float signedRoll(float roll);
+
+// bruit de 0 à 1, toujours le même pour un point et une graine donnés
+float latticeHash(int x, int y, int seed = 0);

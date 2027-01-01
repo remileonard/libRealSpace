@@ -3,6 +3,14 @@
 #include "PSEntity.h"
 #include "PSState.h"
 
+// éclair de tir d'OP_SPAWN_EFFECT_ON_OBJ : suite d'images à la taille donnée par son chunk ANIM
+class PSGunFlash : public SCExplosion {
+public:
+    PSGunFlash(RSEntity *obj, Vector3D position) : SCExplosion(obj, position) {}
+    void render() override;
+    bool makesSplash() override { return false; }
+};
+
 class PSProg : public SCProg {
 public:
     PSProg(SCMissionActors *profile, std::vector<PROG> prog, SCMission *mission, uint8_t prog_id = 0);
@@ -46,6 +54,8 @@ protected:
     void setVar(const char *name, uint16_t number, int value);
     uint16_t extraArg(size_t rank);
     SCMissionActors *actorOrSelf(uint16_t actor_id);
+    SCMissionActors *presentActor(uint16_t actor_id);
+    Vector3D spotOnActor(SCMissionActors *carrier, uint16_t spot_id);
     PSKind actorKind(SCMissionActors *candidate);
     SCMissionActors *pickRandomOfKind(PSKind kind, int team);
     SCMissionActors *randomEnemyOfKind(PSKind kind);
@@ -60,6 +70,7 @@ protected:
     void opSetFlagToFalse(const PROG &instruction) override;
     void opTestFlag(const PROG &instruction) override;
     void opActivateObj(const PROG &instruction) override;
+    void opDeactivateObj(const PROG &instruction) override;
     void opNoop5(const PROG &instruction);
     void opSwapWorkAndFlag(const PROG &instruction);
     void opAddFlagToWork(const PROG &instruction) override;
@@ -83,6 +94,7 @@ protected:
     void opDetachCarried(const PROG &instruction);
     void opLaunchFromObj(const PROG &instruction);
     void opSetObjDestroyTargetB(const PROG &instruction);
+    void attackRandomEnemy(PSKind kind, bool suicide);
     void opAttackRandomEnemyOfType(const PROG &instruction);
     void opDiveOnRandomEnemyOfType(const PROG &instruction);
     void opOrderObjAndSpot(const PROG &instruction);

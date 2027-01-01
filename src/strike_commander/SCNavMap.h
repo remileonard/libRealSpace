@@ -56,8 +56,8 @@ protected:
     AREA *objectiveArea();
     bool isNavigationArea(AREA *area);
     void reserveBox(int left, int top, int width, int height);
-    bool boxIsFree(int left, int top, int width, int height);
-    void clampBox(int &left, int &top, int width, int height);
+    virtual bool boxIsFree(int left, int top, int width, int height);
+    virtual void clampBox(int &left, int &top, int width, int height);
     void drawLabel(int x, int y, std::string text, uint8_t label_color);
     // écriture de l'étiquette à sa place ; virtuelle : Wings of Glory remplace la couleur de la police au lieu de la décaler
     virtual void printLabel(int left, int top, std::string text, uint8_t label_color);

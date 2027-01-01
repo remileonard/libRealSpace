@@ -28,6 +28,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <string>
 
@@ -42,6 +43,12 @@ constexpr int kSkySlices = 48;
 constexpr float kSkyRadius = 0.98f;
 constexpr int kSkyOrder = 1000;
 constexpr int kSunOrder = 1001;
+constexpr int kSkyBehindOrder = -3;
+constexpr int kCloudPlaneOrder = -2;
+constexpr int kCloudPlaneSlices = 48;
+constexpr float kCloudPlaneScale = 0.02f;
+constexpr float kCloudPlaneFadeStart = 80000.0f;
+constexpr float kCloudPlaneFadeEnd = 240000.0f;
 constexpr float kSunHalfSize = 0.0352f;
 // the far plane just after the end of the fog, as in r4objviewer
 constexpr float kFarAfterFog = 1.02f;
@@ -115,11 +122,29 @@ bool visibleRect(const uint8_t *rgba, size_t width, size_t height, r4::Vec4 &rec
     return true;
 }
 
-uint32_t packColor(r4::Vec4 c) {
-    auto byte = [](float f) {
-        return (uint32_t)std::lround(std::clamp(f, 0.0f, 1.0f) * 255.0f);
-    };
-    return byte(c.x) | byte(c.y) << 8 | byte(c.z) << 16 | byte(c.w) << 24;
+// the point of the quad at (u, v), between its corners
+Vector3D pointOfQuad(const Vector3D corners[4], float u, float v) {
+    return corners[0] * ((1 - u) * (1 - v)) + corners[1] * (u * (1 - v)) + corners[2] * (u * v) + corners[3] * ((1 - u) * v);
+}
+
+// phi: the angle above the horizontal plane, theta: the angle around the vertical axis
+r4::Vec3 ellipsoidPoint(r4::Vec3 center, r4::Vec3 radii, float phi, float theta) {
+    return {center.x + radii.x * cosf(phi) * cosf(theta), center.y + radii.y * sinf(phi), center.z + radii.z * cosf(phi) * sinf(theta)};
+}
+
+// a vertex of the dome of the sky, of radius 1 about the origin
+void addSkyPoint(r4::assets::Mesh &mesh, float phi, float theta, r4::Vec3 color) {
+    r4::assets::Vertex v;
+    v.position = ellipsoidPoint(r4::Vec3(0.0f), r4::Vec3(1.0f), phi, theta);
+    v.normal = {0, 1, 0};
+    v.color = VGAPalette::packColor(color.x, color.y, color.z, 1);
+    mesh.vertices.push_back(v);
+}
+
+void releaseStreamMesh(r4::gpu::Device &device, r4::render::GpuMesh *mesh) {
+    device.destroyBuffer(mesh->vertices);
+    device.destroyBuffer(mesh->indices);
+    delete mesh;
 }
 
 // the colors of SCRenderer::renderSkydome from the horizon (0) to the zenith (1), the horizon in the color of the fog
@@ -225,11 +250,12 @@ Vector3D R4Settings::sunTowards(const Vector3D &game) const {
     return {std::sin(h) * std::cos(e), std::sin(e), -std::cos(h) * std::cos(e)};
 }
 
+R4Renderer::BatchKey::SortKey R4Renderer::BatchKey::sortKey() const {
+    return SortKey(this->order, this->texture, (int)this->blend, this->depthTest, this->depthWrite, this->alphaTest, (int)this->primitive, this->lit);
+}
+
 bool R4Renderer::BatchKey::operator<(const BatchKey &o) const {
-    auto tie = [](const BatchKey &k) {
-        return std::make_tuple(k.order, k.texture, (int)k.blend, k.depthTest, k.depthWrite, k.alphaTest, (int)k.primitive, k.lit);
-    };
-    return tie(*this) < tie(o);
+    return this->sortKey() < o.sortKey();
 }
 
 R4Renderer::R4Renderer() = default;
@@ -255,9 +281,15 @@ void R4Renderer::release() {
     places_.clear();
     root_.reset();
     sky_.reset();
+    cloudPlaneTexture_ = r4::gpu::TextureHandle{};
+    cloudPlaneShown_ = false;
+    seaMaterial_.reset();
+    seaTexture_ = r4::gpu::TextureHandle{};
+    seaPlain_ = r4::gpu::TextureHandle{};
     sun_.reset();
     sunImage_ = nullptr;
     objectTextures_.clear();
+    objectDetails_.clear();
     plainTextures_.clear();
     skyPlace_.reset();
     models_.clear();
@@ -645,6 +677,12 @@ void hdImages(RSEntity *object, r4::assets::Model &model) {
     }
 }
 
+// a number from 0 to 1, the same series for the same seed
+float randomUnit(uint32_t &seed) {
+    seed = seed * 1664525u + 1013904223u;
+    return (float)((seed >> 8) & 0xffff) / 65535.0f;
+}
+
 // brushed metal on the flat colored faces of a model (the old pass of EnhancedRenderer): horizontal streaks, grain, panel seams
 // and rivets, mapped along the main axis of each face, 4 units for a repeat; at half its value, as MULTIPLY doubles it
 void addMetal(r4::assets::Model &model) {
@@ -658,18 +696,14 @@ void addMetal(r4::assets::Model &model) {
     img.mipmaps = true;
     img.pixels.resize((size_t)n * n * 4);
     uint32_t seed = 0x1234abcd;
-    auto rnd = [&seed]() {
-        seed = seed * 1664525u + 1013904223u;
-        return (float)((seed >> 8) & 0xffff) / 65535.0f;
-    };
     std::vector<float> row(n);
     for (int y = 0; y < n; y++) {
-        row[y] = rnd();
+        row[y] = randomUnit(seed);
     }
     const int rivets[4][2] = {{18, 18}, {110, 18}, {18, 110}, {110, 110}};
     for (int y = 0; y < n; y++) {
         for (int x = 0; x < n; x++) {
-            float v = 0.84f + 0.10f * row[y] + 0.06f * rnd();
+            float v = 0.84f + 0.10f * row[y] + 0.06f * randomUnit(seed);
             if (x == 0 || y == 0) {
                 v *= 0.55f;
             } else if (x == 1 || y == 1) {
@@ -695,6 +729,7 @@ void addMetal(r4::assets::Model &model) {
         Material m;
         m.name = twoSided ? "brushed metal, two-sided" : "brushed metal";
         m.shading = Shading::UNLIT;
+        m.diffuse = {1, 1, 1, 1};
         m.diffuseImage = image;
         m.alpha = AlphaMode::MULTIPLY;
         m.decal = true;
@@ -809,6 +844,7 @@ r4::scene::NodePtr R4Renderer::upload(RSEntity *object, const std::shared_ptr<r4
         R4Screen::countInterop();
         node = renderer_->upload(*model);
         registerObjectTextures(*node, *model);
+        registerObjectDetails(node);
         if (replacement) {
             // the loaded model is in R4nkine's axes (Z up): turned back to libRealSpace's, the axes of the game (x forward, y up);
             // lowered by its lift, the afterburner child of the game is at its place on it
@@ -935,6 +971,42 @@ void R4Renderer::applyObjectTextures() {
     std::printf("[R4Renderer] textures des objets %s, %zu materiaux\n", objectsTextured_ ? "oui" : "non", alive.size());
 }
 
+void R4Renderer::registerObjectDetails(const r4::scene::NodePtr &node) {
+    if (node->type() == r4::scene::NodeType::LOD) {
+        std::shared_ptr<r4::scene::LOD> lod = std::static_pointer_cast<r4::scene::LOD>(node);
+        ObjectDetail entry;
+        entry.node = lod;
+        entry.ranges = lod->ranges();
+        objectDetails_.push_back(entry);
+        limitDetail(entry);
+    }
+    for (const r4::scene::NodePtr &child : node->children()) {
+        registerObjectDetails(child);
+    }
+}
+
+void R4Renderer::limitDetail(const ObjectDetail &entry) {
+    std::shared_ptr<r4::scene::LOD> lod = entry.node.lock();
+    if (!lod) {
+        return;
+    }
+    std::vector<float> ranges = entry.ranges;
+    int coarsest = (int)lod->children().size() - 1;
+    int finest = std::clamp(objectsDetail_, 0, coarsest);
+    for (int level = 1; level <= finest; level++) {
+        ranges[level] = 0.0f;
+    }
+    lod->setRanges(ranges);
+}
+
+void R4Renderer::applyObjectDetail() {
+    objectsDetail_ = this->lodLevel;
+    for (const ObjectDetail &entry : objectDetails_) {
+        limitDetail(entry);
+    }
+    std::printf("[R4Renderer] niveau de detail le plus fin des objets %d, %zu modeles\n", objectsDetail_, objectDetails_.size());
+}
+
 void R4Renderer::dropDeadModels() {
     std::vector<ObjectTexture> alive;
     for (const ObjectTexture &entry : objectTextures_) {
@@ -951,6 +1023,13 @@ void R4Renderer::dropDeadModels() {
     std::printf("[R4Renderer] modeles de l'ancienne carte oublies : %zu materiaux sur %zu, %zu remplacements sur %zu\n", objectTextures_.size() - alive.size(), objectTextures_.size(), replacements_.size() - shown.size(), replacements_.size());
     objectTextures_ = alive;
     replacements_ = shown;
+    std::vector<ObjectDetail> details;
+    for (const ObjectDetail &entry : objectDetails_) {
+        if (!entry.node.expired()) {
+            details.push_back(entry);
+        }
+    }
+    objectDetails_ = details;
 }
 
 r4::scene::NodePtr R4Renderer::modelOf(RSEntity *object) {
@@ -979,6 +1058,10 @@ r4::scene::NodePtr R4Renderer::stillModelOf(RSEntity *object) {
     return node;
 }
 
+void R4Renderer::convertMissing(const std::vector<RSEntity *> &missing, std::vector<std::shared_ptr<r4::assets::Model>> &models, size_t index) {
+    models[index] = convert(missing[index]);
+}
+
 void R4Renderer::preloadModels(const std::vector<RSEntity *> &objects) {
     std::vector<RSEntity *> missing;
     for (RSEntity *object : objects) {
@@ -989,9 +1072,7 @@ void R4Renderer::preloadModels(const std::vector<RSEntity *> &objects) {
     const r4bridge::ImageCacheStats before = r4bridge::imageCacheStats();
     const Uint64 start = SDL_GetPerformanceCounter();
     std::vector<std::shared_ptr<r4::assets::Model>> models(missing.size());
-    r4bridge::parallelFor(missing.size(), [&](size_t i) {
-        models[i] = convert(missing[i]);
-    });
+    r4bridge::parallelFor(missing.size(), std::bind(&R4Renderer::convertMissing, this, std::cref(missing), std::ref(models), std::placeholders::_1));
     const double convertMs = R4Screen::msSince(start);
     const Uint64 uploadStart = SDL_GetPerformanceCounter();
     // the GPU from this thread only
@@ -1085,6 +1166,7 @@ void R4Renderer::useArea(RSArea *area, const std::vector<r4::Vec3> *keepOut) {
     if (terrain) {
         terrain_ = renderer_->upload(*terrain);
         applyTerrainLod();
+        findSeaMaterial();
     }
     if (overlay) {
         overlay_ = renderer_->upload(*overlay);
@@ -1285,7 +1367,7 @@ void R4Renderer::vertex(std::vector<r4::assets::Vertex> &to, Vector3D p, float u
     out.position = r4::transformPoint(model(), vec(p));
     out.normal = {0, 1, 0};
     out.uv = {u, v};
-    out.color = packColor(color);
+    out.color = VGAPalette::packColor(color.x, color.y, color.z, color.w);
     to.push_back(out);
 }
 
@@ -1293,13 +1375,9 @@ void R4Renderer::vertex(std::vector<r4::assets::Vertex> &to, Vector3D p, float u
 void R4Renderer::quad(const BatchKey &key, const Vector3D corners[4], r4::Vec4 color, r4::Vec4 rect) {
     std::vector<r4::assets::Vertex> &to = batch(key);
     const float uv[4][2] = {{rect.x, rect.y}, {rect.z, rect.y}, {rect.z, rect.w}, {rect.x, rect.w}};
-    // the point of the quad at (u, v), between its corners
-    auto at = [&](float u, float v) {
-        return corners[0] * ((1 - u) * (1 - v)) + corners[1] * (u * (1 - v)) + corners[2] * (u * v) + corners[3] * ((1 - u) * v);
-    };
     const int order[6] = {0, 1, 2, 0, 2, 3};
     for (int i : order) {
-        vertex(to, at(uv[i][0], uv[i][1]), uv[i][0], uv[i][1], color);
+        vertex(to, pointOfQuad(corners, uv[i][0], uv[i][1]), uv[i][0], uv[i][1], color);
     }
 }
 
@@ -1571,25 +1649,21 @@ void R4Renderer::renderEllipsoid(float cx, float cy, float cz, float rx, float r
     key.depthWrite = false;
     key.order = -1;
     std::vector<r4::assets::Vertex> &to = batch(key);
-    auto at = [&](float phi, float theta, Vector3D &p, float &a) {
-        p = {cx + rx * cosf(phi) * cosf(theta), cy + ry * sinf(phi), cz + rz * cosf(phi) * sinf(theta)};
-        a = baseAlpha * (sinf(phi) + 1.0f) * 0.5f;
-    };
+    const r4::Vec3 center{cx, cy, cz};
+    const r4::Vec3 radii{rx, ry, rz};
     for (int ring = 0; ring < rings; ++ring) {
         float phi0 = (float)M_PI * ring / rings - (float)M_PI_2;
         float phi1 = (float)M_PI * (ring + 1) / rings - (float)M_PI_2;
         for (int s = 0; s < slices; ++s) {
             float t0 = 2.0f * (float)M_PI * s / slices;
             float t1 = 2.0f * (float)M_PI * (s + 1) / slices;
-            Vector3D p[4];
-            float a[4];
-            at(phi0, t0, p[0], a[0]);
-            at(phi1, t0, p[1], a[1]);
-            at(phi1, t1, p[2], a[2]);
-            at(phi0, t1, p[3], a[3]);
+            const float phi[4] = {phi0, phi1, phi1, phi0};
+            const float theta[4] = {t0, t0, t1, t1};
             const int order[6] = {0, 1, 2, 0, 2, 3};
             for (int i : order) {
-                vertex(to, p[i], 0, 0, {r, g, b, a[i]});
+                const r4::Vec3 p = ellipsoidPoint(center, radii, phi[i], theta[i]);
+                const float alpha = baseAlpha * (sinf(phi[i]) + 1.0f) * 0.5f;
+                vertex(to, {p.x, p.y, p.z}, 0, 0, {r, g, b, alpha});
             }
         }
     }
@@ -1608,12 +1682,6 @@ void R4Renderer::renderClouds(RSArea *area) {
     if (cloudSpriteTexture_ == 0) {
         const int n = 64;
         std::vector<uint8_t> px((size_t)n * n * 4);
-        auto hash = [](int x, int y) {
-            uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u;
-            h = (h ^ (h >> 13)) * 1274126177u;
-            h ^= h >> 16;
-            return (float)(h & 0xffff) / 65535.0f;
-        };
         for (int y = 0; y < n; y++) {
             for (int x = 0; x < n; x++) {
                 const float dx = (x + 0.5f) / n * 2.0f - 1.0f;
@@ -1627,8 +1695,8 @@ void R4Renderer::renderClouds(RSArea *area) {
                 float ty = fy - iy;
                 tx = tx * tx * (3.0f - 2.0f * tx);
                 ty = ty * ty * (3.0f - 2.0f * ty);
-                const float n0 = hash(ix, iy) * (1.0f - tx) + hash(ix + 1, iy) * tx;
-                const float n1 = hash(ix, iy + 1) * (1.0f - tx) + hash(ix + 1, iy + 1) * tx;
+                const float n0 = latticeHash(ix, iy) * (1.0f - tx) + latticeHash(ix + 1, iy) * tx;
+                const float n1 = latticeHash(ix, iy + 1) * (1.0f - tx) + latticeHash(ix + 1, iy + 1) * tx;
                 const float r = std::sqrt(dx * dx + dy * dy) + (n0 * (1.0f - ty) + n1 * ty - 0.5f) * 0.35f;
                 float a = std::clamp(1.0f - r, 0.0f, 1.0f);
                 a = a * a * (3.0f - 2.0f * a);
@@ -1665,6 +1733,17 @@ void R4Renderer::renderClouds(RSArea *area) {
     }
 }
 
+// the color of a point of a cloud with this normal: white without contrast, else from grey-blue to white with the sun
+r4::Vec3 R4Renderer::cloudShade(r4::Vec3 normal) const {
+    const float contrast = std::min(100, settings_.cloudShading) / 100.0f;
+    const Vector3D sun = this->object_light_direction;
+    float l = std::clamp(0.5f + 0.5f * (normal.x * sun.x + normal.y * sun.y + normal.z * sun.z), 0.0f, 1.0f);
+    l = l * l * (3.0f - 2.0f * l);
+    const r4::Vec3 dark{0.58f, 0.64f, 0.78f};
+    const r4::Vec3 light{1.0f, 0.98f, 0.94f};
+    return r4::Vec3(1.0f) + (dark + (light - dark) * l - r4::Vec3(1.0f)) * contrast;
+}
+
 // SCRenderer::renderClouds as a graph: a geode by cloud with all its puffs in one mesh, culled by its bounds.
 // The puffs are white, so their blend gives the same color in any order: no sort by the distance.
 r4::scene::NodePtr R4Renderer::makeClouds(RSArea *area) {
@@ -1685,34 +1764,26 @@ r4::scene::NodePtr R4Renderer::makeClouds(RSArea *area) {
     // [Video] cloud_shading: the puffs lit by the sun (bright tops, grey-blue undersides), the value is the contrast, and soft sprites
     // on their surface (EnhancedRenderer of before)
     const bool lit = settings_.cloudShading > 0;
-    const float contrast = std::min(100, settings_.cloudShading) / 100.0f;
-    const Vector3D sun = this->object_light_direction;
-    auto shade = [&](r4::Vec3 n) {
-        float l = std::clamp(0.5f + 0.5f * (n.x * sun.x + n.y * sun.y + n.z * sun.z), 0.0f, 1.0f);
-        l = l * l * (3.0f - 2.0f * l);
-        const r4::Vec3 dark{0.58f, 0.64f, 0.78f};
-        const r4::Vec3 light{1.0f, 0.98f, 0.94f};
-        return r4::Vec3(1.0f) + (dark + (light - dark) * l - r4::Vec3(1.0f)) * contrast;
-    };
     for (const Cloud &c : area->clouds) {
         r4::assets::Mesh mesh;
         mesh.name = "cloud";
         for (const CloudPuff &p : c.puffs) {
             const uint32_t base = (uint32_t)mesh.vertices.size();
+            const r4::Vec3 center{c.position.x + p.ox, c.position.y + p.oy, c.position.z + p.oz};
             for (int ring = 0; ring <= kCloudRings; ring++) {
                 const float phi = (float)M_PI * ring / kCloudRings - (float)M_PI_2;
                 for (int s = 0; s <= kCloudSlices; s++) {
                     const float theta = 2.0f * (float)M_PI * s / kCloudSlices;
                     r4::assets::Vertex v;
-                    v.position = {c.position.x + p.ox + p.rx * cosf(phi) * cosf(theta), c.position.y + p.oy + p.ry * sinf(phi), c.position.z + p.oz + p.rz * cosf(phi) * sinf(theta)};
+                    v.position = ellipsoidPoint(center, {p.rx, p.ry, p.rz}, phi, theta);
                     v.normal = {0, 1, 0};
-                    v.color = packColor({1, 1, 1, c.alpha * (sinf(phi) + 1.0f) * 0.5f});
+                    v.color = VGAPalette::packColor(1, 1, 1, c.alpha * (sinf(phi) + 1.0f) * 0.5f);
                     if (lit) {
                         // the normal of an ellipsoid: the unit position divided by the radii
-                        const r4::Vec3 u{cosf(phi) * cosf(theta), sinf(phi), cosf(phi) * sinf(theta)};
+                        const r4::Vec3 u = ellipsoidPoint(r4::Vec3(0.0f), r4::Vec3(1.0f), phi, theta);
                         const r4::Vec3 n = r4::normalize(r4::Vec3{u.x / p.rx, u.y / p.ry, u.z / p.rz});
-                        const r4::Vec3 rgb = shade(n);
-                        v.color = packColor({rgb.x, rgb.y, rgb.z, c.alpha * (0.25f + 0.75f * (u.y + 1.0f) * 0.5f)});
+                        const r4::Vec3 rgb = cloudShade(n);
+                        v.color = VGAPalette::packColor(rgb.x, rgb.y, rgb.z, c.alpha * (0.25f + 0.75f * (u.y + 1.0f) * 0.5f));
                     }
                     mesh.vertices.push_back(v);
                 }
@@ -1725,7 +1796,7 @@ r4::scene::NodePtr R4Renderer::makeClouds(RSArea *area) {
                 CloudSprite sprite;
                 sprite.position = {c.position.x + p.ox + dir.x * p.rx * 0.85f, c.position.y + p.oy + dir.y * p.ry * 0.85f, c.position.z + p.oz + dir.z * p.rz * 0.85f};
                 sprite.size = 0.55f * (p.rx + p.rz) * 0.5f;
-                const r4::Vec3 rgb = shade(dir);
+                const r4::Vec3 rgb = cloudShade(dir);
                 sprite.color = {rgb.x, rgb.y, rgb.z, 0.32f * c.alpha};
                 cloudSprites_.push_back(sprite);
             }
@@ -1853,22 +1924,15 @@ void R4Renderer::ensureWaveTexture() {
 }
 
 r4::scene::NodePtr R4Renderer::sky() {
-    if (sky_ || !renderer_) {
+    if ((sky_ && skyBehind_ == cloudPlaneShown_) || !renderer_) {
         return sky_;
     }
+    skyBehind_ = cloudPlaneShown_;
     // SCRenderer::renderSkydome of radius 1 about the origin, scaled to the far plane at each pass: the sky from the color of the fog to
     // blue above, the color of the fog below, where the terrain stops at the far plane
-    const float radius = 1.0f;
     const r4::Vec3 fog{kFogColor[0], kFogColor[1], kFogColor[2]};
     r4::assets::Mesh mesh;
     mesh.name = "sky";
-    auto point = [&](float phi, float theta, r4::Vec3 color) {
-        r4::assets::Vertex v;
-        v.position = {radius * cosf(phi) * cosf(theta), radius * sinf(phi), radius * cosf(phi) * sinf(theta)};
-        v.normal = {0, 1, 0};
-        v.color = packColor({color.x, color.y, color.z, 1});
-        mesh.vertices.push_back(v);
-    };
     for (int half = 0; half < 2; half++) {
         for (int r = 0; r < kSkyRings; ++r) {
             float t0 = (float)r / kSkyRings;
@@ -1882,10 +1946,10 @@ r4::scene::NodePtr R4Renderer::sky() {
                 float a = 2.0f * (float)M_PI * s / kSkySlices;
                 float b = 2.0f * (float)M_PI * (s + 1) / kSkySlices;
                 uint32_t base = (uint32_t)mesh.vertices.size();
-                point(phi0, a, c0);
-                point(phi1, a, c1);
-                point(phi1, b, c1);
-                point(phi0, b, c0);
+                addSkyPoint(mesh, phi0, a, c0);
+                addSkyPoint(mesh, phi1, a, c1);
+                addSkyPoint(mesh, phi1, b, c1);
+                addSkyPoint(mesh, phi0, b, c0);
                 const uint32_t order[6] = {0, 1, 2, 0, 2, 3};
                 for (uint32_t i : order) {
                     mesh.indices.push_back(base + i);
@@ -1901,7 +1965,8 @@ r4::scene::NodePtr R4Renderer::sky() {
     m.doubleSided = true;
     m.depthWrite = false;
     m.fog = false;
-    m.drawOrder = kSkyOrder;
+    m.drawOrder = skyBehind_ ? kSkyBehindOrder : kSkyOrder;
+    m.depthTest = !skyBehind_;
     m.castShadows = false;
     m.receiveShadows = false;
     R4Screen *screen = R4Screen::current();
@@ -1915,6 +1980,165 @@ r4::scene::NodePtr R4Renderer::sky() {
     sky_ = geode;
     skyPlace_->addChild(sky_);
     return sky_;
+}
+
+R4Renderer::BatchKey R4Renderer::cloudPlaneKey(r4::gpu::TextureHandle texture) {
+    BatchKey key;
+    key.texture = texture.id;
+    key.depthTest = false;
+    key.depthWrite = false;
+    key.order = kCloudPlaneOrder;
+    return key;
+}
+
+void R4Renderer::useCloudPlane(RSArea *area) {
+    PSArea *map = dynamic_cast<PSArea *>(area);
+    cloudPlaneShown_ = false;
+    if (map == nullptr || !renderer_ || !map->sky_texture || !settings_.sky) {
+        return;
+    }
+    RSImage *tile = map->skyTile();
+    if (tile == nullptr || tile->data == nullptr || tile->width < 2 || tile->height < 2) {
+        return;
+    }
+    if (!cloudPlaneTexture_) {
+        loadCloudPlane(tile);
+    }
+    cloudPlaneShown_ = true;
+}
+
+void R4Renderer::loadCloudPlane(RSImage *tile) {
+    r4::assets::Image image;
+    image.name = "cloud plane";
+    image.width = (int)tile->width;
+    image.height = (int)tile->height;
+    image.channels = 4;
+    image.clampS = false;
+    image.clampT = false;
+    image.mipmaps = true;
+    image.pixels.resize((size_t)image.width * image.height * 4);
+    for (int y = 0; y < image.height; y++) {
+        for (int x = 0; x < image.width; x++) {
+            const Texel &color = palette.colors[tile->data[(size_t)y * image.width + x]];
+            uint8_t *to = &image.pixels[((size_t)(image.height - 1 - y) * image.width + x) * 4];
+            to[0] = color.r;
+            to[1] = color.g;
+            to[2] = color.b;
+            to[3] = 255;
+        }
+    }
+    R4Screen *screen = R4Screen::current();
+    screen->device().beginHostInterop();
+    R4Screen::countInterop();
+    cloudPlaneTexture_ = renderer_->uploadImage(image, true);
+    screen->device().endHostInterop();
+    std::printf("[R4Renderer] plan de nuages, image %d x %d\n", image.width, image.height);
+}
+
+void R4Renderer::makeCloudPlaneMaterial() {
+    r4::assets::Material m;
+    m.name = "cloud plane";
+    m.shading = r4::assets::Shading::UNLIT;
+    m.diffuse = {1, 1, 1, 1};
+    m.doubleSided = true;
+    m.depthTest = false;
+    m.depthWrite = false;
+    m.fog = false;
+    m.drawOrder = kCloudPlaneOrder;
+    m.alpha = r4::assets::AlphaMode::BLEND;
+    m.fadeStart = kCloudPlaneFadeStart * kCloudPlaneScale;
+    m.fadeEnd = kCloudPlaneFadeEnd * kCloudPlaneScale;
+    m.castShadows = false;
+    m.receiveShadows = false;
+    materials_[cloudPlaneKey(cloudPlaneTexture_)] = renderer_->createMaterial(m, cloudPlaneTexture_);
+}
+
+void R4Renderer::addCloudPlane(r4::Vec3 eye) {
+    if (materials_.count(cloudPlaneKey(cloudPlaneTexture_)) == 0) {
+        makeCloudPlaneMaterial();
+    }
+    const float tile = PSArea::SKY_TILE_METERS;
+    const float eyeU = std::fmod(eye.x, tile);
+    const float eyeV = std::fmod(eye.z, tile);
+    std::vector<r4::assets::Vertex> &to = batch(cloudPlaneKey(cloudPlaneTexture_));
+    r4::assets::Vertex top;
+    top.position = eye + r4::Vec3(0.0f, (PSArea::SKY_ALTITUDE - eye.y) * kCloudPlaneScale, 0.0f);
+    top.normal = {0.0f, -1.0f, 0.0f};
+    top.uv = {eyeU / tile, eyeV / tile};
+    std::vector<r4::assets::Vertex> edges;
+    for (int s = 0; s <= kCloudPlaneSlices; s++) {
+        const float angle = 2.0f * (float)M_PI * s / kCloudPlaneSlices;
+        const float x = PSArea::SKY_REACH * cosf(angle);
+        const float z = PSArea::SKY_REACH * sinf(angle);
+        r4::assets::Vertex edge;
+        edge.position = eye + r4::Vec3(x, 0.0f, z) * kCloudPlaneScale;
+        edge.normal = {0.0f, -1.0f, 0.0f};
+        edge.uv = {(eyeU + x) / tile, (eyeV + z) / tile};
+        edges.push_back(edge);
+    }
+    for (int s = 0; s < kCloudPlaneSlices; s++) {
+        to.push_back(top);
+        to.push_back(edges[s]);
+        to.push_back(edges[s + 1]);
+    }
+}
+
+void R4Renderer::findSeaMaterial() {
+    seaMaterial_.reset();
+    seaTextured_ = true;
+    PSArea *map = dynamic_cast<PSArea *>(area_);
+    if (map == nullptr || !terrain_) {
+        return;
+    }
+    std::vector<r4::scene::Node *> stack{terrain_.get()};
+    while (!stack.empty() && !seaMaterial_) {
+        r4::scene::Node *node = stack.back();
+        stack.pop_back();
+        if (node->type() == r4::scene::NodeType::GEODE) {
+            for (const r4::scene::Drawable &drawable : static_cast<r4::scene::Geode *>(node)->drawables()) {
+                if (drawable.material && drawable.material->params.name == "sea") {
+                    seaMaterial_ = drawable.material;
+                }
+            }
+        }
+        for (const r4::scene::NodePtr &child : node->children()) {
+            stack.push_back(child.get());
+        }
+    }
+    if (!seaMaterial_) {
+        return;
+    }
+    seaTexture_ = seaMaterial_->texture;
+    if (!seaPlain_) {
+        const Texel &color = palette.colors[PSArea::SEA_COLOR];
+        r4::assets::Image image;
+        image.width = 1;
+        image.height = 1;
+        image.channels = 4;
+        image.mipmaps = false;
+        image.pixels.push_back(color.r);
+        image.pixels.push_back(color.g);
+        image.pixels.push_back(color.b);
+        image.pixels.push_back(255);
+        seaPlain_ = renderer_->uploadImage(image, false);
+    }
+}
+
+void R4Renderer::applySeaTexture(float eyeHeight) {
+    PSArea *map = dynamic_cast<PSArea *>(area_);
+    if (map == nullptr || !seaMaterial_) {
+        return;
+    }
+    const bool textured = map->water_texture && eyeHeight < PSArea::SEA_TEXTURE_CEILING;
+    if (textured != seaTextured_) {
+        seaTextured_ = textured;
+        seaMaterial_->texture = textured ? seaTexture_ : seaPlain_;
+    }
+    if (view_.toTexture || textured == seaTraced_) {
+        return;
+    }
+    seaTraced_ = textured;
+    std::printf("[R4Renderer] mer %s, camera a %.0f m\n", textured ? "texturee" : "unie", eyeHeight);
 }
 
 std::shared_ptr<r4::render::MaterialInstance> R4Renderer::materialOf(const BatchKey &key) {
@@ -1970,11 +2194,7 @@ std::shared_ptr<r4::render::GpuMesh> R4Renderer::streamMesh(const BatchKey &key,
         for (uint32_t i = 0; i < (uint32_t)capacity; i++) {
             indices[i] = i;
         }
-        mesh = std::shared_ptr<r4::render::GpuMesh>(new r4::render::GpuMesh, [&device](r4::render::GpuMesh *m) {
-            device.destroyBuffer(m->vertices);
-            device.destroyBuffer(m->indices);
-            delete m;
-        });
+        mesh = std::shared_ptr<r4::render::GpuMesh>(new r4::render::GpuMesh, std::bind(releaseStreamMesh, std::ref(device), std::placeholders::_1));
         mesh->name = "effects";
         mesh->vertices = device.createBuffer(r4::gpu::BufferUsage::VERTEX, nullptr, capacity * sizeof(r4::assets::Vertex), true);
         mesh->indices = device.createBuffer(r4::gpu::BufferUsage::INDEX, indices.data(), capacity * sizeof(uint32_t), false);
@@ -2025,7 +2245,11 @@ void R4Renderer::flush() {
             skyPlace_->addChild(sun_);
         }
         root_->addChild(skyPlace_);
+        if (cloudPlaneShown_) {
+            addCloudPlane(eye);
+        }
     }
+    applySeaTexture(eye.y);
     for (const r4::scene::NodePtr &scene : scenes_) {
         root_->addChild(scene);
     }
@@ -2079,6 +2303,9 @@ void R4Renderer::flush() {
     const bool targetView = view_.toTexture;
     if (objectsTextured_ != show_textured) {
         applyObjectTextures();
+    }
+    if (objectsDetail_ != this->lodLevel) {
+        applyObjectDetail();
     }
     options.textures = !targetView;
     options.rampGouraud = object_gouraud;
@@ -2143,7 +2370,8 @@ void R4Renderer::beginWorld(RSArea *area) {
     useArea(area);
     clearFrame(true, true, settings_.sky ? clearColor() : settings_.skyColor);
     skyShown_ = settings_.sky;
-    if (this->show_clouds) {
+    useCloudPlane(area);
+    if (this->show_clouds && !cloudPlaneShown_) {
         renderClouds(area);
     }
 }
@@ -2183,7 +2411,7 @@ void R4Renderer::showSun(Texture *image, Vector3D direction) {
         v.position = corners[i];
         v.normal = -center;
         v.uv = uvs[i];
-        v.color = packColor({1, 1, 1, 1});
+        v.color = VGAPalette::packColor(1, 1, 1, 1);
         mesh.vertices.push_back(v);
     }
     mesh.indices = {
@@ -2330,6 +2558,7 @@ void R4Renderer::initRenderToTexture() {
 void R4Renderer::renderWorldToTexture(RSArea *area) {
     useArea(area);
     skyShown_ = settings_.sky;
+    useCloudPlane(area);
     if (terrain_) {
         items_.push_back({terrain_, r4::Mat4(1.0f)});
     }

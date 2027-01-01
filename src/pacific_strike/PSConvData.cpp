@@ -19,6 +19,10 @@ const std::unordered_map<size_t, PSConvData::Commander> &PSConvData::commanders(
     return this->commanderList;
 }
 
+const std::unordered_map<size_t, PSConvData::Voice> &PSConvData::voices() const {
+    return this->voiceList;
+}
+
 bool PSConvData::enough(size_t count) {
     return this->stream.GetCurrentPosition() + count <= this->size;
 }
@@ -47,6 +51,16 @@ void PSConvData::keep(const ConvRecord &record) {
     }
 }
 
+// voix (2 mots) : banque (65 535 = aucune) et rang dans la banque
+void PSConvData::readVoice(size_t at) {
+    Voice voice;
+    voice.bank = this->stream.ReadUShort();
+    voice.rank = this->stream.ReadUShort();
+    if (voice.bank != NO_VOICE) {
+        this->voiceList[at] = voice;
+    }
+}
+
 // 1 GROUP_SHOT_ADD_CHARACTER : figure (9), x, y
 bool PSConvData::readFigure(size_t at, int level) {
     ConvRecord figure;
@@ -63,7 +77,7 @@ bool PSConvData::readFigure(size_t at, int level) {
     return true;
 }
 
-// 10 SHOW_TEXT : couleur, texte, voix (2 mots, non jouée) ; après un CLOSEUP, la même personne continue de parler
+// 10 SHOW_TEXT : couleur, texte, voix (2 mots) ; après un CLOSEUP, la même personne continue de parler
 bool PSConvData::readShowText(size_t at, uint8_t op, int level) {
     ConvRecord text;
     text.offset = at;
@@ -77,8 +91,7 @@ bool PSConvData::readShowText(size_t at, uint8_t op, int level) {
     if (!this->enough(4)) {
         return false;
     }
-    text.value = this->stream.ReadUShort();
-    this->stream.ReadUShort();
+    this->readVoice(at);
     this->keep(text);
     return true;
 }
@@ -167,8 +180,7 @@ bool PSConvData::readCloseUp(size_t at) {
         return false;
     }
     line.color = this->stream.ReadByte();
-    line.value = this->stream.ReadUShort();
-    this->stream.ReadUShort();
+    this->readVoice(at);
     this->keep(line);
     while (this->atCommand(CONV_SHOW_TEXT)) {
         size_t sub = this->stream.GetCurrentPosition();
@@ -183,6 +195,7 @@ bool PSConvData::readCloseUp(size_t at) {
 bool PSConvData::parse() {
     this->recordList.clear();
     this->commanderList.clear();
+    this->voiceList.clear();
     this->skipping = false;
     bool ok = true;
     while (ok && this->stream.GetCurrentPosition() < this->size) {

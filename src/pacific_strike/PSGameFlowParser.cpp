@@ -30,6 +30,22 @@ void PSGameFlowParser::parseRequBytes(uint8_t* data, size_t size, std::vector<RE
 		}
 	}
 }
+void PSGameFlowParser::parseMISS_SCEN(uint8_t *data, size_t size) {
+    IFFSaxLexer lexer;
+    this->tmpgfsc = new GAMEFLOW_SCEN();
+    std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
+    handlers["INFO"] = std::bind(&PSGameFlowParser::parseMISS_SCEN_INFO, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["SPRT"] = std::bind(&PSGameFlowParser::parseMISS_SCEN_SPRT, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["TUNE"] = std::bind(&PSGameFlowParser::parseMISS_SCEN_TUNE, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+    this->tmpmiss->scen.push_back(this->tmpgfsc);
+}
+
+void PSGameFlowParser::parseMISS_SCEN_TUNE(uint8_t *data, size_t size) {
+    ByteStream stream(data, size);
+    this->tmpgfsc->tune = stream.ReadByte();
+}
+
 PSGameFlowParser::PSGameFlowParser() {}
 
 PSGameFlowParser::~PSGameFlowParser() {}

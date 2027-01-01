@@ -178,6 +178,8 @@ RSVGA::~RSVGA() {
     if (this->upscaled_framebuffer != nullptr) {
         free(this->upscaled_framebuffer);
     }
+    free(this->left_side_buffer);
+    free(this->right_side_buffer);
 }
 
 void RSVGA::init(int width, int height) {
@@ -462,6 +464,10 @@ void RSVGA::displayBuffer(uint32_t *buffer, int bufferWidth, int bufferHeight) {
         glVertex2d(0, bufferHeight);
     glEnd();
 
+    if (this->left_side_image != nullptr) {
+        this->displaySideImages(gameX, gameWidth);
+    }
+
     // Restaurer un état OpenGL raisonnable.
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
 
@@ -470,6 +476,63 @@ void RSVGA::displayBuffer(uint32_t *buffer, int bufferWidth, int bufferHeight) {
 
     glEnable(GL_CULL_FACE);
     glEnable(GL_DEPTH_TEST);
+}
+
+void RSVGA::setSideImages(FrameBuffer *left, FrameBuffer *right) {
+    this->left_side_image = left;
+    this->right_side_image = right;
+    if (left == nullptr || (left->width == this->side_buffer_w && left->height == this->side_buffer_h)) {
+        return;
+    }
+    this->side_buffer_w = left->width;
+    this->side_buffer_h = left->height;
+    size_t size = (size_t)this->side_buffer_w * this->side_buffer_h * sizeof(uint32_t);
+    this->left_side_buffer = (uint32_t *)realloc(this->left_side_buffer, size);
+    this->right_side_buffer = (uint32_t *)realloc(this->right_side_buffer, size);
+}
+
+void RSVGA::convertSideImages(const Texel *colors) {
+    Texel *left = (Texel *)this->left_side_buffer;
+    Texel *right = (Texel *)this->right_side_buffer;
+    for (int i = 0; i < this->side_buffer_w * this->side_buffer_h; i++) {
+        left[i] = colors[this->left_side_image->framebuffer[i]];
+        right[i] = colors[this->right_side_image->framebuffer[i]];
+    }
+}
+
+// Un pixel des images latérales a la taille d'un pixel de l'écran 320x200.
+void RSVGA::displaySideImages(int gameX, int gameWidth) {
+    int shownWidth = (int)lroundf((float)this->side_buffer_w * (float)gameWidth / 320.0f);
+    int positions[2] = {
+        gameX - shownWidth,
+        gameX + gameWidth
+    };
+    uint32_t *buffers[2] = {
+        this->left_side_buffer,
+        this->right_side_buffer
+    };
+    glBindTexture(GL_TEXTURE_2D, sideTextureID);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(0, 1, 0, 1, -10, 10);
+    glMatrixMode(GL_MODELVIEW);
+    for (int side = 0; side < 2; side++) {
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, this->side_buffer_w, this->side_buffer_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, buffers[side]);
+        glViewport(positions[side], 0, shownWidth, this->height);
+        glBegin(GL_QUADS);
+        glTexCoord2f(0.0f, 1.0f);
+        glVertex2d(0, 0);
+        glTexCoord2f(1.0f, 1.0f);
+        glVertex2d(1, 0);
+        glTexCoord2f(1.0f, 0.0f);
+        glVertex2d(1, 1);
+        glTexCoord2f(0.0f, 0.0f);
+        glVertex2d(0, 1);
+        glEnd();
+    }
+    glViewport(gameX, 0, gameWidth, this->height);
 }
 
 void RSVGA::vSync(void) {
@@ -484,6 +547,9 @@ void RSVGA::vSync(void) {
     uint8_t *src = frameBuffer->framebuffer;
     for (size_t i = 0; i < 320 * 200; i++) {
         *dst++ = lut[src[i]];
+    }
+    if (this->left_side_image != nullptr) {
+        this->convertSideImages(lut);
     }
     if (this->upscale) {
         applySuperEagle2x((uint32_t *)data, upscaled_framebuffer, 320, 200);

@@ -149,6 +149,7 @@ private:
     struct CallbackData {
         EventCallback callback;
         int id;
+        bool hasId(int callbackId) const;
     };
     
     std::unordered_map<SDL_EventType, std::vector<CallbackData>> m_eventCallbacks;

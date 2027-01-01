@@ -45,6 +45,11 @@ private:
     void addNewSprite(MIDGAME_SHOT* shot);
     void addNewForeground(MIDGAME_SHOT* shot);
     void addNewTextLine(MIDGAME_SHOT *shot);
+    void selectBackground(void *element);
+    void selectCharacter(void *element);
+    void selectSprite(void *element);
+    void selectForeground(void *element);
+    void selectTextLine(void *element);
     std::string buildBackgroundLabel(MIDGAME_SHOT_BG* bg, size_t index);
     std::string buildCharacterLabel(MIDGAME_SHOT_CHARACTER* character, size_t index);
     std::string buildSpriteLabel(MIDGAME_SHOT_SPRITE* sprite, size_t index);

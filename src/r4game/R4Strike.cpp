@@ -21,6 +21,11 @@ R4Renderer *activeRenderer() {
     return nullptr;
 }
 
+// the corner (a, b) of a square that faces the camera, a and b: -1 or 1; size: half its side
+Vector3D squareCorner(const Vector3D &center, const Vector3D &right, const Vector3D &up, float size, float a, float b) {
+    return {center.x + (right.x * a + up.x * b) * size, center.y + (right.y * a + up.y * b) * size, center.z + (right.z * a + up.z * b) * size};
+}
+
 } // namespace
 
 // the flight made last
@@ -186,10 +191,7 @@ void R4Strike::drawTargetSquare() {
     const Vector3D up = {v->v[0][1], v->v[1][1], v->v[2][1]};
     const float s = 8.0f * depth * tanf(degreeToRad(Renderer.camera.fovy) * 0.5f) / (this->viewport_h_ * 0.5f);
 
-    auto corner = [&](float a, float b) {
-        return Vector3D{at.x + (right.x * a + up.x * b) * s, at.y + (right.y * a + up.y * b) * s, at.z + (right.z * a + up.z * b) * s};
-    };
-    const Vector3D c[4] = {corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)};
+    const Vector3D c[4] = {squareCorner(at, right, up, s, -1, -1), squareCorner(at, right, up, s, 1, -1), squareCorner(at, right, up, s, 1, 1), squareCorner(at, right, up, s, -1, 1)};
     const Vector3D green = {0.0f, 1.0f, 0.0f};
     for (int i = 0; i < 4; i++) {
         r->drawLine(c[i], c[(i + 1) % 4], green, {0, 0, 0}, {0, 0, 0});

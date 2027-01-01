@@ -533,8 +533,52 @@ void PSMissionActorsShip::placeHull() {
     this->object->pitch = (uint16_t)(((int)lroundf(this->nose_up) % 360 + 360) % 360);
 }
 
+PSMissionActorsShip::~PSMissionActorsShip() {
+    delete this->officer;
+}
+
+// Carrier_UpdateRadio_43A8B : état, « Cleared for takeoff », « Cleared for landing » ; lettres du chunk ASKS de PLAYER.IFF
+bool PSMissionActorsShip::respondToRadioMessage(int message_id, SCMission *mission, SCMissionActors *sender) {
+    if (message_id < 1 || message_id > (int)this->profile->radi.opts.size()) {
+        return false;
+    }
+    char ask = this->profile->radi.opts[message_id - 1];
+    printf("NAVIRE: %s#%d ordre radio %d '%c'\n", this->actor_name.c_str(), this->actor_id, message_id, ask);
+    switch (ask) {
+    case 'd':
+        this->forcedMessage(this->state == SHIP_AFLOAT ? 2 : 4);
+        break;
+    case 'e':
+        this->forcedMessage(29);
+        break;
+    case 'f':
+        this->forcedMessage(30);
+        this->callOfficer(sender);
+        break;
+    default:
+        return false;
+    }
+    return true;
+}
+
+void PSMissionActorsShip::callOfficer(SCMissionActors *pilot) {
+    if (this->officer != nullptr) {
+        return;
+    }
+    PSEntity *entity = dynamic_cast<PSEntity *>(this->mission->LoadEntity("LSO"));
+    if (entity == nullptr) {
+        printf("OFFICIER: LSO.IFF introuvable\n");
+        return;
+    }
+    this->officer = new PSLandingOfficer(entity, this, pilot);
+    printf("OFFICIER: %s#%d, officier d'appontage sur le pont, %zu images\n", this->actor_name.c_str(), this->actor_id, entity->animations.size());
+}
+
 void PSMissionActorsShip::onMissionUpdate(const MissionUpdateEvent &event) {
     PSMissionActors::onMissionUpdate(event);
+    if (this->officer != nullptr) {
+        this->officer->update();
+    }
     if (this->state != SHIP_SINKING && this->state != SHIP_CAPSIZING) {
         return;
     }

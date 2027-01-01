@@ -37,6 +37,10 @@ protected:
     float gear_timer{ 0.0f };
     bool gear_moving{ false };
     bool gear_out{ false };
+    bool wire_armed{ false };
+    // objet porté sous l'avion, hors des armes tirables ; place : x = droite, y = haut, z = arrière
+    RSEntity *carried_entity{ nullptr };
+    Vector3D carried_offset;
     std::vector<float> station_timers;
     int enemy_ai{ 0 };
     int thrust_notch_computed{ -1 };
@@ -46,6 +50,11 @@ protected:
     int loadOnHardpoint(size_t hardpoint, RSEntity::WEAPS *weapon, int count);
     float lowSpeedPowerFactor();
     bool gearContactAllowed() override;
+    void checkStatus() override;
+    void catchWire();
+    static constexpr float WIRE_ARM_HEIGHT = 10.0f;
+    static constexpr float WIRE_SPEED = 6.0f;
+    static constexpr float WIRE_NOSE_DOWN_MARGIN = 10.0f;
     float groundNoseDownSpeed() override;
     float pitchCommandDegrees(float q, float bankDeg) override;
     float dragAlphaDegrees() override;
@@ -77,8 +86,13 @@ protected:
     void updateGear(float dt) override;
 
 public:
+    void updateEngineSound() override;
     void setDifficulty(int player_flight_model, int enemy_intelligence);
     PSPlane(RSArea *area, MISN_PART *part);
+    void RenderSmoke() override;
+    void attachCarried(RSEntity *entity, Vector3D offset);
+    bool detachCarried();
+    void strikeCarrier();
     void computeThrust() override;
     void InitLoadout() override;
     int isOnRunWay() override;

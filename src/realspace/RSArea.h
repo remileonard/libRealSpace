@@ -148,7 +148,13 @@ public:
         return &this->blocks[lod][x + y * BLOCK_PER_MAP_SIDE];
     }
     
+    // le côté d'un bloc du LVL0, en sommets
+    static constexpr int BLOCK_SIDE_LVL0 = 20;
+    // un sommet de la grille LVL0 de toute la carte, nul en dehors
+    MapVertex *mapVertex(int x, int y);
     RSImage* GetImageByID(size_t ID);
+    // sommet le plus haut d'un triangle : son type donne la gamme de couleurs du triangle
+    static const MapVertex *highestVertex(const MapVertex *tri0, const MapVertex *tri1, const MapVertex *tri2);
    
     //Per block objects list
     std::vector<MapObject> objects;
@@ -234,7 +240,6 @@ private:
     int terrainTone(uint8_t base, uint8_t light);
     void triangleColors(MapVertex *tri0, MapVertex *tri1, MapVertex *tri2, float colors[3][4]);
     void toneColor(int tone, float *color);
-    MapVertex *highestVertex(MapVertex *tri0, MapVertex *tri1, MapVertex *tri2);
     void computeQuadColors(MapVertex *cur, MapVertex *right, MapVertex *bottomRight, MapVertex *bottom);
     // virtuelle : WOGArea (Wings of Glory) prend ses couleurs ailleurs que dans les gammes RANG
     virtual void ComputeTriangleColors();

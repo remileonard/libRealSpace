@@ -127,6 +127,8 @@ public:
     FileData *GetFileData(const std::string fileName);
     void writeFileData(const std::string fileName, FileData *fileData);
     void SetBase(const char* base);
+    // Les chemins des fichiers, les mêmes pour tous les jeux sauf ceux donnés en paramètre
+    void setPaths(const std::string &gameflow, const std::string &options, const std::string &conv_data, const std::string &convpak, const std::string &navmap);
     void init(void);
     virtual void init(std::vector<std::string> nameIds);
 };

@@ -58,7 +58,7 @@ struct PSCockpitDamage {
 };
 
 // Fichier de cockpit de Pacific Strike (OBJECTS\<nom du chunk CKPT de l'avion>.IFF), lu par sub_95311 (ovr253).
-// ARTP, VTMP, GUNF et REAL sont lus comme Strike Commander (RSCockpit) ; INFO, INST, DAMG et FADE ont leur format.
+// ARTP, VTMP, GUNF, REAL et FADE sont lus comme Strike Commander (RSCockpit) ; INFO, INST et DAMG ont leur format.
 class PSCockpitDef : public RSCockpit {
 protected:
     void parseCKPT(uint8_t *data, size_t size) override;
@@ -72,7 +72,6 @@ protected:
     void parseDAMG(uint8_t *data, size_t size);
     void parseDAMG_DATA(uint8_t *data, size_t size);
     void parseDAMG_SHAP(uint8_t *data, size_t size);
-    void parsePSFADE(uint8_t *data, size_t size);
 
 public:
     ~PSCockpitDef();
@@ -81,11 +80,5 @@ public:
     std::vector<PSCockpitInstrument *> instruments;
     std::vector<PSCockpitDamage> damage;
     RSImageSet damage_shapes;
-    // FADE : 8 entiers, 3 octets, 2 entiers, 3 octets (46 octets), rôles non lus.
-    int32_t fade_values[8];
-    uint8_t fade_bytes[3];
-    int32_t fade_values_2[2];
-    uint8_t fade_bytes_2[3];
-
     PSCockpitInstrument *instrument(PSInstrumentType type);
 };

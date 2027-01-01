@@ -2,6 +2,7 @@
 #include "../strike_commander/precomp.h"
 #include "PSDamage.h"
 #include "PSEntity.h"
+#include "PSLandingOfficer.h"
 
 class PSMissionActors : public SCMissionActors {
 public:
@@ -15,7 +16,10 @@ protected:
 
 class PSMissionActorsShip : public PSMissionActors {
 public:
+    ~PSMissionActorsShip() override;
     bool takeZoneDamage(SCSimulatedObject *weapon, int points);
+    bool respondToRadioMessage(int message_id, SCMission *mission, SCMissionActors *sender = nullptr) override;
+    PSLandingOfficer *officer{ nullptr };
 
 protected:
     void onMissionUpdate(const MissionUpdateEvent &event) override;
@@ -37,6 +41,7 @@ private:
     float surface{ 0.0f };
     PSEntity::ShipData ship;
     void initSystems();
+    void callOfficer(SCMissionActors *pilot);
     bool systemLost(const std::string &zone, const std::string &name);
     void checkSystems();
     void burnAt(const std::string &zone);

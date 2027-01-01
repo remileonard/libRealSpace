@@ -10,6 +10,7 @@
 #define __libRealSpace__SCCockpit__
 
 #include "precomp.h"
+#include "SCCockpitSides.h"
 
 
 struct HudLine {
@@ -74,6 +75,9 @@ protected:
     MISN_PART *current_target{nullptr};
     SCMissionActors *current_target_actor{nullptr};
     bool hit_animation_playing{false};
+    std::map<CockpitFace, SCCockpitSides> cockpit_sides;
+    void buildCockpitSides(const std::string &name);
+    void showCockpitSides(CockpitFace view, FrameBuffer *fb, int shake_x, int shake_y);
     
     MessageBus::SubscriptionId subscription_id{-1};
     void onEvent(const EventMessage &event);
@@ -95,6 +99,7 @@ protected:
     int sttRangeNm(float distance);
     int sttAspect(SCMissionActors *target);
     void RenderRadarHorizon(Point2D pmfd_center, FrameBuffer *fb);
+    void RenderRadarContact(SCMissionActors *contact, bool friendly, bool air_mode, Point2D pmfd_center, float range, Point2D top_left, Point2D bottom_right, FrameBuffer *fb);
     void RenderGroundContact(SCMissionActors *contact, bool hostile, Point2D position, Point2D top_left, Point2D bottom_right, FrameBuffer *fb);
     bool radar_runway_shown{false};
     void RenderRadarRunways(Point2D pmfd_center, float range, FrameBuffer *fb);
@@ -201,7 +206,7 @@ public:
     virtual ~SCCockpit();
     virtual void init();
     void Update();
-    void refreshOptions();
+    virtual void refreshOptions();
     void updateScreenEffect(Vector3D look, bool cockpit_view, float seconds);
     virtual void Render(CockpitFace face);
     void updateRadarMode();

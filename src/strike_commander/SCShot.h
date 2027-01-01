@@ -46,9 +46,13 @@ protected:
 
 class EndMissionScene : public SCShot, public Creatable<EndMissionScene> {
 protected:
+    static constexpr int KILL_MARK_SIZE = 16;
+    static constexpr int KILL_MARKS_PER_ROW = 8;
     RSImageSet* scoringSprites{nullptr};
     VGAPalette *p2{nullptr};
     int part{0};
+    // first_sprite : marque d'une victoire ; les deux suivantes valent 5 et 10 victoires
+    void drawKills(int kills, Point2D position, int first_sprite);
 public:
     using Creatable<EndMissionScene>::create;
     using Creatable<EndMissionScene>::registerType;

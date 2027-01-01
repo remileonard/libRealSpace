@@ -1,4 +1,5 @@
 #include "TOState.h"
+#include "../commons/ByteWriter.h"
 #include <algorithm>
 #include <fstream>
 
@@ -53,28 +54,6 @@ bool TOState::checkFormat(const std::string &filename, const std::vector<uint8_t
     return true;
 }
 
-std::string TOState::readText(ByteStream &stream, int size) {
-    std::vector<uint8_t> bytes = stream.ReadBytes(size);
-    std::string text(bytes.begin(), bytes.end());
-    return text.substr(0, text.find('\0'));
-}
-
-void TOState::writeWord(std::vector<uint8_t> &content, int value) {
-    content.push_back((uint8_t)(value & 255));
-    content.push_back((uint8_t)((value >> 8) & 255));
-}
-
-void TOState::writeDword(std::vector<uint8_t> &content, int32_t value) {
-    this->writeWord(content, value & 65535);
-    this->writeWord(content, (value >> 16) & 65535);
-}
-
-void TOState::writeText(std::vector<uint8_t> &content, const std::string &text, int size) {
-    std::string written = text.substr(0, size - 1);
-    written.resize(size, '\0');
-    content.insert(content.end(), written.begin(), written.end());
-}
-
 bool TOState::checkVersion(const std::string &filename) {
     std::ifstream file(filename, std::ios::binary);
     if (!file) {
@@ -127,9 +106,9 @@ bool TOState::load(const std::string &filename) {
     }
     GameState.air_kills = GameState.kill_board[PilotsId::PLAYER][KillBoardType::AIR_KILL];
     GameState.ground_kills = GameState.kill_board[PilotsId::PLAYER][KillBoardType::GROUND_KILL];
-    GameState.player_name = this->readText(stream, NAME_SIZE);
-    GameState.player_firstname = this->readText(stream, NAME_SIZE);
-    GameState.player_callsign = this->readText(stream, NAME_SIZE);
+    GameState.player_name = stream.ReadFixedString(NAME_SIZE);
+    GameState.player_firstname = stream.ReadFixedString(NAME_SIZE);
+    GameState.player_callsign = stream.ReadFixedString(NAME_SIZE);
     GameState.lost_aircraft = stream.ReadUShort();
     this->wing = stream.ReadBytes(WING_SIZE);
     std::string wingman(this->wing.begin() + 1, this->wing.begin() + 1 + NAME_SIZE);
@@ -145,55 +124,53 @@ bool TOState::load(const std::string &filename) {
 }
 
 bool TOState::save(const std::string &filename) {
-    std::vector<uint8_t> content(FILE_HEADER.begin(), FILE_HEADER.end());
-    content.push_back(NO_VALUE);
-    content.push_back(GameState.current_mission);
-    content.push_back(GameState.mission_id);
-    content.push_back(GameState.current_scene);
+    ByteWriter writer;
+    writer.WriteText(FILE_HEADER);
+    writer.WriteByte(NO_VALUE);
+    writer.WriteByte(GameState.current_mission);
+    writer.WriteByte(GameState.mission_id);
+    writer.WriteByte(GameState.current_scene);
     for (int i = 0; i < FLAG_COUNT; i++) {
-        content.push_back(GameState.requierd_flags[i] ? 1 : 0);
+        writer.WriteByte(GameState.requierd_flags[i] ? 1 : 0);
     }
     for (int i = 0; i < MISSION_COUNT; i++) {
-        content.push_back(GameState.mission_flyed_success[i] ? 1 : 0);
+        writer.WriteByte(GameState.mission_flyed_success[i] ? 1 : 0);
     }
     for (weapon_ids weapon : STOCK_ORDER) {
-        this->writeWord(content, GameState.weapon_inventory[weapon]);
+        writer.WriteUShort((uint16_t)GameState.weapon_inventory[weapon]);
     }
     for (int i = 0; i < HARDPOINT_COUNT; i++) {
-        content.push_back(NO_VALUE);
-        content.push_back(0);
+        writer.WriteByte(NO_VALUE);
+        writer.WriteByte(0);
     }
-    this->writeDword(content, GameState.proj_cash / 1000);
-    this->writeDword(content, GameState.over_head / 1000);
-    this->writeDword(content, GameState.weapons_costs / 1000);
-    this->writeDword(content, GameState.f16_replacements / 1000);
+    writer.WriteInt32LE(GameState.proj_cash / 1000);
+    writer.WriteInt32LE(GameState.over_head / 1000);
+    writer.WriteInt32LE(GameState.weapons_costs / 1000);
+    writer.WriteInt32LE(GameState.f16_replacements / 1000);
     for (int i = 0; i < PILOT_COUNT; i++) {
-        this->writeWord(content, GameState.kill_board[i][KillBoardType::AIR_KILL]);
-        this->writeWord(content, GameState.kill_board[i][KillBoardType::GROUND_KILL]);
-        this->writeWord(content, GameState.pilot_roaster[i]);
+        writer.WriteUShort((uint16_t)GameState.kill_board[i][KillBoardType::AIR_KILL]);
+        writer.WriteUShort((uint16_t)GameState.kill_board[i][KillBoardType::GROUND_KILL]);
+        writer.WriteUShort((uint16_t)GameState.pilot_roaster[i]);
     }
-    this->writeText(content, GameState.player_name, NAME_SIZE);
-    this->writeText(content, GameState.player_firstname, NAME_SIZE);
-    this->writeText(content, GameState.player_callsign, NAME_SIZE);
-    this->writeWord(content, GameState.lost_aircraft);
-    std::vector<uint8_t> wingman;
-    this->writeText(wingman, GameState.wingman, NAME_SIZE);
-    std::copy(wingman.begin(), wingman.end(), this->wing.begin() + 1);
-    content.insert(content.end(), this->wing.begin(), this->wing.end());
-    content.insert(content.end(), this->characters.begin(), this->characters.end());
+    writer.WriteFixedString(GameState.player_name, NAME_SIZE);
+    writer.WriteFixedString(GameState.player_firstname, NAME_SIZE);
+    writer.WriteFixedString(GameState.player_callsign, NAME_SIZE);
+    writer.WriteUShort((uint16_t)GameState.lost_aircraft);
+    ByteWriter wingman;
+    wingman.WriteFixedString(GameState.wingman, NAME_SIZE);
+    std::copy(wingman.GetBytes().begin(), wingman.GetBytes().end(), this->wing.begin() + 1);
+    writer.WriteBytes(this->wing);
+    writer.WriteBytes(this->characters);
     for (int i = 2; i < 7; i++) {
-        content.push_back((uint8_t)GameState.mission_report.results[i]);
+        writer.WriteByte((uint8_t)GameState.mission_report.results[i]);
     }
-    content.push_back(GameState.tune_modifier);
-    this->writeDword(content, GameState.score);
+    writer.WriteByte(GameState.tune_modifier);
+    writer.WriteInt32LE(GameState.score);
 
-    std::ofstream file(filename, std::ios::binary);
-    file.write(reinterpret_cast<const char *>(content.data()), content.size());
-    file.close();
-    if (!file) {
+    if (!writer.SaveToFile(filename)) {
         printf("TOSTATE: ecriture de %s impossible\n", filename.c_str());
         return false;
     }
-    printf("TOSTATE: %s ecrit, %zu octets, mission %d, scene %d\n", filename.c_str(), content.size(), GameState.current_mission, GameState.current_scene);
+    printf("TOSTATE: %s ecrit, %zu octets, mission %d, scene %d\n", filename.c_str(), writer.GetSize(), GameState.current_mission, GameState.current_scene);
     return true;
 }

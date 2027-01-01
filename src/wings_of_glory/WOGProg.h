@@ -72,7 +72,7 @@ protected:
     void opSubWorkFromFlag(const PROG &instruction) override;
     void opCmpWorkWithFlag(const PROG &instruction) override;
     void opBranchIfLessEqual(const PROG &instruction) override;
-    void opBranchIfGreaterEqual(const PROG &instruction);
+    void opBranchIfGreaterEqual(const PROG &instruction) override;
     void opBranch(const PROG &instruction) override;
     void opToggleFlag(const PROG &instruction);
     void opIsSceneActive(const PROG &instruction);

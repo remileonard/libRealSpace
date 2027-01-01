@@ -1,6 +1,9 @@
 #include "PSProg.h"
 #include "PSMission.h"
 #include "PSEntity.h"
+#include "PSBrain.h"
+#include "PSPlane.h"
+#include "../engine/gametimer.h"
 #include <set>
 
 PSProg::PSProg(SCMissionActors *profile, std::vector<PROG> prog, SCMission *mission, uint8_t prog_id) : SCProg(profile, prog, mission, prog_id) {
@@ -76,6 +79,35 @@ SCMissionActors *PSProg::actorOrSelf(uint16_t actor_id) {
         return this->actor;
     }
     return this->findActor(actor_id);
+}
+
+// objet en vol ou posé dans la mission ; 255 = l'objet qui joue le script
+SCMissionActors *PSProg::presentActor(uint16_t actor_id) {
+    SCMissionActors *present = this->actorOrSelf(actor_id);
+    if (present == nullptr || (!present->is_active && present != this->mission->player)) {
+        return nullptr;
+    }
+    return present;
+}
+
+// position dans le monde d'un SPOT donné dans le repère d'un objet
+Vector3D PSProg::spotOnActor(SCMissionActors *carrier, uint16_t spot_id) {
+    Vector3D offset = this->mission->mission->mission_data.spots[spot_id]->origin;
+    Vector3D position = carrier->object->position;
+    Matrix orientation;
+    orientation.Identity();
+    if (carrier->plane != nullptr) {
+        position = Vector3D(carrier->plane->x, carrier->plane->y, carrier->plane->z);
+        orientation.rotateM(tenthOfDegreeToRad(carrier->plane->yaw), 0, 1, 0);
+        orientation.rotateM(tenthOfDegreeToRad(carrier->plane->pitch), 1, 0, 0);
+        orientation.rotateM(tenthOfDegreeToRad(carrier->plane->roll), 0, 0, 1);
+    } else {
+        orientation.rotateM(tenthOfDegreeToRad((360.0f - (float)carrier->object->azymuth) * 10.0f), 0, 1, 0);
+    }
+    position.x += offset.x * orientation.v[0][0] + offset.y * orientation.v[1][0] + offset.z * orientation.v[2][0];
+    position.y += offset.x * orientation.v[0][1] + offset.y * orientation.v[1][1] + offset.z * orientation.v[2][1];
+    position.z += offset.x * orientation.v[0][2] + offset.y * orientation.v[1][2] + offset.z * orientation.v[2][2];
+    return position;
 }
 
 PSKind PSProg::actorKind(SCMissionActors *candidate) {
@@ -340,6 +372,7 @@ void PSProg::opOrderFriendlyOfType(const PROG &instruction) {
     this->task_state = this->actor->setObjective(OP_SET_OBJ_DEFEND_TARGET, (uint8_t)friendly->actor_id) ? 1 : 0;
 }
 
+// PartEntry_ResolveSpawnPositionAndActivate_5313D : un objet détruit ne revit pas
 void PSProg::opActivateObj(const PROG &instruction) {
     if (!this->exec) {
         return;
@@ -349,7 +382,9 @@ void PSProg::opActivateObj(const PROG &instruction) {
             continue;
         }
         if (target->is_destroyed) {
-            this->mission->respawnActor(target);
+            std::string text = "OP_ACTIVATE_OBJ " + target->actor_name + "#" + std::to_string(target->actor_id) + " : detruit, pas reactive";
+            this->traceOnce(text.c_str());
+            return;
         }
         target->is_active = true;
         target->is_hidden = false;
@@ -359,7 +394,7 @@ void PSProg::opActivateObj(const PROG &instruction) {
         } else if (part->area_id < this->mission->mission->mission_data.areas.size()) {
             part->position += this->mission->mission->mission_data.areas[part->area_id]->position;
         }
-        float ground_y = this->mission->area->getY(part->position.x, part->position.z);
+        float ground_y = this->mission->groundUnder(target);
         if (part->position.y < ground_y) {
             part->position.y = ground_y;
         } else if (target->plane != nullptr && part->speed != 0) {
@@ -411,6 +446,21 @@ void PSProg::opActivateObj(const PROG &instruction) {
     }
 }
 
+// 255 = l'objet qui joue le script
+void PSProg::opDeactivateObj(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    SCMissionActors *target = this->actorOrSelf(instruction.arg);
+    if (target == nullptr) {
+        return;
+    }
+    if (target->is_active) {
+        printf("PSProg %d: OP_DEACTIVATE_OBJ %s#%d\n", this->prog_id, target->actor_name.c_str(), target->actor_id);
+    }
+    target->is_active = false;
+}
+
 void PSProg::opIsSceneEnabled(const PROG &instruction) {
     if (!this->exec) {
         return;
@@ -429,40 +479,99 @@ void PSProg::opIsSceneEnabled(const PROG &instruction) {
     this->traceOnce(text);
 }
 
+void PSGunFlash::render() {
+    const float image_seconds = 7.0f * TUNED_FRAME_SECONDS;
+    if (this->is_finished) {
+        return;
+    }
+    this->image_time += GameTimer::getInstance().getDeltaTime();
+    this->current_frame = (int)(this->image_time / image_seconds);
+    if (this->current_frame >= (int)this->obj->animations.size()) {
+        this->is_finished = true;
+        return;
+    }
+    SCRenderer::getInstance().drawBillboard(this->position, this->obj->animations[this->current_frame], this->obj->anim_size);
+}
+
+// MissionScript_SpawnEffectOnObj_537DF : objet, SPOT dans le repère de l'objet, rang de la liste LOAD
 void PSProg::opSpawnEffectOnObj(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    char text[160];
-    snprintf(text, sizeof(text), "OP_SPAWN_EFFECT_ON_OBJ objet %d, SPOT %d, LOAD %d : pas encore porte", instruction.arg, this->extraArg(1), this->extraArg(2));
-    this->traceOnce(text);
+    SCMissionActors *target = this->presentActor(instruction.arg);
+    if (target == nullptr) {
+        return;
+    }
+    Vector3D position = this->spotOnActor(target, this->extraArg(1));
+    RSEntity *effect = dynamic_cast<PSMission *>(this->mission)->loadListEntity(this->extraArg(2));
+    this->mission->explosions.push_back(new PSGunFlash(effect, position));
+    this->mission->playEffect(SoundEffectIds::EXPLOSION_1, position);
+    printf("PSProg %d: OP_SPAWN_EFFECT_ON_OBJ %s sur %s#%d, position (%.0f, %.0f, %.0f)\n", this->prog_id, effect->name.c_str(), target->actor_name.c_str(), target->actor_id, position.x, position.y, position.z);
 }
 
+// MissionScript_FireAtSpot_539B4 : objet, SPOT de départ dans le repère de l'objet, rang de la liste LOAD, SPOT lu
+// comme une vitesse en m/s dans le repère du monde
 void PSProg::opFireAtSpot(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    char text[160];
-    snprintf(text, sizeof(text), "OP_FIRE_AT_SPOT objet %d, SPOT de depart %d, LOAD %d, SPOT vise %d : pas encore porte", instruction.arg, this->extraArg(1), this->extraArg(2), this->extraArg(3));
-    this->traceOnce(text);
+    SCMissionActors *target = this->presentActor(instruction.arg);
+    if (target == nullptr) {
+        return;
+    }
+    Vector3D position = this->spotOnActor(target, this->extraArg(1));
+    Vector3D velocity = this->mission->mission->mission_data.spots[this->extraArg(3)]->position;
+    GunSimulatedObject *shell = new GunSimulatedObject();
+    shell->obj = dynamic_cast<PSMission *>(this->mission)->loadListEntity(this->extraArg(2));
+    shell->shooter = this->actor;
+    shell->mission = this->mission;
+    shell->weight = (float)shell->obj->weight_in_kg;
+    shell->x = position.x;
+    shell->y = position.y;
+    shell->z = position.z;
+    shell->vx = velocity.x;
+    shell->vy = velocity.y;
+    shell->vz = velocity.z;
+    if (this->actor->plane != nullptr) {
+        this->actor->plane->weaps_object.push_back(shell);
+    } else {
+        this->actor->weapons_shooted.push_back(shell);
+    }
+    this->mission->onWeaponSpawned(shell);
+    printf("PSProg %d: OP_FIRE_AT_SPOT %s#%d, %s pres de %s#%d, position (%.0f, %.0f, %.0f), vitesse (%.0f, %.0f, %.0f)\n", this->prog_id, this->actor->actor_name.c_str(), this->actor->actor_id, shell->obj->name.c_str(), target->actor_name.c_str(), target->actor_id, position.x, position.y, position.z, velocity.x, velocity.y, velocity.z);
 }
 
+// Instruction 155 de PACIFIC.EXE : objet porteur, SPOT dans son repère ; l'objet porté est nommé par le chunk BAKA du porteur
 void PSProg::opSpawnAtSpot(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    char text[160];
-    snprintf(text, sizeof(text), "OP_SPAWN_AT_SPOT %d, arguments suivants %d %d : pas encore porte", instruction.arg, this->extraArg(1), this->extraArg(2));
-    this->traceOnce(text);
+    SCMissionActors *carrier = this->presentActor(instruction.arg);
+    if (carrier == nullptr) {
+        return;
+    }
+    PSPlane *plane = dynamic_cast<PSPlane *>(carrier->plane);
+    const std::string &name = static_cast<PSEntity *>(carrier->object->entity)->carried_name;
+    if (plane == nullptr || name.empty()) {
+        return;
+    }
+    Vector3D offset = this->mission->mission->mission_data.spots[this->extraArg(1)]->origin;
+    plane->attachCarried(dynamic_cast<PSMission *>(this->mission)->scriptEntity(name), offset);
+    printf("PSProg %d: OP_SPAWN_AT_SPOT %s accroche sous %s#%d en (%.1f, %.1f, %.1f)\n", this->prog_id, name.c_str(), carrier->actor_name.c_str(), carrier->actor_id, offset.x, offset.y, offset.z);
 }
 
 void PSProg::opDetachCarried(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    char text[160];
-    snprintf(text, sizeof(text), "OP_DETACH_CARRIED objet %d : pas encore porte", instruction.arg);
-    this->traceOnce(text);
+    SCMissionActors *carrier = this->presentActor(instruction.arg);
+    if (carrier == nullptr) {
+        return;
+    }
+    PSPlane *plane = dynamic_cast<PSPlane *>(carrier->plane);
+    if (plane != nullptr && plane->detachCarried()) {
+        printf("PSProg %d: OP_DETACH_CARRIED %s#%d\n", this->prog_id, carrier->actor_name.c_str(), carrier->actor_id);
+    }
 }
 
 void PSProg::opLaunchFromObj(const PROG &instruction) {
@@ -472,25 +581,12 @@ void PSProg::opLaunchFromObj(const PROG &instruction) {
     SCMissionActors *launched = this->actorOrSelf(instruction.arg);
     SCMissionActors *carrier = this->actorOrSelf(this->extraArg(1));
     uint16_t spot_id = this->extraArg(2);
-    if (launched == nullptr || carrier == nullptr || spot_id >= this->mission->mission->mission_data.spots.size() || launched->is_active) {
+    if (launched == nullptr || carrier == nullptr || spot_id >= this->mission->mission->mission_data.spots.size() || launched->is_active || launched->is_destroyed) {
         return;
     }
     this->actor->activateTarget((uint8_t)launched->actor_id);
     Vector3D offset = this->mission->mission->mission_data.spots[spot_id]->origin;
-    Vector3D position = carrier->object->position;
-    Matrix orientation;
-    orientation.Identity();
-    if (carrier->plane != nullptr) {
-        position = Vector3D(carrier->plane->x, carrier->plane->y, carrier->plane->z);
-        orientation.rotateM(tenthOfDegreeToRad(carrier->plane->yaw), 0, 1, 0);
-        orientation.rotateM(tenthOfDegreeToRad(carrier->plane->pitch), 1, 0, 0);
-        orientation.rotateM(tenthOfDegreeToRad(carrier->plane->roll), 0, 0, 1);
-    } else {
-        orientation.rotateM(tenthOfDegreeToRad((360.0f - (float)carrier->object->azymuth) * 10.0f), 0, 1, 0);
-    }
-    position.x += offset.x * orientation.v[0][0] + offset.y * orientation.v[1][0] + offset.z * orientation.v[2][0];
-    position.y += offset.x * orientation.v[0][1] + offset.y * orientation.v[1][1] + offset.z * orientation.v[2][1];
-    position.z += offset.x * orientation.v[0][2] + offset.y * orientation.v[1][2] + offset.z * orientation.v[2][2];
+    Vector3D position = this->spotOnActor(carrier, spot_id);
     launched->object->position = position;
     launched->object->azymuth = carrier->object->azymuth;
     if (launched->plane != nullptr) {
@@ -516,31 +612,29 @@ void PSProg::opSetObjDestroyTargetB(const PROG &instruction) {
     this->task_state = this->actor->setObjective(OP_SET_OBJ_DESTROY_TARGET, (uint8_t)instruction.arg) ? 1 : 0;
 }
 
-void PSProg::opAttackRandomEnemyOfType(const PROG &instruction) {
+void PSProg::attackRandomEnemy(PSKind kind, bool suicide) {
     if (!this->exec) {
         return;
     }
-    SCMissionActors *enemy = this->randomEnemyOfKind((PSKind)instruction.arg);
+    SCMissionActors *enemy = this->randomEnemyOfKind(kind);
     if (enemy == nullptr) {
         this->task_state = 0;
         return;
     }
+    PSBrain *brain = dynamic_cast<PSBrain *>(this->actor->brain);
+    if (brain != nullptr) {
+        brain->dive_target = suicide ? enemy : nullptr;
+    }
     this->task_state = this->actor->setObjective(OP_SET_OBJ_DESTROY_TARGET, (uint8_t)enemy->actor_id) ? 1 : 0;
+}
+
+void PSProg::opAttackRandomEnemyOfType(const PROG &instruction) {
+    this->attackRandomEnemy((PSKind)instruction.arg, false);
 }
 
 void PSProg::opDiveOnRandomEnemyOfType(const PROG &instruction) {
-    if (!this->exec) {
-        return;
-    }
-    SCMissionActors *enemy = this->randomEnemyOfKind((PSKind)instruction.arg);
-    if (enemy == nullptr) {
-        this->task_state = 0;
-        return;
-    }
-    this->traceOnce("OP_DIVE_ON_RANDOM_ENEMY_OF_TYPE : attaque en pique sans arme pas encore portee, joue comme OP_SET_OBJ_DESTROY_TARGET");
-    this->task_state = this->actor->setObjective(OP_SET_OBJ_DESTROY_TARGET, (uint8_t)enemy->actor_id) ? 1 : 0;
+    this->attackRandomEnemy((PSKind)instruction.arg, true);
 }
-
 
 void PSProg::opOrderObjAndSpot(const PROG &instruction) {
     if (!this->exec) {
@@ -657,6 +751,7 @@ bool PSProg::namesObject(uint8_t opcode) {
     switch (opcode) {
     case PS_OP_SPAWN_EFFECT_ON_OBJ:
     case PS_OP_FIRE_AT_SPOT:
+    case PS_OP_SPAWN_AT_SPOT:
     case PS_OP_DETACH_CARRIED:
     case PS_OP_LAUNCH_FROM_OBJ:
     case PS_OP_SET_OBJ_DESTROY_TARGET_B:

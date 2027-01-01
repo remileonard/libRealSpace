@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <functional>
 
 namespace {
 
@@ -54,6 +55,11 @@ std::shared_ptr<r4::scene::LOD> rangeOf(r4::scene::Group &node) {
     return lod;
 }
 
+
+// the APP callback of the Switch of a scene: it shows its objects once it has been activated
+void showActivatedScene(const MISN_SCEN *scene, r4::scene::Node &node) {
+    static_cast<r4::scene::Switch &>(node).setValue(scene->has_been_activated ? r4::scene::Switch::kAll : r4::scene::Switch::kNone);
+}
 
 std::shared_ptr<r4::scene::Group> group(const char *name) {
     auto g = r4::scene::make<r4::scene::Group>();
@@ -129,9 +135,7 @@ R4Mission::R4Mission(std::string missionName, std::unordered_map<std::string, RS
     }
     // the ground of the game is the one that the renderer draws: RSArea::getY (physics, AI, scenes) takes the LVL0 triangles
     if (RSArea *area = this->area) {
-        area->ground = [area](float x, float z, float &height) {
-            return r4bridge::groundHeight(area, x, z, height);
-        };
+        area->ground = std::bind(r4bridge::groundHeight, area, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3);
         // SCMission::loadMission put the origins of the planes on the ground of the blocks: their wheels on this ground, with its rule
         for (SCMissionActors *actor : this->actors) {
             if (actor->plane == nullptr || actor->object == nullptr || actor->object->entity == nullptr) {
@@ -236,12 +240,8 @@ void R4Mission::addTrigger(size_t index) {
     } else {
         return;
     }
-    trigger->onEnter = [this, index](uint32_t actor) {
-        publishArea(actor, index, true);
-    };
-    trigger->onLeave = [this, index](uint32_t actor) {
-        publishArea(actor, index, false);
-    };
+    trigger->onEnter = std::bind(&R4Mission::publishArea, this, std::placeholders::_1, index, true);
+    trigger->onLeave = std::bind(&R4Mission::publishArea, this, std::placeholders::_1, index, false);
     triggers_->addChild(trigger);
 }
 
@@ -297,10 +297,7 @@ void R4Mission::placePlane(SCPlane *plane, SCMissionActors *actor) {
         place.range->addChild(parts);
         planeLayer_->addChild(place.node);
         place.parent = planeLayer_.get();
-        PlanePlace *p = &place;
-        place.node->setAppCallbacks([this, p, plane, actor](r4::scene::Node &) {
-            updatePlane(*p, plane, actor);
-        });
+        place.node->setAppCallbacks(std::bind(&R4Mission::updatePlane, this, std::ref(place), plane, actor));
     }
     place.seen = true;
 }
@@ -384,10 +381,7 @@ void R4Mission::placeObject(SCMissionActors *actor) {
         placeOnGround(part);
         place.parent = &objectParent(part);
         place.parent->addChild(place.node);
-        Place *p = &place;
-        place.node->setAppCallbacks([this, p, actor](r4::scene::Node &) {
-            updateObject(*p, actor);
-        });
+        place.node->setAppCallbacks(std::bind(&R4Mission::updateObject, this, std::ref(place), actor));
     }
     place.seen = true;
 }
@@ -414,10 +408,7 @@ void R4Mission::placeShot(SCSimulatedObject *shot) {
     if (!place.node) {
         place.node = group("simulated object");
         shots_->addChild(place.node);
-        Place *p = &place;
-        place.node->setAppCallbacks([this, p, shot](r4::scene::Node &) {
-            updateShot(*p, shot);
-        });
+        place.node->setAppCallbacks(std::bind(&R4Mission::updateShot, this, std::ref(place), shot));
     }
     place.seen = true;
 }
@@ -454,11 +445,8 @@ r4::scene::Node &R4Mission::objectParent(const MISN_PART *part) {
     if (!node) {
         node = r4::scene::make<r4::scene::Switch>();
         node->setName("scene " + std::to_string(scene->second));
-        // a scene shows its objects once it has been activated
         const MISN_SCEN *data = this->mission->mission_data.scenes[scene->second];
-        node->setAppCallbacks([data](r4::scene::Node &n) {
-            static_cast<r4::scene::Switch &>(n).setValue(data->has_been_activated ? r4::scene::Switch::kAll : r4::scene::Switch::kNone);
-        });
+        node->setAppCallbacks(std::bind(showActivatedScene, data, std::placeholders::_1));
         areas_[area]->addChild(node);
     }
     return *node;

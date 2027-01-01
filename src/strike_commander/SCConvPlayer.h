@@ -98,7 +98,7 @@ protected:
     virtual void applyGroupPalette(void);
     virtual void drawGroupScene(void);
     void applyFacePalette(void);
-    void startVoice(void);
+    virtual void startVoice(void);
     // virtuelle : WOGConvPlayer (Wings of Glory) dessine la tête, l'image de base et la bouche seulement
     virtual void drawCloseUpFace(int mouth);
     void drawCloseUp(bool lips);
@@ -132,7 +132,7 @@ protected:
     std::string speakerName(uint8_t speaker);
     void applyWingType(uint8_t pilot);
     void DrawText(void);
-    std::string expandTextCodes(const std::string &raw);
+    virtual std::string expandTextCodes(const std::string &raw);
     int txt_color{0};
     SCState &GameState = SCState::getInstance();
 public:

@@ -67,6 +67,8 @@ protected:
     // (numéro OPTEST) ; propre à chaque avion.
     virtual void loadoutRange(uint8_t weapon, int &first_hp, int &last_hp, int &max_per_side);
     void removeWeapon(std::vector<EFCT *> *script, uint8_t id);
+    virtual void addSpriteZone(uint8_t sprite, std::function<void(std::vector<EFCT *> *, uint8_t)> action);
+    void addWeaponZones(uint8_t weapon, const std::string &label, uint8_t extra_id, const std::vector<uint8_t> &pylon_ids);
     virtual void updateWeaponDisplay();
 
     std::vector<std::unordered_map<weapon_type_shp_id, std::vector<std::vector<uint8_t>>>> weapon_pylones = {
@@ -163,6 +165,8 @@ public:
 class KillBoardScene : public SCScene {
 protected:
     RSFont *font;
+    // tri du tableau : total des victoires, air et sol, décroissant
+    static bool moreKills(const std::pair<uint8_t, std::unordered_map<uint8_t, int16_t>> &a, const std::pair<uint8_t, std::unordered_map<uint8_t, int16_t>> &b);
 public:
     KillBoardScene(PakArchive *optShps, PakArchive *optPals) : SCScene(optShps, optPals) {};
     virtual std::vector<SCZone *> * init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::function<void(std::vector<EFCT *> *script, uint8_t id)> onclick);

@@ -32,8 +32,4 @@ private:
 
     TOState();
     bool checkFormat(const std::string &filename, const std::vector<uint8_t> &content);
-    std::string readText(ByteStream &stream, int size);
-    void writeWord(std::vector<uint8_t> &content, int value);
-    void writeDword(std::vector<uint8_t> &content, int32_t value);
-    void writeText(std::vector<uint8_t> &content, const std::string &text, int size);
 };

@@ -786,7 +786,7 @@ void R4DebugObjectViewer::pickFace(float x, float y) {
     if (!this->model_) {
         return;
     }
-    const r4::Vec4 far_point = glm::inverse(this->camera_.projection * this->camera_.view) * r4::Vec4(x / this->window_width_ * 2.0f - 1.0f, 1.0f - y / this->window_height_ * 2.0f, 1.0f, 1.0f);
+    const r4::Vec4 far_point = glm::inverse(this->camera_.projection * this->camera_.view) * r4::Vec4((x - this->image_x_) / this->image_width_ * 2.0f - 1.0f, 1.0f - y / this->window_height_ * 2.0f, 1.0f, 1.0f);
     const r4::Vec3 through(far_point.x / far_point.w, far_point.y / far_point.w, far_point.z / far_point.w);
     const float reach = r4::length(this->camera_.position - this->bounds_.center) + this->bounds_.radius * 2.0f;
     const r4::scene::Segment segment = r4::scene::ray(this->camera_.position, through - this->camera_.position, reach);

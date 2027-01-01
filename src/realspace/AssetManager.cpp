@@ -12,6 +12,7 @@
 #include <cstring>
 #include <string>
 #include "AssetManager.h"
+#include "../commons/StringUtils.h"
 
 #ifndef _WIN32
 size_t fread_s(void *buffer, size_t bufferSize, size_t elementSize, size_t elementCount, FILE *stream) {
@@ -64,6 +65,28 @@ TreNameID nameIds[NUM_TRES] =
 void AssetManager::SetBase(const char* newBase){
     ::SetBase(newBase);
     this->basePath = new std::string(newBase);
+}
+
+void AssetManager::setPaths(const std::string &gameflow, const std::string &options, const std::string &conv_data, const std::string &convpak, const std::string &navmap) {
+    this->intel_root_path = "..\\..\\DATA\\INTEL\\";
+    this->mission_root_path = "..\\..\\DATA\\MISSIONS\\";
+    this->object_root_path = "..\\..\\DATA\\OBJECTS\\";
+    this->sound_root_path = "..\\..\\DATA\\SOUND\\";
+    this->texture_root_path = "..\\..\\DATA\\TXM\\";
+    this->gameflow_root_path = "..\\..\\DATA\\GAMEFLOW\\";
+    this->gameflow_filename = this->gameflow_root_path + gameflow;
+    this->optshps_filename = this->gameflow_root_path + "OPTSHPS.PAK";
+    this->optpals_filename = this->gameflow_root_path + "OPTPALS.PAK";
+    this->optfont_filename = this->gameflow_root_path + "OPTFONT.IFF";
+    this->navmap_filename = navmap;
+    this->navmap_add_filename = "";
+    this->conv_pak_filename = this->gameflow_root_path + "CONVSHPS.PAK";
+    this->option_filename = this->gameflow_root_path + options;
+    this->conv_data_filename = this->gameflow_root_path + conv_data;
+    this->conv_pal_filename = this->gameflow_root_path + "CONVPALS.PAK";
+    this->txm_filename = this->texture_root_path + "TXMPACK.PAK";
+    this->acc_filename = this->texture_root_path + "ACCPACK.PAK";
+    this->convpak_filename = this->gameflow_root_path + convpak;
 }
 
 void AssetManager::init(void){
@@ -259,15 +282,8 @@ bool AssetManager::ExtractPrimaryVolumeDescriptor(std::ifstream &isoFile, Primar
         return false;
     }
     
-    // Fonction lambda pour supprimer les espaces en début/fin de chaîne
-    auto trim = [](const std::string &s) -> std::string {
-        size_t start = s.find_first_not_of(' ');
-        size_t end = s.find_last_not_of(' ');
-        return (start == std::string::npos ? "" : s.substr(start, end - start + 1));
-    };
-    
-    pvd.systemIdentifier = trim(std::string(volumeData + 8, 32));
-    pvd.volumeIdentifier = trim(std::string(volumeData + 40, 32));
+    pvd.systemIdentifier = trimSpaces(std::string(volumeData + 8, 32));
+    pvd.volumeIdentifier = trimSpaces(std::string(volumeData + 40, 32));
     
     memcpy(&pvd.volumeSpaceSize, volumeData + 80, 4);
     memcpy(&pvd.volumeSetSize, volumeData + 88, 2);
@@ -295,10 +311,10 @@ bool AssetManager::ExtractPrimaryVolumeDescriptor(std::ifstream &isoFile, Primar
         pvd.rootDirectoryRecord = root;
     }
     
-    pvd.volumeSetIdentifier = trim(std::string(volumeData + 190, 128));
-    pvd.publisherIdentifier = trim(std::string(volumeData + 318, 128));
-    pvd.dataPreparerIdentifier = trim(std::string(volumeData + 446, 128));
-    pvd.applicationIdentifier = trim(std::string(volumeData + 574, 128));
+    pvd.volumeSetIdentifier = trimSpaces(std::string(volumeData + 190, 128));
+    pvd.publisherIdentifier = trimSpaces(std::string(volumeData + 318, 128));
+    pvd.dataPreparerIdentifier = trimSpaces(std::string(volumeData + 446, 128));
+    pvd.applicationIdentifier = trimSpaces(std::string(volumeData + 574, 128));
     
     return true;
 }

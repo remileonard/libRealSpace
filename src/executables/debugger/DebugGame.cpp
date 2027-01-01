@@ -27,7 +27,7 @@
 #include "DebugPSGameFlow.h"
 #include "DebugTOGameflow.h"
 #include "../../engine/keyboard.h"
-#include "../../engine/EventManager.h"  
+#include "../../engine/EventManager.h"
 #include "../../engine/gametimer.h"
 #include "../../strike_commander/precomp.h"
 
@@ -52,307 +52,217 @@ void DebugGame::init() {
     EventManager::getInstance().enableImGuiForwarding(true);
 }
 
+void DebugGame::resetDebugPlayer() {
+    SCState &GameState = SCState::getInstance();
+    GameState.Reset();
+    GameState.player_callsign = "Debug";
+    GameState.player_name = "Debug Player";
+    GameState.player_firstname = "Debug";
+    for (int i = 0; i < 256; i++) {
+        GameState.requierd_flags[i] = false;
+    }
+}
+
+void DebugGame::loadSCData(Loader* loader) {
+    AssetManager &Assets = AssetManager::getInstance();
+    std::vector<std::string> cdTreFiles = {
+        "GAMEFLOW.TRE",
+        "MISC.TRE",
+        "MISSIONS.TRE",
+        "OBJECTS.TRE",
+        "SOUND.TRE",
+        "TEXTURES.TRE"
+    };
+    Assets.init(cdTreFiles);
+
+    Assets.setPaths("GAMEFLOW.IFF", "OPTIONS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
+
+    RSFontManager &FontManager = RSFontManager::getInstance();
+    SCMouse::getInstance().init();
+    RSMixer::getInstance().init();
+    RSSound::getInstance().init();
+    FontManager.init();
+    ConvAssetManager &ConvAssets = ConvAssetManager::getInstance();
+    // Load assets needed for Conversations (char and background)
+    ConvAssets.init();
+    RSSound::getInstance().init();
+    SCStrike::registerType<DebugStrike>();
+    SCConvPlayer::registerType<DebugConvPlayer>();
+    SCGameFlow::registerType<DebugGameFlow>();
+    SCGameFlow::save_extension = ".SAV";
+    SCGameFlow *main = SCGameFlow::create();
+    resetDebugPlayer();
+    main->init();
+    GameEngine *Game = &GameEngine::instance();
+    Game->addActivity(main);
+}
+
 void DebugGame::loadSC() {
     Loader& loader = Loader::getInstance();
     Assets.SetBase("./assets");
-    
+
     // Load all TREs and PAKs
     loader.init();
-    loader.startLoading([](Loader* loader) {
-        AssetManager &Assets = AssetManager::getInstance();
-        std::vector<std::string> cdTreFiles = {
-            "GAMEFLOW.TRE",
-            "MISC.TRE",
-            "MISSIONS.TRE",
-            "OBJECTS.TRE",
-            "SOUND.TRE",
-            "TEXTURES.TRE"
-        };
-        Assets.init(cdTreFiles);
-        
-        Assets.intel_root_path = "..\\..\\DATA\\INTEL\\";
-        Assets.mission_root_path = "..\\..\\DATA\\MISSIONS\\";
-        Assets.object_root_path = "..\\..\\DATA\\OBJECTS\\";
-        Assets.sound_root_path = "..\\..\\DATA\\SOUND\\";
-        Assets.texture_root_path = "..\\..\\DATA\\TXM\\";
-        Assets.gameflow_root_path = "..\\..\\DATA\\GAMEFLOW\\";
-
-        Assets.gameflow_filename = Assets.gameflow_root_path+"GAMEFLOW.IFF";
-        Assets.optshps_filename = Assets.gameflow_root_path+"OPTSHPS.PAK";
-        Assets.optpals_filename = Assets.gameflow_root_path+"OPTPALS.PAK";
-        Assets.optfont_filename = Assets.gameflow_root_path+"OPTFONT.IFF";
-        Assets.navmap_filename = "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF";
-        Assets.conv_pak_filename = Assets.gameflow_root_path+"CONVSHPS.PAK";
-        Assets.option_filename = Assets.gameflow_root_path+"OPTIONS.IFF";
-        Assets.conv_data_filename = Assets.gameflow_root_path+"CONVDATA.IFF";
-        Assets.conv_pal_filename = Assets.gameflow_root_path+"CONVPALS.PAK";
-        Assets.txm_filename = Assets.texture_root_path+"TXMPACK.PAK";
-        Assets.acc_filename = Assets.texture_root_path+"ACCPACK.PAK";
-        Assets.convpak_filename = Assets.gameflow_root_path+"CONV.PAK";
-        
-        RSFontManager &FontManager = RSFontManager::getInstance();
-        SCMouse::getInstance().init();
-        RSMixer::getInstance().init();
-        RSSound::getInstance().init();
-        FontManager.init();
-        ConvAssetManager &ConvAssets = ConvAssetManager::getInstance();
-        // Load assets needed for Conversations (char and background)
-        ConvAssets.init();
-        RSSound::getInstance().init();
-        SCStrike::registerType<DebugStrike>();
-        SCConvPlayer::registerType<DebugConvPlayer>();
-        SCGameFlow::registerType<DebugGameFlow>();
-        SCGameFlow::save_extension = ".SAV";
-        SCGameFlow *main = SCGameFlow::create();
-        SCState &GameState = SCState::getInstance();
-        GameState.Reset();
-        GameState.player_callsign = "Debug";
-        GameState.player_name = "Debug Player";
-        GameState.player_firstname = "Debug";
-        for (int i=0; i<256; i++) {
-            GameState.requierd_flags[i] = false;
-        }
-        main->init();
-        GameEngine *Game = &GameEngine::instance();
-        Game->addActivity(main);
-    });
+    loader.startLoading(&DebugGame::loadSCData);
 }
 
+
+void DebugGame::loadSCCDData(Loader* loader) {
+    AssetManager &Assets = AssetManager::getInstance();
+    ConvAssetManager &ConvAssets = ConvAssetManager::getInstance();
+    RSFontManager &FontManager = RSFontManager::getInstance();
+    loader->setProgress(0.0f);
+    Assets.ReadISOImage("./SC.DAT");
+    loader->setProgress(20.0f);
+    std::vector<std::string> treFiles = {
+        "BIGTRE.TRE",
+        "LILTRE.TRE",
+        "VOCLIST.TRE"
+    };
+    Assets.init(treFiles);
+    loader->setProgress(50.0f);
+    Assets.setPaths("GAMEFLOW.IFF", "OPTIONS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
+    SCMouse::getInstance().init();
+    RSMixer::getInstance().init();
+    FontManager.init();
+    loader->setProgress(60.0f);
+    // Load assets needed for Conversations (char and background)
+    ConvAssets.init();
+    loader->setProgress(85.0f);
+    RSSound::getInstance().init();
+    SCStrike::registerType<DebugStrike>();
+    SCConvPlayer::registerType<DebugConvPlayer>();
+    SCGameFlow::registerType<DebugGameFlow>();
+    SCGameFlow::save_extension = ".SAV";
+    SCGameFlow *main = SCGameFlow::create();
+    resetDebugPlayer();
+    main->init();
+    GameEngine *Game = &GameEngine::instance();
+    Game->addActivity(main);
+    loader->setProgress(100.0f);
+}
 
 void DebugGame::loadSCCD() {
-    
+
     Assets.SetBase("./assets");
     // Load all TREs and PAKs
     Loader& loader = Loader::getInstance();
     loader.init();
-    loader.startLoading([](Loader* loader) {
-        AssetManager &Assets = AssetManager::getInstance();
-        ConvAssetManager &ConvAssets = ConvAssetManager::getInstance();
-        RSFontManager &FontManager = RSFontManager::getInstance();
-        loader->setProgress(0.0f);
-        Assets.ReadISOImage("./SC.DAT");
-        loader->setProgress(20.0f);
-        std::vector<std::string> treFiles = {
-            "BIGTRE.TRE",
-            "LILTRE.TRE",
-            "VOCLIST.TRE"
-        };
-        Assets.init(treFiles);
-        loader->setProgress(50.0f);
-        Assets.intel_root_path = "..\\..\\DATA\\INTEL\\";
-        Assets.mission_root_path = "..\\..\\DATA\\MISSIONS\\";
-        Assets.object_root_path = "..\\..\\DATA\\OBJECTS\\";
-        Assets.sound_root_path = "..\\..\\DATA\\SOUND\\";
-        Assets.texture_root_path = "..\\..\\DATA\\TXM\\";
-        Assets.gameflow_root_path = "..\\..\\DATA\\GAMEFLOW\\";
+    loader.startLoading(&DebugGame::loadSCCDData);
 
-        Assets.gameflow_filename = Assets.gameflow_root_path+"GAMEFLOW.IFF";
-        Assets.optshps_filename = Assets.gameflow_root_path+"OPTSHPS.PAK";
-        Assets.optpals_filename = Assets.gameflow_root_path+"OPTPALS.PAK";
-        Assets.optfont_filename = Assets.gameflow_root_path+"OPTFONT.IFF";
-        Assets.navmap_filename = "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF";
-        Assets.conv_pak_filename = Assets.gameflow_root_path+"CONVSHPS.PAK";
-        Assets.option_filename = Assets.gameflow_root_path+"OPTIONS.IFF";
-        Assets.conv_data_filename = Assets.gameflow_root_path+"CONVDATA.IFF";
-        Assets.conv_pal_filename = Assets.gameflow_root_path+"CONVPALS.PAK";
-        Assets.txm_filename = Assets.texture_root_path+"TXMPACK.PAK";
-        Assets.acc_filename = Assets.texture_root_path+"ACCPACK.PAK";
-        Assets.convpak_filename = Assets.gameflow_root_path+"CONV.PAK";
-        SCMouse::getInstance().init();
-        RSMixer::getInstance().init();
-        FontManager.init();
-        loader->setProgress(60.0f);
-        // Load assets needed for Conversations (char and background)
-        ConvAssets.init();
-        loader->setProgress(85.0f);
-        RSSound::getInstance().init();
-        SCStrike::registerType<DebugStrike>();
-        SCConvPlayer::registerType<DebugConvPlayer>();
-        SCGameFlow::registerType<DebugGameFlow>();
-        SCGameFlow::save_extension = ".SAV";
-        SCGameFlow *main = SCGameFlow::create();
-        SCState &GameState = SCState::getInstance();
-        GameState.Reset();
-        GameState.player_callsign = "Debug";
-        GameState.player_name = "Debug Player";
-        GameState.player_firstname = "Debug";
-        for (int i=0; i<256; i++) {
-            GameState.requierd_flags[i] = false;
-        }
-        main->init();
-        GameEngine *Game = &GameEngine::instance();
-        Game->addActivity(main);
-        loader->setProgress(100.0f);
-    });
-    
-    
+
 }
 
 
+void DebugGame::loadMissionData(Loader* loader) {
+    AssetManager &Assets = AssetManager::getInstance();
+    ConvAssetManager &ConvAssets = ConvAssetManager::getInstance();
+    RSFontManager &FontManager = RSFontManager::getInstance();
+
+    Assets.ReadISOImage("./SC.DAT");
+    loader->setProgress(20.0f);
+    std::vector<std::string> treFiles = {
+        "BIGTRE.TRE",
+        "LILTRE.TRE",
+        "TOBIGTRE.TRE",
+        "PACIFIC.DAT"
+    };
+    Assets.init(treFiles);
+    loader->setProgress(30.0f);
+    Assets.setPaths("GAMEFLOW.IFF", "OPTIONS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
+    SCMouse::getInstance().init();
+    FontManager.init();
+    RSSound::getInstance().init();
+    RSMixer::getInstance().init();
+    //Add MainMenu activity on the game stack.
+    loader->setProgress(100.0f);
+    SCStrike::registerType<DebugStrike>();
+    SCStrike *main = SCStrike::create();
+    main->init();
+    main->setMission("MISN-1A.IFF");
+    GameEngine *Game = &GameEngine::instance();
+    Game->addActivity(main);
+}
+
 void DebugGame::testMissionSC() {
-    
+
     Assets.SetBase("./assets");
     // Load all TREs and PAKs
     Loader& loader = Loader::getInstance();
     loader.init();
-    loader.startLoading([](Loader* loader) {
-        AssetManager &Assets = AssetManager::getInstance();
-        ConvAssetManager &ConvAssets = ConvAssetManager::getInstance();
-        RSFontManager &FontManager = RSFontManager::getInstance();
-        
-        Assets.ReadISOImage("./SC.DAT");
-        loader->setProgress(20.0f);
-        std::vector<std::string> treFiles = {
-            "BIGTRE.TRE",
-            "LILTRE.TRE",
-            "TOBIGTRE.TRE",
-            "PACIFIC.DAT"
-        };
-        Assets.init(treFiles);
-        loader->setProgress(30.0f);
-        Assets.intel_root_path = "..\\..\\DATA\\INTEL\\";
-        Assets.mission_root_path = "..\\..\\DATA\\MISSIONS\\";
-        Assets.object_root_path = "..\\..\\DATA\\OBJECTS\\";
-        Assets.sound_root_path = "..\\..\\DATA\\SOUND\\";
-        Assets.texture_root_path = "..\\..\\DATA\\TXM\\";
-        Assets.gameflow_root_path = "..\\..\\DATA\\GAMEFLOW\\";
+    loader.startLoading(&DebugGame::loadMissionData);
+}
 
-        Assets.gameflow_filename = Assets.gameflow_root_path+"GAMEFLOW.IFF";
-        Assets.optshps_filename = Assets.gameflow_root_path+"OPTSHPS.PAK";
-        Assets.optpals_filename = Assets.gameflow_root_path+"OPTPALS.PAK";
-        Assets.optfont_filename = Assets.gameflow_root_path+"OPTFONT.IFF";
-        Assets.navmap_filename = "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF";
-        Assets.conv_pak_filename = Assets.gameflow_root_path+"CONVSHPS.PAK";
-        Assets.option_filename = Assets.gameflow_root_path+"OPTIONS.IFF";
-        Assets.conv_data_filename = Assets.gameflow_root_path+"CONVDATA.IFF";
-        Assets.conv_pal_filename = Assets.gameflow_root_path+"CONVPALS.PAK";
-        Assets.txm_filename = Assets.texture_root_path+"TXMPACK.PAK";
-        Assets.acc_filename = Assets.texture_root_path+"ACCPACK.PAK";
-        Assets.convpak_filename = Assets.gameflow_root_path+"CONV.PAK";
-        SCMouse::getInstance().init();
-        FontManager.init();
-        RSSound::getInstance().init();
-        RSMixer::getInstance().init();
-        //Add MainMenu activity on the game stack.
-        loader->setProgress(100.0f);
-        SCStrike::registerType<DebugStrike>();
-        SCStrike *main = SCStrike::create();
-        main->init();
-        main->setMission("MISN-1A.IFF");
-        GameEngine *Game = &GameEngine::instance();
-        Game->addActivity(main);
-    });
+void DebugGame::loadTOData(Loader* loader) {
+    AssetManager &Assets = AssetManager::getInstance();
+    ConvAssetManager::setInstance(std::make_unique<TOConvAssetManager>());
+    ConvAssetManager &ConvAssets = ConvAssetManager::getInstance();
+    RSFontManager &FontManager = RSFontManager::getInstance();
+    Assets.SetBase("./assets");
+    // Load all TREs and PAKs
+
+    std::vector<std::string> cdTreFiles = {
+        "TOBIGTRE.TRE",
+        "LILTRE.TRE",
+        "TOVOCLST.TRE"
+    };
+    Assets.ReadISOImage("./SC.DAT");
+    Assets.init(cdTreFiles);
+    Assets.setPaths("GAMEFLO2.IFF", "OPTIONS2.IFF", "CONVDAT2.IFF", "CONV2.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP2.IFF");
+    SCMouse::getInstance().init();
+    FontManager.init();
+    // Load assets needed for Conversations (char and background)
+    ConvAssets.init();
+    RSSound::getInstance().init();
+    RSMixer::getInstance().init();
+    SCStrike::registerType<DebugStrike>();
+    SCConvPlayer::registerType<TOConvPlayer>();
+    SCGameFlow::registerType<DebugTOGameFlow>();
+    SCGameFlow::save_extension = ".TO1";
+    SCGameFlow *main = SCGameFlow::create();
+    resetDebugPlayer();
+
+    main->init();
+    GameEngine *Game = &GameEngine::instance();
+    Game->addActivity(main);
 }
 
 void DebugGame::loadTO() {
     Loader& loader = Loader::getInstance();
     loader.init();
-    loader.startLoading([](Loader* loader) {
-        AssetManager &Assets = AssetManager::getInstance();
-        ConvAssetManager::setInstance(std::make_unique<TOConvAssetManager>());
-        ConvAssetManager &ConvAssets = ConvAssetManager::getInstance();
-        RSFontManager &FontManager = RSFontManager::getInstance();
-        Assets.SetBase("./assets");
-        // Load all TREs and PAKs
-        
-        std::vector<std::string> cdTreFiles = {
-            "TOBIGTRE.TRE",
-            "LILTRE.TRE",
-            "TOVOCLST.TRE"
-        };
-        Assets.ReadISOImage("./SC.DAT");
-        Assets.init(cdTreFiles);
-        Assets.intel_root_path = "..\\..\\DATA\\INTEL\\";
-        Assets.mission_root_path = "..\\..\\DATA\\MISSIONS\\";
-        Assets.object_root_path = "..\\..\\DATA\\OBJECTS\\";
-        Assets.sound_root_path = "..\\..\\DATA\\SOUND\\";
-        Assets.texture_root_path = "..\\..\\DATA\\TXM\\";
-        Assets.gameflow_root_path = "..\\..\\DATA\\GAMEFLOW\\";
-
-        Assets.gameflow_filename = Assets.gameflow_root_path+"GAMEFLO2.IFF";
-        Assets.optshps_filename = Assets.gameflow_root_path+"OPTSHPS.PAK";
-        Assets.optpals_filename = Assets.gameflow_root_path+"OPTPALS.PAK";
-        Assets.optfont_filename = Assets.gameflow_root_path+"OPTFONT.IFF";
-        Assets.navmap_filename = "..\\..\\DATA\\COCKPITS\\NAVMAP2.IFF";
-        Assets.conv_pak_filename = Assets.gameflow_root_path+"CONVSHPS.PAK";
-        Assets.option_filename = Assets.gameflow_root_path + "OPTIONS2.IFF";
-        Assets.conv_data_filename = Assets.gameflow_root_path + "CONVDAT2.IFF";
-        Assets.conv_pal_filename = Assets.gameflow_root_path+"CONVPALS.PAK";
-        Assets.txm_filename = Assets.texture_root_path+"TXMPACK.PAK";
-        Assets.acc_filename = Assets.texture_root_path+"ACCPACK.PAK";
-        Assets.convpak_filename = Assets.gameflow_root_path+"CONV2.PAK";
-        SCMouse::getInstance().init();
-        FontManager.init();
-        // Load assets needed for Conversations (char and background)
-        ConvAssets.init();
-        RSSound::getInstance().init();
-        RSMixer::getInstance().init();
-        SCStrike::registerType<DebugStrike>();
-        SCConvPlayer::registerType<TOConvPlayer>();
-        SCGameFlow::registerType<DebugTOGameFlow>();
-        SCGameFlow::save_extension = ".TO1";
-        SCGameFlow *main = SCGameFlow::create();
-        SCState &GameState = SCState::getInstance();
-        GameState.Reset();
-        GameState.player_callsign = "Debug";
-        GameState.player_name = "Debug Player";
-        GameState.player_firstname = "Debug";
-        for (int i=0; i<256; i++) {
-            GameState.requierd_flags[i] = false;
-        }
-        
-        main->init();
-        GameEngine *Game = &GameEngine::instance();
-        Game->addActivity(main);
-    });
+    loader.startLoading(&DebugGame::loadTOData);
 }
 
+
+void DebugGame::loadObjectsData(Loader* loader) {
+    AssetManager &Assets = AssetManager::getInstance();
+    ConvAssetManager &ConvAssets = ConvAssetManager::getInstance();
+    RSFontManager &FontManager = RSFontManager::getInstance();
+    std::vector<std::string> cdTreFiles = {
+        "TOBIGTRE.TRE",
+        "LILTRE.TRE"
+    };
+    Assets.ReadISOImage("./SC.DAT");
+    Assets.init(cdTreFiles);
+    Assets.setPaths("GAMEFLO2.IFF", "OPTIONS.IFF", "CONVDATA.IFF", "CONV2.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP2.IFF");
+    SCMouse::getInstance().init();
+    RSMixer::getInstance().init();
+    RSSound::getInstance().init();
+    FontManager.init();
+    SCObjectViewer::registerType<DebugObjectViewer>();
+    SCObjectViewer *main = SCObjectViewer::create();
+    main->init();
+    GameEngine *Game = &GameEngine::instance();
+    Game->addActivity(main);
+}
 
 void DebugGame::testObjects() {
     Assets.SetBase("./assets");
     // Load all TREs and PAKs
     Loader& loader = Loader::getInstance();
     loader.init();
-    loader.startLoading([](Loader* loader) {
-        AssetManager &Assets = AssetManager::getInstance();
-        ConvAssetManager &ConvAssets = ConvAssetManager::getInstance();
-        RSFontManager &FontManager = RSFontManager::getInstance();
-        std::vector<std::string> cdTreFiles = {
-            "TOBIGTRE.TRE",
-            "LILTRE.TRE"
-        };
-        Assets.ReadISOImage("./SC.DAT");
-        Assets.init(cdTreFiles);
-        Assets.intel_root_path = "..\\..\\DATA\\INTEL\\";
-        Assets.mission_root_path = "..\\..\\DATA\\MISSIONS\\";
-        Assets.object_root_path = "..\\..\\DATA\\OBJECTS\\";
-        Assets.sound_root_path = "..\\..\\DATA\\SOUND\\";
-        Assets.texture_root_path = "..\\..\\DATA\\TXM\\";
-        Assets.gameflow_root_path = "..\\..\\DATA\\GAMEFLOW\\";
+    loader.startLoading(&DebugGame::loadObjectsData);
 
-        Assets.gameflow_filename = Assets.gameflow_root_path+"GAMEFLO2.IFF";
-        Assets.optshps_filename = Assets.gameflow_root_path+"OPTSHPS.PAK";
-        Assets.optpals_filename = Assets.gameflow_root_path+"OPTPALS.PAK";
-        Assets.optfont_filename = Assets.gameflow_root_path+"OPTFONT.IFF";
-        Assets.navmap_filename = "..\\..\\DATA\\COCKPITS\\NAVMAP2.IFF";
-        Assets.conv_pak_filename = Assets.gameflow_root_path+"CONVSHPS.PAK";
-        Assets.option_filename = Assets.gameflow_root_path+"OPTIONS.IFF";
-        Assets.conv_data_filename = Assets.gameflow_root_path+"CONVDATA.IFF";
-        Assets.conv_pal_filename = Assets.gameflow_root_path+"CONVPALS.PAK";
-        Assets.txm_filename = Assets.texture_root_path+"TXMPACK.PAK";
-        Assets.acc_filename = Assets.texture_root_path+"ACCPACK.PAK";
-        Assets.convpak_filename = Assets.gameflow_root_path+"CONV2.PAK";
-        SCMouse::getInstance().init();
-        RSMixer::getInstance().init();
-        RSSound::getInstance().init();
-        FontManager.init();
-        SCObjectViewer::registerType<DebugObjectViewer>();
-        SCObjectViewer *main = SCObjectViewer::create();
-        main->init();
-        GameEngine *Game = &GameEngine::instance();
-        Game->addActivity(main);
-    });
-    
 }
 
 void DebugGame::testController() {
@@ -369,58 +279,42 @@ void DebugGame::setupMapping() {
     Game->addActivity(main);
 }
 
+void DebugGame::loadMidGamesData(Loader* loader) {
+    AssetManager &Assets = AssetManager::getInstance();
+    ConvAssetManager &ConvAssets = ConvAssetManager::getInstance();
+    RSFontManager &FontManager = RSFontManager::getInstance();
+    std::vector<std::string> cdTreFiles = {
+        "BIGTRE.TRE",
+        "LILTRE.TRE"
+    };
+    Assets.ReadISOImage("./SC.DAT");
+    Assets.init(cdTreFiles);
+    Assets.setPaths("GAMEFLO2.IFF", "OPTIONS.IFF", "CONVDATA.IFF", "CONV2.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP2.IFF");
+    FontManager.init();
+    SCMouse::getInstance().init();
+    RSMixer::getInstance().init();
+    RSSound::getInstance().init();
+    ConvAssetManager::getInstance().init();
+    SCAnimationPlayer::registerType<DebugAnimationPlayer>();
+    SCAnimationPlayer *main = SCAnimationPlayer::create();
+    main->init();
+    main->pause = true;
+    GameEngine *Game = &GameEngine::instance();
+    Game->addActivity(main);
+}
+
 void DebugGame::testMidGames() {
     Assets.SetBase("./assets");
     // Load all TREs and PAKs
     Loader& loader = Loader::getInstance();
     loader.init();
-    loader.startLoading([](Loader* loader) {
-        AssetManager &Assets = AssetManager::getInstance();
-        ConvAssetManager &ConvAssets = ConvAssetManager::getInstance();
-        RSFontManager &FontManager = RSFontManager::getInstance();
-        std::vector<std::string> cdTreFiles = {
-            "BIGTRE.TRE",
-            "LILTRE.TRE"
-        };
-        Assets.ReadISOImage("./SC.DAT");
-        Assets.init(cdTreFiles);
-        Assets.intel_root_path = "..\\..\\DATA\\INTEL\\";
-        Assets.mission_root_path = "..\\..\\DATA\\MISSIONS\\";
-        Assets.object_root_path = "..\\..\\DATA\\OBJECTS\\";
-        Assets.sound_root_path = "..\\..\\DATA\\SOUND\\";
-        Assets.texture_root_path = "..\\..\\DATA\\TXM\\";
-        Assets.gameflow_root_path = "..\\..\\DATA\\GAMEFLOW\\";
-
-        Assets.gameflow_filename = Assets.gameflow_root_path+"GAMEFLO2.IFF";
-        Assets.optshps_filename = Assets.gameflow_root_path+"OPTSHPS.PAK";
-        Assets.optpals_filename = Assets.gameflow_root_path+"OPTPALS.PAK";
-        Assets.optfont_filename = Assets.gameflow_root_path+"OPTFONT.IFF";
-        Assets.navmap_filename = "..\\..\\DATA\\COCKPITS\\NAVMAP2.IFF";
-        Assets.conv_pak_filename = Assets.gameflow_root_path+"CONVSHPS.PAK";
-        Assets.option_filename = Assets.gameflow_root_path+"OPTIONS.IFF";
-        Assets.conv_data_filename = Assets.gameflow_root_path+"CONVDATA.IFF";
-        Assets.conv_pal_filename = Assets.gameflow_root_path+"CONVPALS.PAK";
-        Assets.txm_filename = Assets.texture_root_path+"TXMPACK.PAK";
-        Assets.acc_filename = Assets.texture_root_path+"ACCPACK.PAK";
-        Assets.convpak_filename = Assets.gameflow_root_path+"CONV2.PAK";
-        FontManager.init();
-        SCMouse::getInstance().init();
-        RSMixer::getInstance().init();
-        RSSound::getInstance().init();
-        ConvAssetManager::getInstance().init();
-        SCAnimationPlayer::registerType<DebugAnimationPlayer>();
-        SCAnimationPlayer *main = SCAnimationPlayer::create();
-        main->init();
-        main->pause = true;
-        GameEngine *Game = &GameEngine::instance();
-        Game->addActivity(main);
-    });
+    loader.startLoading(&DebugGame::loadMidGamesData);
 }
 
 void DebugGame::loadPacific() {
     Assets.SetBase("./assets");
     // Load all TREs and PAKs
-    
+
     std::vector<std::string> cdTreFiles = {
         "PACIFIC.DAT"
     };
@@ -438,30 +332,12 @@ void DebugGame::loadPacific() {
 void DebugGame::loadPacificConv() {
     Assets.SetBase("./assets");
     // Load all TREs and PAKs
-    
+
     std::vector<std::string> cdTreFiles = {
         "PACIFIC.DAT"
     };
     Assets.init(cdTreFiles);
-    Assets.intel_root_path = "..\\..\\DATA\\INTEL\\";
-    Assets.mission_root_path = "..\\..\\DATA\\MISSIONS\\";
-    Assets.object_root_path = "..\\..\\DATA\\OBJECTS\\";
-    Assets.sound_root_path = "..\\..\\DATA\\SOUND\\";
-    Assets.texture_root_path = "..\\..\\DATA\\TXM\\";
-    Assets.gameflow_root_path = "..\\..\\DATA\\GAMEFLOW\\";
-
-    Assets.gameflow_filename = Assets.gameflow_root_path+"GAMEFLOW.IFF";
-    Assets.optshps_filename = Assets.gameflow_root_path+"OPTSHPS.PAK";
-    Assets.optpals_filename = Assets.gameflow_root_path+"OPTPALS.PAK";
-    Assets.optfont_filename = Assets.gameflow_root_path+"OPTFONT.IFF";
-    Assets.navmap_filename = "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF";
-    Assets.conv_pak_filename = Assets.gameflow_root_path+"CONVSHPS.PAK";
-    Assets.option_filename = Assets.gameflow_root_path+"OPTIONS.IFF";
-    Assets.conv_data_filename = Assets.gameflow_root_path+"CONVDATA.IFF";
-    Assets.conv_pal_filename = Assets.gameflow_root_path+"CONVPALS.PAK";
-    Assets.txm_filename = Assets.texture_root_path+"TXMPACK.PAK";
-    Assets.acc_filename = Assets.texture_root_path+"ACCPACK.PAK";
-    Assets.convpak_filename = Assets.gameflow_root_path+"CONV.PAK";
+    Assets.setPaths("GAMEFLOW.IFF", "OPTIONS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
     RSMixer::getInstance().init();
     FontManager.init();
     SCRenderer::getInstance().init(1280,800);
@@ -472,15 +348,9 @@ void DebugGame::loadPacificConv() {
     SCGameFlow::registerType<DebugPSGameFlow>();
     SCGameFlow *main = SCGameFlow::create();
     SCState &GameState = SCState::getInstance();
-    GameState.Reset();
+    resetDebugPlayer();
     PSState::getInstance().Reset();
-    GameState.player_callsign = "Debug";
-    GameState.player_name = "Debug Player";
-    GameState.player_firstname = "Debug";
     GameState.current_mission = 1;
-    for (int i=0; i<256; i++) {
-        GameState.requierd_flags[i] = false;
-    }
     main->init();
     this->addActivity(main);
 }
@@ -488,30 +358,13 @@ void DebugGame::loadPacificConv() {
 void DebugGame::loadPacificMISN() {
     Assets.SetBase("./assets");
     // Load all TREs and PAKs
-    
+
     std::vector<std::string> cdTreFiles = {
-        "PACIFIC.DAT"
+        "PACIFIC.DAT",
+        "SPEECH.DAT"
     };
     Assets.init(cdTreFiles);
-    Assets.intel_root_path = "..\\..\\DATA\\INTEL\\";
-    Assets.mission_root_path = "..\\..\\DATA\\MISSIONS\\";
-    Assets.object_root_path = "..\\..\\DATA\\OBJECTS\\";
-    Assets.sound_root_path = "..\\..\\DATA\\SOUND\\";
-    Assets.texture_root_path = "..\\..\\DATA\\TXM\\";
-    Assets.gameflow_root_path = "..\\..\\DATA\\GAMEFLOW\\";
-
-    Assets.gameflow_filename = Assets.gameflow_root_path+"GAMEFLOW.IFF";
-    Assets.optshps_filename = Assets.gameflow_root_path+"OPTSHPS.PAK";
-    Assets.optpals_filename = Assets.gameflow_root_path+"OPTPALS.PAK";
-    Assets.optfont_filename = Assets.gameflow_root_path+"OPTFONT.IFF";
-    Assets.navmap_filename = "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF";
-    Assets.conv_pak_filename = Assets.gameflow_root_path+"CONVSHPS.PAK";
-    Assets.option_filename = Assets.gameflow_root_path+"OPTIONS.IFF";
-    Assets.conv_data_filename = Assets.gameflow_root_path+"CONVDATA.IFF";
-    Assets.conv_pal_filename = Assets.gameflow_root_path+"CONVPALS.PAK";
-    Assets.txm_filename = Assets.texture_root_path+"TXMPACK.PAK";
-    Assets.acc_filename = Assets.texture_root_path+"ACCPACK.PAK";
-    Assets.convpak_filename = Assets.gameflow_root_path+"CONV.PAK";
+    Assets.setPaths("GAMEFLOW.IFF", "OPTIONS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
     RSMixer::getInstance().init();
     FontManager.init();
     SCRenderer::getInstance().init(1280,800);
@@ -523,15 +376,9 @@ void DebugGame::loadPacificMISN() {
     SCStrike::registerType<DebugPacificStrikeMISN>();
     SCStrike *main = SCStrike::create();
     SCState &GameState = SCState::getInstance();
-    GameState.Reset();
+    resetDebugPlayer();
     PSState::getInstance().Reset();
-    GameState.player_callsign = "Debug";
-    GameState.player_name = "Debug Player";
-    GameState.player_firstname = "Debug";
     GameState.current_mission = 1;
-    for (int i=0; i<256; i++) {
-        GameState.requierd_flags[i] = false;
-    }
     main->init();
     main->setMission("PRLH-M1.IFF");
     this->addActivity(main);
@@ -540,7 +387,7 @@ void DebugGame::loadPacificMISN() {
 void DebugGame::loadWingsOfGlory() {
     Assets.SetBase("./assets");
     // Load all TREs and PAKs
-    
+
     std::vector<std::string> cdTreFiles = {
         "WOGDATA1.TRE",
         "WOGDATA2.TRE",

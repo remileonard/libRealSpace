@@ -278,6 +278,7 @@ public:
     void runFrame(void) override;
 
     virtual void setMission(char const *missionName);
+    virtual void placePlayer();
     virtual void firePrimary();
     virtual void selectNextWeapon();
     virtual SCMission *createMission(char const *missionName);

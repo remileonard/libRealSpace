@@ -10,8 +10,6 @@
 #include "../strike_commander/precomp.h"
 
 class TOKillBoardScene : public KillBoardScene {
-private:
-    static bool moreKills(const std::pair<uint8_t, std::unordered_map<uint8_t, int16_t>> &a, const std::pair<uint8_t, std::unordered_map<uint8_t, int16_t>> &b);
 public:
     TOKillBoardScene(PakArchive *optShps, PakArchive *optPals) : KillBoardScene(optShps, optPals) {};
     void Render() override;

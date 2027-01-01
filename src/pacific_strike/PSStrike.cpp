@@ -2,6 +2,7 @@
 #include "PSVirtualCockpit.h"
 #include "PSFlightOptions.h"
 #include "PSPlane.h"
+#include "PSArea.h"
 #include "PSState.h"
 #include "PSEntity.h"
 #include "PSMissionActors.h"
@@ -24,7 +25,6 @@ void PSStrike::setMission(char const *missionName) {
     Mixer.stopMusic();
     this->manned_turret = nullptr;
     SCStrike::setMission(missionName);
-    this->placePlayerOnGround();
     this->selectFirstWeapon();
     this->current_mission->startMusic();
     printf("PSStrike: mission %s, musique %d\n", missionName, this->current_mission->mission->mission_data.tune + 1);
@@ -67,12 +67,39 @@ void PSStrike::refreshFlightSettings() {
     this->victim_view = state.flightOption(PSState::OPTION_VICTIM_CAMERA, false) != 0;
     this->auto_switching = state.flightOption(PSState::OPTION_AUTO_CAMERA_SWITCH, false) != 0;
     this->terrain_in_gun_camera = true;
+    this->refreshGraphicSettings();
     printf("CAMERA: Pacific Strike, victime %d, arme %d, retour automatique %d\n", this->victim_view, this->weapon_camera, this->auto_switching);
     PSMission *mission = dynamic_cast<PSMission *>(this->current_mission);
     if (mission != nullptr && mission->applyFlightOptions()) {
         this->stopAllSounds("reglages audio");
     }
     printf("PSStrike: reglages appliques, modele de vol %d, IA ennemie %d, munitions illimitees %d, atterrissage facile %d, armes visibles %d\n", flight_model, enemy_ai, this->player_plane->infinite_ammo, easy_landings, this->current_mission->show_weapons);
+}
+
+void PSStrike::refreshGraphicSettings() {
+    static const std::map<int, int> VIEW_DISTANCES = {
+        {0, 160000},
+        {1, 100000},
+        {2, 40000}
+    };
+    PSState &state = PSState::getInstance();
+    SCRenderer &renderer = SCRenderer::getInstance();
+    int distance = state.flightOption(PSState::OPTION_TERRAIN_DISTANCE, true);
+    if (VIEW_DISTANCES.count(distance) == 0) {
+        distance = 0;
+    }
+    renderer.show_textured = state.flightOption(PSState::OPTION_OBJECT_TEXTURES, false) != 0;
+    renderer.object_gouraud = state.flightOption(PSState::OPTION_OBJECT_SHADING, false) != 0;
+    renderer.lodLevel = state.flightOption(PSState::OPTION_OBJECT_DETAIL, true);
+    renderer.max_view_distance = VIEW_DISTANCES.at(distance);
+    renderer.resetCameraPerspective();
+    PSArea *map = dynamic_cast<PSArea *>(this->current_mission->area);
+    if (map != nullptr) {
+        map->sky_texture = state.flightOption(PSState::OPTION_SKY_TEXTURE, false) != 0;
+        map->water_texture = state.flightOption(PSState::OPTION_WATER_TEXTURE, false) != 0;
+        printf("PSStrike: ciel texture %d, mer texturee %d\n", map->sky_texture, map->water_texture);
+    }
+    printf("PSStrike: textures des objets %d, degrade %d, niveau de detail le plus fin %d, distance de vue %d m\n", renderer.show_textured, renderer.object_gouraud, renderer.lodLevel, renderer.max_view_distance);
 }
 
 void PSStrike::keyInfiniteAmmoToggle() {
@@ -432,6 +459,20 @@ void PSStrike::afterCameraPlaced() {
     this->camera->lookAt(&aim, &up);
 }
 
+void PSStrike::renderWorld() {
+    SCStrike::renderWorld();
+    this->renderLandingOfficers();
+}
+
+void PSStrike::renderLandingOfficers() {
+    for (auto actor : this->current_mission->actors) {
+        PSMissionActorsShip *ship = dynamic_cast<PSMissionActorsShip *>(actor);
+        if (ship != nullptr && ship->officer != nullptr) {
+            ship->officer->render();
+        }
+    }
+}
+
 void PSStrike::afterCockpitSceneRendered() {
     PSCockpitDef *seat = static_cast<PSCockpit *>(this->cockpit)->gunnerSeat();
     if (this->manned_turret == nullptr || seat == nullptr || seat->REAL.OBJS == nullptr) {
@@ -476,8 +517,27 @@ void PSStrike::keySpecKey1() {
     this->weapon_camera = this->toggleCamera(PSState::OPTION_WEAPON_CAMERA, "Weapon Camera");
 }
 
+bool PSStrike::isPilotSeatView() {
+    switch (this->camera_mode) {
+    case View::FRONT:
+    case View::RIGHT:
+    case View::LEFT:
+    case View::REAR:
+    case View::REAL:
+    case View::EYE_ON_TARGET:
+    case View::CONTROLLER_LOOK:
+        return true;
+    default:
+        return false;
+    }
+}
+
 void PSStrike::afterInput() {
     SCStrike::afterInput();
+    PSMission *mission = dynamic_cast<PSMission *>(this->current_mission);
+    if (mission != nullptr) {
+        mission->pilot_seat_view = this->isPilotSeatView();
+    }
     if (this->manned_turret != nullptr) {
         if (this->camera_mode != View::FRONT || this->isPlayerKilled() || this->player_plane->ejected) {
             this->leaveTurret();
@@ -494,21 +554,25 @@ void PSStrike::afterInput() {
     }
 }
 
-// Joueur parti à l'arrêt (vitesse 0 dans son PART) : posé sur le sol sous lui, pont d'un porte-avions compris, train
-// sorti et manette à 0. SCStrike::setMission ne connaît que le terrain et le fait partir en vol.
-void PSStrike::placePlayerOnGround() {
+// Joueur à l'arrêt (vitesse 0 dans son PART) : les scènes de départ placent d'abord les navires, puis l'avion est posé sur
+// le sol sous lui, pont d'un porte-avions compris, train sorti et manette à 0. Les autres départs sont ceux de SCStrike.
+void PSStrike::placePlayer() {
     MISN_PART *part = this->current_mission->player->object;
     if (part->speed != 0) {
+        SCStrike::placePlayer();
         return;
     }
-    float ground = this->area->getY(this->player_plane->x, this->player_plane->z);
-    printf("PSStrike: joueur a l'arret, altitude %.1f, sol %.1f\n", this->player_plane->y, ground);
-    if (fabsf(ground - this->player_plane->y) > 10.0f) {
+    MessageBus::getInstance().processEvents();
+    float rest = this->area->getY(this->player_plane->x, this->player_plane->z) + this->player_plane->ground_clearance;
+    if (fabsf(rest - this->player_plane->y) > 10.0f) {
+        printf("PSStrike: joueur a l'arret, altitude %.1f, trop loin du sol %.1f : depart en vol\n", this->player_plane->y, rest);
+        SCStrike::placePlayer();
         return;
     }
-    this->player_plane->y = ground;
-    part->position.y = ground;
-    this->new_position.y = ground;
+    printf("PSStrike: joueur pose a l'arret, altitude du fichier %.1f, altitude posee %.1f\n", this->player_plane->y, rest);
+    this->player_plane->y = rest;
+    part->position.y = rest;
+    this->new_position.y = rest;
     this->player_plane->on_ground = true;
     this->player_plane->SetThrottle(0);
     this->player_plane->vz = 0;

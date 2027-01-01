@@ -19,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -291,6 +292,8 @@ private:
         r4::assets::Primitive primitive = r4::assets::Primitive::TRIANGLES;
         int order = 0;
         bool lit = false;
+        using SortKey = std::tuple<int, uint32_t, int, bool, bool, bool, int, bool>;
+        SortKey sortKey() const;
         bool operator<(const BatchKey &o) const;
     };
     // the camera, the viewport and the target of a pass
@@ -337,12 +340,22 @@ private:
     std::shared_ptr<r4::render::MaterialInstance> materialOf(const BatchKey &key);
     std::shared_ptr<r4::render::GpuMesh> streamMesh(const BatchKey &key, const std::vector<r4::assets::Vertex> &vertices);
     r4::scene::NodePtr sky();
+    static BatchKey cloudPlaneKey(r4::gpu::TextureHandle texture);
+    void useCloudPlane(RSArea *area);
+    void loadCloudPlane(RSImage *tile);
+    void makeCloudPlaneMaterial();
+    void addCloudPlane(r4::Vec3 eye);
+    void findSeaMaterial();
+    void applySeaTexture(float eyeHeight);
     void clearFrame(bool color, bool depth, r4::Vec3 rgb);
     r4::Vec3 clearColor() const;
     r4::scene::NodePtr makeForests(RSArea *area, size_t &trees);
     r4::scene::NodePtr makeClouds(RSArea *area);
+    r4::Vec3 cloudShade(r4::Vec3 normal) const;
     void addStats(const r4::render::RenderStats &s);
     std::shared_ptr<r4::assets::Model> convert(RSEntity *object);
+    // the model of missing[index] in models[index]: the work of a thread of preloadModels
+    void convertMissing(const std::vector<RSEntity *> &missing, std::vector<std::shared_ptr<r4::assets::Model>> &models, size_t index);
     r4::scene::NodePtr upload(RSEntity *object, const std::shared_ptr<r4::assets::Model> &model);
     r4::scene::NodePtr stillModelOf(RSEntity *object);
     r4bridge::Lighting objectLighting() const;
@@ -363,6 +376,15 @@ private:
     r4::gpu::TextureHandle plainTexture(uint32_t rgba);
     void registerObjectTextures(r4::scene::Node &node, const r4::assets::Model &model);
     void applyObjectTextures();
+    struct ObjectDetail {
+        std::weak_ptr<r4::scene::LOD> node;
+        std::vector<float> ranges;
+    };
+    std::vector<ObjectDetail> objectDetails_;
+    int objectsDetail_ = 0;
+    void registerObjectDetails(const r4::scene::NodePtr &node);
+    void applyObjectDetail();
+    void limitDetail(const ObjectDetail &entry);
     void dropDeadModels();
     // a Switch for each entity that has a model in ./assets/DATA/OBJECTS: child 0 the model of the game, child 1 the other
     std::vector<std::weak_ptr<r4::scene::Switch>> replacements_;
@@ -413,6 +435,14 @@ private:
     std::map<BatchKey, Stream> streams_;
     bool skyShown_ = false;
     r4::scene::NodePtr sky_;
+    bool skyBehind_ = false;
+    bool cloudPlaneShown_ = false;
+    r4::gpu::TextureHandle cloudPlaneTexture_;
+    std::shared_ptr<r4::render::MaterialInstance> seaMaterial_;
+    r4::gpu::TextureHandle seaTexture_;
+    r4::gpu::TextureHandle seaPlain_;
+    bool seaTextured_ = true;
+    bool seaTraced_ = true;
     bool sunShown_ = false;
     r4::scene::NodePtr sun_;
     r4::gpu::TextureHandle sunTexture_;

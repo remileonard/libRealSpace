@@ -49,5 +49,4 @@ private:
     void DecodeBlocks(uint8_t *src, size_t size, int firstRow);
     void DrawRows(uint8_t *src, size_t size);
     void CopyRows(const uint8_t *src, size_t size, int firstRow);
-    uint8_t DarkestColor(void) const;
 };

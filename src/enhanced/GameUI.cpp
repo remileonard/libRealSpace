@@ -97,8 +97,8 @@ bool GameUI::init() {
     this->light = this->plate[(size_t)1 * this->plateW + this->plateW / 2];
     this->dark = this->plate[(size_t)(this->plateH - 2) * this->plateW + this->plateW / 2];
     this->body = this->plate[(size_t)(this->plateH / 2) * this->plateW + this->plateW / 2];
-    this->onBody = this->nearestColor(96, 168, 96);
-    this->onHover = this->nearestColor(128, 200, 128);
+    this->onBody = this->palette->nearestColor(96, 168, 96, 255);
+    this->onHover = this->palette->nearestColor(128, 200, 128, 255);
     this->picture = new FrameBuffer(UI_W, UI_H);
     this->ready = true;
     printf("[enhanced] game UI: board %dx%d, shades light %d body %d dark %d\n", this->plateW, this->plateH, this->light,
@@ -112,7 +112,7 @@ void GameUI::begin(float mouseX, float mouseY, float logicalWidth, float logical
     this->scale = (std::max)(1.0f, this->viewH * SCREEN_FRACTION / (float)UI_H);
     this->originX = std::floor((this->viewW - (float)UI_W * this->scale) * 0.5f);
     this->originY = std::floor((this->viewH - (float)UI_H * this->scale) * 0.5f);
-    this->cursorX = mouseX * this->viewW / (std::max)(1.0f, logicalWidth);
+    this->cursorX = mouseX * (float)ScreenImage::windowWidth() / (std::max)(1.0f, logicalWidth) - (float)ScreenImage::screenX();
     this->cursorY = mouseY * this->viewH / (std::max)(1.0f, logicalHeight);
     this->mouseX = (int)std::floor((this->cursorX - this->originX) / this->scale);
     this->mouseY = (int)std::floor((this->cursorY - this->originY) / this->scale);
@@ -200,23 +200,6 @@ void GameUI::label(const char *text, int centerX, int y, int scale) {
             }
         }
     }
-}
-
-uint8_t GameUI::nearestColor(int r, int g, int b) const {
-    int best = 0;
-    int bestDistance = 1 << 30;
-    for (int i = 0; i < 255; i++) {
-        const Texel &c = this->palette->colors[i];
-        const int dr = (int)c.r - r;
-        const int dg = (int)c.g - g;
-        const int db = (int)c.b - b;
-        const int distance = dr * dr + dg * dg + db * db;
-        if (distance < bestDistance) {
-            bestDistance = distance;
-            best = i;
-        }
-    }
-    return (uint8_t)best;
 }
 
 // raised bevel; pressed = sunken

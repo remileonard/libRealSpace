@@ -63,6 +63,11 @@ public:
         std::printf("\n");
     }
 
+    static void dumpAndSend(const Send &send, const std::vector<uint8_t> &m) {
+        dumpSysex(m);
+        send(m);
+    }
+
     // Control change status/d1/d2 of the tune: returns true when it was a reverb controller and the SysEx was sent
     // instead (mode 0..3, time 0..7, level 0..7).
     static bool reverbControl(int status, int d1, int d2, const Send &sendSysex) {
@@ -72,21 +77,16 @@ public:
         static const int maxValue[3] = { 3, 7, 7 };
         const uint8_t value = (uint8_t)(std::min)(d2 & 0x7F, maxValue[d1 - 61]);
         const std::vector<uint8_t> m = message(0x10, 1 + (d1 - 61), &value, 1); // 10 00 01 / 02 / 03
-        dumpSysex(m);
-        sendSysex(m);
+        dumpAndSend(sendSysex, m);
         return true;
     }
 
     // Loads the percussion timbres and writes the rhythm setup table, once. Returns false while the library
     // is not there or does not have all percussion timbres.
-    bool programAll(const SCTimbreLibrary *lib, const Send &sendRaw) {
+    bool programAll(const SCTimbreLibrary *lib, const Send &send) {
         if (done || lib == nullptr || !lib->loaded()) {
             return false;
         }
-        const Send send = [&](const std::vector<uint8_t> &m) {
-            dumpSysex(m);
-            sendRaw(m);
-        };
         const uint8_t *rec[PERCUSSION_COUNT];
         for (int i = 0; i < PERCUSSION_COUNT; i++) {
             rec[i] = lib->find(PERCUSSION_BANK, PERCUSSION_PATCH[i]);
@@ -99,18 +99,18 @@ public:
         for (int i = 0; i < PERCUSSION_COUNT; i++) {
             const uint8_t *t = rec[i] + 2;
             for (int k = 0; k < 5; k++) {
-                send(message(0x08, i * 256 + pos[k], t + pos[k], (size_t)len[k]));
+                dumpAndSend(send, message(0x08, i * 256 + pos[k], t + pos[k], (size_t)len[k]));
             }
             const uint8_t patch[2] = { 0x02, (uint8_t)i }; // timbre group memory, number = slot
-            send(message(0x05, PERCUSSION_PATCH[i] * 8, patch, 2));
+            dumpAndSend(send, message(0x05, PERCUSSION_PATCH[i] * 8, patch, 2));
         }
         for (const Entry &e : TABLE) {
             const uint8_t data[4] = { e.timbre, e.level, e.pan, e.reverb };
-            send(message(0x03, keyOffset(e.key), data, 4));
+            dumpAndSend(send, message(0x03, keyOffset(e.key), data, 4));
         }
         // key 33: only the timbre byte (slot 13, Pushy), level, pan and reverb stay as the MT-32 has them
         const uint8_t key33 = 13;
-        send(message(0x03, keyOffset(33), &key33, 1));
+        dumpAndSend(send, message(0x03, keyOffset(33), &key33, 1));
         done = true;
         std::printf("[mt32] rhythm setup: %d percussion timbres in memory slots 0..%d, %d rhythm keys\n", PERCUSSION_COUNT,
                     PERCUSSION_COUNT - 1, (int)(sizeof TABLE / sizeof TABLE[0]) + 1);

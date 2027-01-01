@@ -23,6 +23,7 @@ public:
 protected:
     void initTextures() override;
     void displayBuffer(uint32_t *buffer, int bufferWidth, int bufferHeight) override;
+    void displaySideImages(int gameX, int gameWidth) override;
 
 private:
     void makeOverlays();
@@ -30,7 +31,11 @@ private:
     std::unique_ptr<r4::render::Overlay> screen_;
     std::unique_ptr<r4::render::Overlay> leftBand_;
     std::unique_ptr<r4::render::Overlay> rightBand_;
+    std::unique_ptr<r4::render::Overlay> leftSide_;
+    std::unique_ptr<r4::render::Overlay> rightSide_;
     r4::raster::Surface image_;
+    r4::raster::Surface leftSideSurface_;
+    r4::raster::Surface rightSideSurface_;
     r4::raster::Surface leftEdge_;
     r4::raster::Surface rightEdge_;
 };

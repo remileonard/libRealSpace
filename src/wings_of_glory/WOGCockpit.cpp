@@ -15,6 +15,7 @@ void WOGCockpit::init() {
     this->palette = *palette.GetColorPalette();
     this->cockpit = nullptr;
     this->wog_cockpit = nullptr;
+    this->view_sides.clear();
     if (this->player_plane == nullptr || this->player_plane->object->entity == nullptr) {
         return;
     }
@@ -28,6 +29,10 @@ void WOGCockpit::init() {
     this->wog_cockpit = new WOGCockpitDef();
     this->wog_cockpit->InitFromRam(cockpit_def->data, cockpit_def->size);
     this->cockpit = this->wog_cockpit;
+    this->buildViewSides(name, CockpitFace::CP_FRONT);
+    this->buildViewSides(name, CockpitFace::CP_REAR);
+    this->buildViewSides(name, CockpitFace::CP_LEFT);
+    this->buildViewSides(name, CockpitFace::CP_RIGHT);
     this->debug_framebuffer = new FrameBuffer(320, 200);
     this->comm_framebuffer = new FrameBuffer(320, 13);
     printf("WOGCockpit: %s charge, %zu vues, %zu instruments\n", name.c_str(), this->wog_cockpit->views.size(), this->wog_cockpit->instruments.size());
@@ -37,17 +42,44 @@ WOGCockpitDef *WOGCockpit::definition() {
     return this->wog_cockpit;
 }
 
-// vues du chunk INFO : 0 devant, 1 arrière (180), 2 à gauche (-90), 3 à droite (90)
+// vues du chunk INFO : 0 devant, 1 arrière (180), 2 à droite, 3 à gauche
 size_t WOGCockpit::viewIndex(CockpitFace face) {
     switch (face) {
     case CockpitFace::CP_REAR:
         return 1;
-    case CockpitFace::CP_LEFT:
-        return 2;
     case CockpitFace::CP_RIGHT:
+        return 2;
+    case CockpitFace::CP_LEFT:
         return 3;
     default:
         return 0;
+    }
+}
+
+// images de la vue, tête droite : vue 1, images 0, 1 et 8 ; vues 2 et 3, images 0 et 1 (tranches d'angle de Cockpit_DrawPanel_50034)
+std::vector<RLEShape *> WOGCockpit::viewShapes(size_t view) {
+    std::vector<size_t> images;
+    images.push_back(0);
+    if (view != 0) {
+        images.push_back(1);
+    }
+    if (view == 1) {
+        images.push_back(8);
+    }
+    std::vector<RLEShape *> shapes;
+    for (size_t image : images) {
+        RLEShape *shape = this->wog_cockpit->viewImage(view, image);
+        if (shape != nullptr) {
+            shapes.push_back(shape);
+        }
+    }
+    return shapes;
+}
+
+void WOGCockpit::buildViewSides(const std::string &name, CockpitFace face) {
+    size_t view = this->viewIndex(face);
+    if (!this->view_sides[view].build(name, face, this->viewShapes(view))) {
+        this->view_sides.erase(view);
     }
 }
 
@@ -227,13 +259,12 @@ void WOGCockpit::Render(CockpitFace face) {
     if (this->wog_cockpit != nullptr) {
         this->updateTachometer();
         size_t view = this->viewIndex(face);
-        this->drawImage(fb, this->wog_cockpit->viewImage(view, 0), 0, 0);
-        // tête droite : vue 1, images 1 et 8 ; vues 2 et 3, image 1 (tranches d'angle de Cockpit_DrawPanel_50034)
-        if (view == 1) {
-            this->drawImage(fb, this->wog_cockpit->viewImage(view, 1), 0, 0);
-            this->drawImage(fb, this->wog_cockpit->viewImage(view, 8), 0, 0);
-        } else if (view == 2 || view == 3) {
-            this->drawImage(fb, this->wog_cockpit->viewImage(view, 1), 0, 0);
+        for (RLEShape *shape : this->viewShapes(view)) {
+            this->drawImage(fb, shape, 0, 0);
+        }
+        auto sides = this->view_sides.find(view);
+        if (sides != this->view_sides.end()) {
+            VGA.setSideImages(sides->second.leftImage(), sides->second.rightImage());
         }
         if (view == 0) {
             this->drawGunFlame(fb);
@@ -250,6 +281,7 @@ void WOGCockpit::Render(CockpitFace face) {
         Mouse.draw();
     }
     VGA.vSync();
+    VGA.setSideImages(nullptr, nullptr);
     VGA.upscale = upscale;
     VGA.wide_screen = wide_screen;
 }
