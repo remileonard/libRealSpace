@@ -7,6 +7,7 @@
 #include "WOGConvPlayer.h"
 #include "WOGGameFlowParser.h"
 #include "WOGScene.h"
+#include "WOGShot.h"
 
 WOGGameFlow::WOGGameFlow() {
     this->initInstructions();
@@ -48,6 +49,9 @@ void WOGGameFlow::autoSave(void) {
 
 void WOGGameFlow::flyMission(uint8_t missionid) {
     WOGGameState.flight_from_gameflow = true;
+    VGA.activate();
+    VGA.vSync();
+    RSScreen::instance().refresh();
     SCStrike *fly = SCStrike::create();
     fly->init();
     fly->player_loadout = false;
@@ -207,6 +211,55 @@ int WOGGameFlow::midgame11Variant() {
     return variant;
 }
 
+void WOGGameFlow::queueNewspaper(int16_t page) {
+    WOGShot *shot = WOGShot::create();
+    shot->init();
+    shot->loadArchive("MIDGAM08.PAK");
+    shot->loadPalette(0);
+    for (size_t entry = 1; entry <= 6; entry++) {
+        shot->addImages(entry);
+    }
+    shot->setHeldImage((size_t)page + 7, 150);
+    shot->setTicksPerImage(6);
+    shot->setTune(8);
+    shot->setFadeOut(true);
+    this->pending_activities.push(shot);
+}
+
+void WOGGameFlow::queuePlaneImage(const std::string &archive, uint8_t tune, uint32_t ticks) {
+    size_t variant = (size_t)this->planeVariant();
+    WOGShot *shot = WOGShot::create();
+    shot->init();
+    shot->loadArchive(archive);
+    shot->loadPalette(2 * variant);
+    shot->setHeldImage(2 * variant + 1, ticks);
+    shot->setTune(tune);
+    shot->setFadeIn(true);
+    shot->setFadeOut(true);
+    this->pending_activities.push(shot);
+}
+
+void WOGGameFlow::queuePlaneAnimation() {
+    size_t variant = (size_t)this->planeVariant();
+    WOGShot *shot = WOGShot::create();
+    shot->init();
+    shot->loadArchive("MIDGAM12.PAK");
+    shot->loadPalette(2 * variant);
+    shot->addImages(2 * variant + 1);
+    shot->setTicksPerImage(11);
+    shot->setTune(0);
+    this->pending_activities.push(shot);
+}
+
+void WOGGameFlow::queueDeparture() {
+    WOGDepartureShot *shot = WOGDepartureShot::create();
+    shot->init();
+    shot->setVariant(this->midgame11Variant());
+    shot->setTicksPerImage(6);
+    shot->setTune(0);
+    this->pending_activities.push(shot);
+}
+
 void WOGGameFlow::playWOGMidgame(uint8_t number, int16_t reg) {
     bool var271 = WOGGameState.getVariable(271) != 0;
     bool captain = WOGGameState.rank == "Captain";
@@ -254,10 +307,10 @@ void WOGGameFlow::playWOGMidgame(uint8_t number, int16_t reg) {
         break;
     case 8:
         printf("WOG GAMEFLOW: cinematique 8, page du registre %d\n", reg);
-        this->queueMidgameFile("WOG_MID_08_" + std::to_string(reg) + ".IFF");
+        this->queueNewspaper(reg);
         break;
     case 9:
-        this->queueMidgameFile("WOG_MID_09_" + std::to_string(this->planeVariant()) + ".IFF");
+        this->queuePlaneImage("MIDGAM09.PAK", 5, 150);
         break;
     case 10:
         this->queueMidgameFile("WOG_MID_10_A.IFF");
@@ -265,13 +318,13 @@ void WOGGameFlow::playWOGMidgame(uint8_t number, int16_t reg) {
         this->queueMidgameFile("WOG_MID_10_B.IFF");
         break;
     case 11:
-        this->queueMidgameFile("WOG_MID_11_" + std::to_string(this->midgame11Variant()) + ".IFF");
+        this->queueDeparture();
         break;
     case 12:
-        this->queueMidgameFile("WOG_MID_12_" + std::to_string(this->planeVariant()) + ".IFF");
+        this->queuePlaneAnimation();
         break;
     case 13:
-        this->queueMidgameFile("WOG_MID_13_" + std::to_string(this->planeVariant()) + ".IFF");
+        this->queuePlaneImage("MIDGAM13.PAK", 7, 200);
         break;
     case 14: {
         uint16_t conv = var271 ? 274 : 275;

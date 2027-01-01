@@ -76,6 +76,10 @@ protected:
     void playWOGConv(uint16_t convId);
     void playWOGMidgame(uint8_t number, int16_t reg);
     void queueMidgameFile(const std::string &name);
+    void queueNewspaper(int16_t page);
+    void queuePlaneImage(const std::string &archive, uint8_t tune, uint32_t ticks);
+    void queuePlaneAnimation();
+    void queueDeparture();
     void startMidgameMusic(uint8_t tune);
     int planeVariant();
     int midgame11Variant();
