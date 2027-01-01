@@ -74,6 +74,7 @@ void PSState::clearPlans() {
     this->launch_plan = PSLaunchPlan();
     this->flight_plan.reset();
     this->original_plan.reset();
+    this->instant_plan.reset();
     this->setFlag(FLAG_MISSION_EDITED, 0);
 }
 

@@ -597,6 +597,10 @@ void PSMission::loadMission() {
     if (launched) {
         launch_plan.applyTo(parser);
     }
+    const std::optional<PSInstantPlan> &instant_plan = PSState::getInstance().instant_plan;
+    if (instant_plan.has_value() && instant_plan->mission_name == this->mission_name) {
+        instant_plan->applyTo(parser);
+    }
 
     TreEntry *intel_tre = Assets.GetEntryByName(Assets.intel_root_path + "INTEL.IFF");
     if (intel_tre != nullptr) {

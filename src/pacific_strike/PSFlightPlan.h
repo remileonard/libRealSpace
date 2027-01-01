@@ -54,28 +54,29 @@ public:
     int leader_flight{ 0 };
 
     PSFlightPlan(const PSStringParser &strings);
+    virtual ~PSFlightPlan() = default;
     void setup(PSMissionParser *mission);
     void open();
     void takePlanes();
 
     void nextFlight();
     void previousFlight();
-    void nextAircraft();
-    void previousAircraft();
-    void addPlane();
-    void removePlane();
-    void nextPilot(int slot);
-    void previousPilot(int slot);
+    virtual void nextAircraft();
+    virtual void previousAircraft();
+    virtual void addPlane();
+    virtual void removePlane();
+    virtual void nextPilot(int slot);
+    virtual void previousPilot(int slot);
     void nextMission();
     void previousMission();
-    void clear();
+    virtual void clear();
     void restore(const PSFlightPlan &source);
 
     const Flight &currentFlight() const;
     std::string aircraftName() const;
     std::string missionName() const;
     std::string pilotName(int slot) const;
-    int planesInReserve() const;
+    virtual int planesInReserve() const;
     int planesAllocated() const;
 
     void setMissionFlags() const;
@@ -84,7 +85,7 @@ public:
     void write(ByteWriter &writer) const;
     void read(ByteStream &stream);
 
-private:
+protected:
     static constexpr size_t TEXT_LENGTH = 20;
     static constexpr size_t MISSION_TEXT_LENGTH = 9;
     std::vector<std::string> aircraft_names;
@@ -96,20 +97,20 @@ private:
     std::array<bool, MISSION_TYPE_COUNT> usable_missions{};
     std::array<bool, PILOT_CHOICE_COUNT> free_pilots{};
 
-    void reset();
+    virtual void reset();
     void refreshPilots();
     void refreshAircraft();
-    void refreshMissions(int aircraft);
-    void refreshLocks();
+    virtual void refreshMissions(int aircraft);
+    virtual void refreshLocks();
     void togglePilot(int pilot);
     int freePilotCount() const;
     int findPilot(const std::string &name) const;
     int chooseMission(int kind, int aircraft);
     bool aircraftUsable(int aircraft) const;
-    void stepFlight(int step);
+    virtual void stepFlight(int step);
     void returnPlanes();
     std::vector<int> launchOrder() const;
-    std::string loadFile(const Flight &flight) const;
+    virtual std::string loadFile(const Flight &flight) const;
     static uint16_t reserveVariable(int aircraft);
     static int wingmanKind(int mission_type);
 };

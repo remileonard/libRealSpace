@@ -18,6 +18,11 @@ void PSStringParser::parseSTRN(uint8_t *data, size_t size) {
     handlers["MISN"] = std::bind(&PSStringParser::parseSTRN_MISN, this, std::placeholders::_1, std::placeholders::_2);
     handlers["PILT"] = std::bind(&PSStringParser::parseSTRN_PILT, this, std::placeholders::_1, std::placeholders::_2);
     handlers["WEAP"] = std::bind(&PSStringParser::parseSTRN_WEAP, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["JPFN"] = std::bind(&PSStringParser::parseSTRN_JPFN, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["JPLN"] = std::bind(&PSStringParser::parseSTRN_JPLN, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["JWPN"] = std::bind(&PSStringParser::parseSTRN_JWPN, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["JOBJ"] = std::bind(&PSStringParser::parseSTRN_JOBJ, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["JPIL"] = std::bind(&PSStringParser::parseSTRN_JPIL, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 
@@ -58,4 +63,24 @@ void PSStringParser::parseSTRN_PILT(uint8_t *data, size_t size) {
 
 void PSStringParser::parseSTRN_WEAP(uint8_t *data, size_t size) {
     PSStringParser::readTexts(data, size, SHORT_NAME_LENGTH, this->load_names);
+}
+
+void PSStringParser::parseSTRN_JPFN(uint8_t *data, size_t size) {
+    PSStringParser::readTexts(data, size, SHORT_NAME_LENGTH, this->japanese_planes);
+}
+
+void PSStringParser::parseSTRN_JPLN(uint8_t *data, size_t size) {
+    PSStringParser::readTexts(data, size, TEXT_LENGTH, this->japanese_names);
+}
+
+void PSStringParser::parseSTRN_JWPN(uint8_t *data, size_t size) {
+    PSStringParser::readTexts(data, size, SHORT_NAME_LENGTH, this->japanese_loads);
+}
+
+void PSStringParser::parseSTRN_JOBJ(uint8_t *data, size_t size) {
+    PSStringParser::readTexts(data, size, TEXT_LENGTH, this->enemy_jobs);
+}
+
+void PSStringParser::parseSTRN_JPIL(uint8_t *data, size_t size) {
+    PSStringParser::readTexts(data, size, TEXT_LENGTH, this->enemy_ranks);
 }

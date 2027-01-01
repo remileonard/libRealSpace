@@ -7,6 +7,8 @@
 
 #include "PSInstantAction.h"
 #include "PSMenuKeys.h"
+#include "PSMissionEditorShot.h"
+#include "PSState.h"
 #include "PSStrike.h"
 
 // Fenêtre du choix des cibles (88, 35) et du choix de l'avion (60, 30) : boutons et textes placés par rapport à son
@@ -37,6 +39,12 @@ PSInstantAction::PSInstantAction() {
 }
 
 PSInstantAction::~PSInstantAction() {
+    this->buttons.clear();
+    for (auto &group : this->screen_buttons) {
+        for (SCButton *button : group.second) {
+            delete button;
+        }
+    }
 }
 
 void PSInstantAction::loadPalette(VGAPalette &target, int entry) {
@@ -49,36 +57,11 @@ void PSInstantAction::loadPalette(VGAPalette &target, int entry) {
     target.ReadPatch(&paletteReader);
 }
 
-// Noms des avions : chunks PLAN puis JPLN du FORM STRN de GAMEFLOW\STRING.IFF, 20 octets par nom, rangés l'un à la
-// suite de l'autre (Strings_Get_CA536).
 void PSInstantAction::loadPlaneNames(void) {
-    this->plane_names.clear();
-    TreEntry *stringsEntry = Assets.GetEntryByName(Assets.gameflow_root_path + "STRING.IFF");
-    if (stringsEntry == nullptr || stringsEntry->size < 12) {
-        return;
-    }
-    const char *chunks[2] = {
-        "PLAN",
-        "JPLN"
-    };
-    for (int c = 0; c < 2; c++) {
-        size_t offset = 12;
-        while (offset + 8 <= stringsEntry->size) {
-            uint8_t *chunk = stringsEntry->data + offset;
-            uint32_t size = ((uint32_t)chunk[4] << 24) | ((uint32_t)chunk[5] << 16) | ((uint32_t)chunk[6] << 8) |
-                            (uint32_t)chunk[7];
-            if (memcmp(chunk, chunks[c], 4) == 0) {
-                for (uint32_t name = 0; name + 20 <= size; name += 20) {
-                    char text[21];
-                    memcpy(text, chunk + 8 + name, 20);
-                    text[20] = '\0';
-                    this->plane_names.push_back(std::string(text));
-                }
-                break;
-            }
-            offset += 8 + size + (size & 1);
-        }
-    }
+    TreEntry *entry = Assets.GetEntryByName(Assets.gameflow_root_path + "STRING.IFF");
+    this->strings.InitFromRam(entry->data, entry->size);
+    this->plane_names = this->strings.aircraft_names;
+    this->plane_names.insert(this->plane_names.end(), this->strings.japanese_names.begin(), this->strings.japanese_names.end());
 }
 
 void PSInstantAction::init(void) {
@@ -87,17 +70,19 @@ void PSInstantAction::init(void) {
     shapes.InitFromRAM("OPTSHPS.PAK", shapesEntry->data, shapesEntry->size);
     loadImage(this->panels, shapes, 137, 0, 0, 0);
     loadImage(this->targets_box, shapes, 139, 0, TARGETS_X, TARGETS_Y);
-    loadImage(this->targets_usa, shapes, 139, 1, 163, 69);
-    loadImage(this->targets_japan, shapes, 139, 2, 113, 69);
     loadImage(this->menu_background, shapes, 85, 0, 0, 0);
     loadImage(this->menu_panel, shapes, 86, 0, PLANE_X, PLANE_Y);
+    this->createButtons();
+    std::vector<SCButton *> &targets = this->screen_buttons[SCREEN_TARGETS];
+    loadImage(targets[0]->appearance[SCButton::APR_DOWN], shapes, 139, 1, 163, 69);
+    loadImage(targets[1]->appearance[SCButton::APR_DOWN], shapes, 139, 2, 113, 69);
 
     TreEntry *saveLoadEntry = Assets.GetEntryByName(Assets.gameflow_root_path + "SAVELOAD.PAK");
     if (saveLoadEntry != nullptr) {
         PakArchive saveLoad;
         saveLoad.InitFromRAM("SAVELOAD.PAK", saveLoadEntry->data, saveLoadEntry->size);
-        loadImage(this->arrow_up, saveLoad, 1, 0, PLANE_X + 90, PLANE_Y + 42);
-        loadImage(this->arrow_down, saveLoad, 0, 0, PLANE_X + 90, PLANE_Y + 88);
+        loadImage(this->previous_plane->appearance[SCButton::APR_UP], saveLoad, 1, 0, PLANE_X + 90, PLANE_Y + 42);
+        loadImage(this->next_plane->appearance[SCButton::APR_UP], saveLoad, 0, 0, PLANE_X + 90, PLANE_Y + 88);
     }
 
     this->loadPalette(this->panels_palette, 19);
@@ -107,105 +92,77 @@ void PSInstantAction::init(void) {
     this->showScreen(SCREEN_PANELS);
 }
 
-void PSInstantAction::addButton(int x, int y, int width, int height, int value, SDL_Scancode key,
-                                RLEShape *pressed) {
-    MenuButton button;
-    button.position = {
+SCButton *PSInstantAction::addButton(Screen owner, int x, int y, int width, int height, int value, SDL_Scancode key) {
+    Point2D position = {
         x,
         y
     };
-    button.dimension = {
+    Point2D dimension = {
         width,
         height
     };
-    button.value = value;
-    button.key = key;
-    button.pressed = pressed;
-    this->screen_buttons.push_back(button);
+    SCButton *button = new SCButton();
+    button->initBehavior(std::bind(&PSInstantAction::onValue, this, value), position, dimension);
+    this->screen_buttons[owner].push_back(button);
+    if (key != SDL_SCANCODE_UNKNOWN) {
+        this->screen_keys[owner][key] = button;
+    }
     if (key != SDL_SCANCODE_UNKNOWN && key != SDL_SCANCODE_ESCAPE && key != SDL_SCANCODE_RETURN) {
         psMenuKeyAction(key);
     }
+    return button;
 }
 
 // Boutons de chaque écran : position, taille, valeur et touche lues dans InstantAction_Setup_E10EB,
 // InstantAction_ChooseTargets_DFF70 et InstantAction_ChoosePlane_E079D.
+void PSInstantAction::createButtons(void) {
+    this->addButton(SCREEN_PANELS, 10, 7, 93, 181, PANEL_LAND_ATTACK, SDL_SCANCODE_L);
+    this->addButton(SCREEN_PANELS, 114, 7, 90, 181, PANEL_SHIP_ATTACK, SDL_SCANCODE_S);
+    this->addButton(SCREEN_PANELS, 215, 7, 92, 181, PANEL_GAUNTLET, SDL_SCANCODE_G);
+    this->addButton(SCREEN_PANELS, 0, 195, 319, 199, PANEL_EXIT, SDL_SCANCODE_ESCAPE);
+    this->addButton(SCREEN_TARGETS, TARGETS_X + 71, TARGETS_Y + 34, 50, 25, TARGETS_USA, SDL_SCANCODE_U);
+    this->addButton(SCREEN_TARGETS, TARGETS_X + 32, TARGETS_Y + 34, 50, 25, TARGETS_JAPAN, SDL_SCANCODE_J);
+    this->addButton(SCREEN_TARGETS, TARGETS_X + 42, TARGETS_Y + 76, 100, 20, TARGETS_EXIT, SDL_SCANCODE_ESCAPE);
+    this->previous_plane = this->addButton(SCREEN_PLANE, PLANE_X + 90, PLANE_Y + 42, 15, 10, PLANE_PREVIOUS, SDL_SCANCODE_UNKNOWN);
+    this->next_plane = this->addButton(SCREEN_PLANE, PLANE_X + 90, PLANE_Y + 88, 15, 10, PLANE_NEXT, SDL_SCANCODE_UNKNOWN);
+    this->addButton(SCREEN_PLANE, PLANE_X + 46, PLANE_Y + 59, 10, 10, PLANE_PLAY, SDL_SCANCODE_RETURN);
+    this->addButton(SCREEN_PLANE, PLANE_X + 150, PLANE_Y + 113, 100, 20, PLANE_EXIT, SDL_SCANCODE_ESCAPE);
+    this->addButton(SCREEN_PLANE, PLANE_X + 16, PLANE_Y + 118, 80, 20, PLANE_PLAY, SDL_SCANCODE_P);
+}
+
 void PSInstantAction::showScreen(Screen next) {
     this->screen = next;
-    this->screen_buttons.clear();
-    this->pressed_button = -1;
-    if (next == SCREEN_PANELS) {
-        this->addButton(10, 7, 93, 181, PANEL_LAND_ATTACK, SDL_SCANCODE_L, nullptr);
-        this->addButton(114, 7, 90, 181, PANEL_SHIP_ATTACK, SDL_SCANCODE_S, nullptr);
-        this->addButton(215, 7, 92, 181, PANEL_GAUNTLET, SDL_SCANCODE_G, nullptr);
-        this->addButton(0, 195, 319, 199, PANEL_EXIT, SDL_SCANCODE_ESCAPE, nullptr);
-    } else if (next == SCREEN_TARGETS) {
-        this->addButton(TARGETS_X + 71, TARGETS_Y + 34, 50, 25, TARGETS_USA, SDL_SCANCODE_U, &this->targets_usa);
-        this->addButton(TARGETS_X + 32, TARGETS_Y + 34, 50, 25, TARGETS_JAPAN, SDL_SCANCODE_J, &this->targets_japan);
-        this->addButton(TARGETS_X + 42, TARGETS_Y + 76, 100, 20, TARGETS_EXIT, SDL_SCANCODE_ESCAPE, nullptr);
-    } else {
+    this->buttons = this->screen_buttons[next];
+    if (next == SCREEN_PLANE) {
         this->plane = 0;
-        this->addButton(PLANE_X + 90, PLANE_Y + 42, 15, 10, PLANE_PREVIOUS, SDL_SCANCODE_UNKNOWN, nullptr);
-        this->addButton(PLANE_X + 90, PLANE_Y + 88, 15, 10, PLANE_NEXT, SDL_SCANCODE_UNKNOWN, nullptr);
-        this->addButton(PLANE_X + 46, PLANE_Y + 59, 10, 10, PLANE_PLAY, SDL_SCANCODE_RETURN, nullptr);
-        this->addButton(PLANE_X + 150, PLANE_Y + 113, 100, 20, PLANE_EXIT, SDL_SCANCODE_ESCAPE, nullptr);
-        this->addButton(PLANE_X + 16, PLANE_Y + 118, 80, 20, PLANE_PLAY, SDL_SCANCODE_P, nullptr);
+        this->updateArrows();
     }
 }
 
-// Clic (au relâchement du bouton de la souris) ou touche : valeur du bouton, -1 sinon. Les flèches du choix de
-// l'avion sont désactivées au premier et au dernier avion.
-int PSInstantAction::checkScreenButtons(void) {
-    Keyboard *keyboard = Game->getKeyboard();
-    for (size_t i = 0; i < this->screen_buttons.size(); i++) {
-        MenuButton &button = this->screen_buttons[i];
-        if (this->screen == SCREEN_PLANE) {
-            if (button.value == PLANE_PREVIOUS && this->plane == 0) {
-                continue;
-            }
-            if (button.value == PLANE_NEXT && this->plane == PLANE_LAST) {
-                continue;
-            }
-        }
-        if (button.key == SDL_SCANCODE_ESCAPE) {
-            if (keyboard != nullptr && keyboard->isActionJustPressed(InputAction::KEY_ESCAPE)) {
-                return button.value;
-            }
-        } else if (button.key == SDL_SCANCODE_RETURN) {
-            if (keyboard != nullptr && keyboard->isActionJustPressed(InputAction::KEY_RETURN)) {
-                return button.value;
-            }
-        } else if (button.key != SDL_SCANCODE_UNKNOWN && psMenuKeyPressed(button.key)) {
-            return button.value;
+// Les flèches du choix de l'avion sont désactivées au premier et au dernier avion.
+void PSInstantAction::updateArrows(void) {
+    this->previous_plane->setEnable(this->plane > 0);
+    this->next_plane->setEnable(this->plane < PLANE_LAST);
+}
+
+bool PSInstantAction::keyPressed(SDL_Scancode key) {
+    Keyboard *keyboard = GameEngine::instance().getKeyboard();
+    if (key == SDL_SCANCODE_ESCAPE) {
+        return keyboard->isActionJustPressed(InputAction::KEY_ESCAPE);
+    }
+    if (key == SDL_SCANCODE_RETURN) {
+        return keyboard->isActionJustPressed(InputAction::KEY_RETURN);
+    }
+    return psMenuKeyPressed(key);
+}
+
+void PSInstantAction::checkKeyboard(void) {
+    for (auto &entry : this->screen_keys[this->screen]) {
+        if (PSInstantAction::keyPressed(entry.first)) {
+            entry.second->onAction();
+            return;
         }
     }
-    this->pressed_button = -1;
-    for (size_t i = 0; i < this->screen_buttons.size(); i++) {
-        MenuButton &button = this->screen_buttons[i];
-        if (this->screen == SCREEN_PLANE) {
-            if (button.value == PLANE_PREVIOUS && this->plane == 0) {
-                continue;
-            }
-            if (button.value == PLANE_NEXT && this->plane == PLANE_LAST) {
-                continue;
-            }
-        }
-        Point2D mouse = Mouse.getPosition();
-        if (mouse.x < button.position.x || mouse.x > button.position.x + button.dimension.x ||
-            mouse.y < button.position.y || mouse.y > button.position.y + button.dimension.y) {
-            continue;
-        }
-        Mouse.setMode(SCMouse::VISOR);
-        if (Mouse.buttons[MouseButton::LEFT].event == MouseButton::PRESSED) {
-            this->pressed_button = (int)i;
-        }
-        if (Mouse.buttons[MouseButton::LEFT].event == MouseButton::RELEASED) {
-            Mouse.buttons[MouseButton::LEFT].event = MouseButton::NONE;
-            return button.value;
-        }
-        return -1;
-    }
-    Mouse.setMode(SCMouse::CURSOR);
-    return -1;
 }
 
 void PSInstantAction::onValue(int value) {
@@ -232,8 +189,8 @@ void PSInstantAction::onPanelValue(int value) {
 }
 
 // Cibles américaines : mission « j » (INST-M2J pour Land Attack, INST-M1J pour Ship Attack) ; cibles japonaises :
-// INST-M2 ou INST-M1. Dans le jeu, la mission passe ensuite par l'écran de préparation MEDIT (sub_DB462), pas encore
-// porté. Échap ferme l'écran d'Instant Action.
+// INST-M2 ou INST-M1. La mission passe ensuite par l'éditeur (sub_DB462, PSMissionEditorShot). Échap ferme l'écran
+// d'Instant Action.
 void PSInstantAction::onTargetsValue(int value) {
     if (value == TARGETS_EXIT) {
         this->stop();
@@ -241,33 +198,41 @@ void PSInstantAction::onTargetsValue(int value) {
     }
     bool landAttack = (this->panel_choice == PANEL_LAND_ATTACK);
     if (value == TARGETS_USA) {
-        this->fly(landAttack ? "INST-M2J.IFF" : "INST-M1J.IFF");
+        this->edit(landAttack ? "INST-M2J.IFF" : "INST-M1J.IFF");
     } else if (value == TARGETS_JAPAN) {
-        this->fly(landAttack ? "INST-M2.IFF" : "INST-M1.IFF");
+        this->edit(landAttack ? "INST-M2.IFF" : "INST-M1.IFF");
     }
 }
 
 // Flèches : avion précédent ou suivant, de 0 à 23. Play : avion américain (rangs 0 à 9) dans INST-MG, japonais dans
-// INST-MGJ (InstantAction_LaunchGauntlet_DFE10). Dans le jeu, la mission est réécrite avec l'avion choisi ; cette
-// réécriture n'est pas encore portée.
+// INST-MGJ (InstantAction_LaunchGauntlet_DFE10) ; l'avion choisi remplace celui du joueur (PSInstantPlan).
 void PSInstantAction::onPlaneValue(int value) {
     if (value == PLANE_PREVIOUS) {
         this->plane--;
-        if (this->plane < 0) {
-            this->plane = 0;
-        }
+        this->updateArrows();
     } else if (value == PLANE_NEXT) {
         this->plane++;
-        if (this->plane > PLANE_LAST) {
-            this->plane = PLANE_LAST;
-        }
+        this->updateArrows();
     } else if (value == PLANE_EXIT) {
         this->stop();
     } else if (value == PLANE_PLAY) {
-        printf("PS INSTANT ACTION: avion %d (%s), pas encore applique a la mission\n", this->plane,
-               this->plane < (int)this->plane_names.size() ? this->plane_names[this->plane].c_str() : "?");
-        this->fly(this->plane < PLANE_FIRST_JAPANESE ? "INST-MG.IFF" : "INST-MGJ.IFF");
+        const char *mission = this->plane < PLANE_FIRST_JAPANESE ? "INST-MG.IFF" : "INST-MGJ.IFF";
+        PSInstantPlan instant_plan(this->strings, mission, INSTANT_GAUNTLET);
+        instant_plan.friends.setSinglePlane(this->plane);
+        PSState::getInstance().instant_plan = instant_plan;
+        printf("PS INSTANT ACTION: avion %d (%s)\n", this->plane, this->plane_names[this->plane].c_str());
+        this->fly(mission);
     }
+}
+
+// Éditeur de la mission ; il lance le vol, ou rend la main au menu principal.
+void PSInstantAction::edit(const char *missionFile) {
+    printf("PS INSTANT ACTION: editeur de la mission %s\n", missionFile);
+    PSMissionEditorShot *editor = PSMissionEditorShot::create();
+    editor->init();
+    editor->setInstantMission(missionFile, this->panel_choice == PANEL_LAND_ATTACK ? INSTANT_LAND_ATTACK : INSTANT_SHIP_ATTACK);
+    this->stop();
+    Game->addActivity(editor);
 }
 
 // Vol de la mission ; au retour, le menu principal reprend la main.
@@ -300,10 +265,9 @@ void PSInstantAction::drawPanels(FrameBuffer *frameBuffer) {
 void PSInstantAction::drawTargets(FrameBuffer *frameBuffer) {
     this->drawPanels(frameBuffer);
     frameBuffer->drawShape(&this->targets_box);
-    if (this->pressed_button >= 0 && this->pressed_button < (int)this->screen_buttons.size()) {
-        RLEShape *pressed = this->screen_buttons[this->pressed_button].pressed;
-        if (pressed != nullptr) {
-            frameBuffer->drawShape(pressed);
+    for (SCButton *button : this->buttons) {
+        if (button->getAppearance() == SCButton::APR_DOWN) {
+            frameBuffer->drawShape(&button->appearance[SCButton::APR_DOWN]);
         }
     }
 }
@@ -321,21 +285,21 @@ void PSInstantAction::drawPlane(FrameBuffer *frameBuffer) {
     }
     this->printText(PLANE_X + 16, PLANE_Y + 118, "Play");
     this->printText(PLANE_X + 155, PLANE_Y + 118, "Exit");
-    if (this->plane > 0) {
-        frameBuffer->drawShape(&this->arrow_up);
+    if (this->previous_plane->isEnabled()) {
+        frameBuffer->drawShape(&this->previous_plane->appearance[SCButton::APR_UP]);
     }
-    if (this->plane < PLANE_LAST) {
-        frameBuffer->drawShape(&this->arrow_down);
+    if (this->next_plane->isEnabled()) {
+        frameBuffer->drawShape(&this->next_plane->appearance[SCButton::APR_UP]);
     }
 }
 
 void PSInstantAction::runFrame(void) {
-    int value = this->checkScreenButtons();
-    if (value >= 0) {
-        this->onValue(value);
-        if (!this->isRunning()) {
-            return;
-        }
+    this->checkButtons();
+    if (this->isRunning()) {
+        this->checkKeyboard();
+    }
+    if (!this->isRunning()) {
+        return;
     }
     VGA.activate();
     FrameBuffer *frameBuffer = VGA.getFrameBuffer();

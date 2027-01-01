@@ -3,8 +3,6 @@
 #include "PSState.h"
 #include "PSStringParser.h"
 
-static const int MAP_X = -50;
-static const int MAP_Y = -14;
 static const int NEXT_X = 307;
 static const int PREVIOUS_X = 200;
 static const int VALUE_X = 215;
@@ -72,12 +70,20 @@ std::vector<SCButton *> PSMissionPlanShot::addArrows(int y, std::function<void()
     return added;
 }
 
-void PSMissionPlanShot::createButtons(void) {
+void PSMissionPlanShot::addWideButton(int x, size_t image, std::function<void()> action) {
     SCButton *button = new SCButton();
-    button->initBehavior(std::bind(&PSMissionPlanShot::accept, this), { 38, WIDE_BUTTON_Y }, { 31, 19 });
-    button->appearance[SCButton::APR_UP] = *this->wide_buttons->GetShape(1);
-    button->appearance[SCButton::APR_DOWN] = *this->wide_buttons->GetShape(2);
+    button->initBehavior(action, { x, WIDE_BUTTON_Y }, { 31, 19 });
+    button->appearance[SCButton::APR_UP] = *this->wide_buttons->GetShape(image);
+    button->appearance[SCButton::APR_DOWN] = *this->wide_buttons->GetShape(image + 1);
     this->plan_buttons.push_back(button);
+}
+
+void PSMissionPlanShot::createWideButtons(void) {
+    this->addWideButton(38, 1, std::bind(&PSMissionPlanShot::accept, this));
+}
+
+void PSMissionPlanShot::createButtons(void) {
+    this->createWideButtons();
     this->addArrows(18, std::bind(&PSMissionPlanShot::edit, this, &PSFlightPlan::nextFlight), std::bind(&PSMissionPlanShot::edit, this, &PSFlightPlan::previousFlight));
     this->aircraft_arrows = this->addArrows(34, std::bind(&PSMissionPlanShot::edit, this, &PSFlightPlan::nextAircraft), std::bind(&PSMissionPlanShot::edit, this, &PSFlightPlan::previousAircraft));
     this->addArrows(50, std::bind(&PSMissionPlanShot::edit, this, &PSFlightPlan::addPlane), std::bind(&PSMissionPlanShot::edit, this, &PSFlightPlan::removePlane));
@@ -90,7 +96,7 @@ void PSMissionPlanShot::createButtons(void) {
         plan_button->appearance[SCButton::APR_UP].SetPosition(&plan_button->position);
         plan_button->appearance[SCButton::APR_DOWN].SetPosition(&plan_button->position);
     }
-    button = new SCButton();
+    SCButton *button = new SCButton();
     button->initBehavior(std::bind(&PSMissionPlanShot::closeWarning, this), { WARNING_X + 60, WARNING_Y + 45 }, { 39, 19 });
     this->warning_buttons.push_back(button);
     this->buttons = this->plan_buttons;
@@ -129,7 +135,8 @@ void PSMissionPlanShot::preparePlan(const std::string &mission_file) {
         state.setFlag(PSState::FLAG_MISSION_EDITED, 1);
         original.trace("plan d'origine de la mission");
     }
-    this->plan = state.flight_plan.has_value() ? state.flight_plan : state.original_plan;
+    this->campaign_plan = state.flight_plan.has_value() ? state.flight_plan : state.original_plan;
+    this->plan = &this->campaign_plan.value();
     this->plan->open();
 }
 
@@ -160,7 +167,7 @@ void PSMissionPlanShot::accept(void) {
     }
     this->plan->trace("plan accepte");
     this->plan->setMissionFlags();
-    PSState::getInstance().flight_plan = this->plan;
+    PSState::getInstance().flight_plan = this->campaign_plan;
     Mouse.setMode(SCMouse::CURSOR);
     Game->stopTopActivity();
 }
@@ -170,18 +177,24 @@ void PSMissionPlanShot::closeWarning(void) {
 }
 
 void PSMissionPlanShot::edit(void (PSFlightPlan::*action)()) {
-    (this->plan.value().*action)();
+    (this->plan->*action)();
     this->planChanged();
 }
 
 void PSMissionPlanShot::editPilot(void (PSFlightPlan::*action)(int), int slot) {
-    (this->plan.value().*action)(slot);
+    (this->plan->*action)(slot);
     this->planChanged();
 }
 
 void PSMissionPlanShot::planChanged(void) {
     this->updateButtons();
     printf("PS MEDIT: patrouille %d, %d %s, %s, reserve %d\n", this->plan->current + 1, this->plan->currentFlight().planes, this->plan->aircraftName().c_str(), this->plan->missionName().c_str(), this->plan->planesInReserve());
+}
+
+void PSMissionPlanShot::drawReserve(void) {
+    FrameBuffer *fb = VGA.getFrameBuffer();
+    fb->printText(this->font, { VALUE_X, 77 }, "Planes In Reserve: " + std::to_string(this->plan->planesInReserve()), 0);
+    fb->printText(this->font, { VALUE_X, 87 }, "Planes to Allocate: " + std::to_string(PSFlightPlan::PLANES_IN_PLAN - this->plan->planesAllocated()), 0);
 }
 
 void PSMissionPlanShot::drawTexts(void) {
@@ -193,8 +206,7 @@ void PSMissionPlanShot::drawTexts(void) {
     fb->printText(this->font, { VALUE_X, 34 }, this->plan->aircraftName(), 0);
     fb->printText(this->font, { 241, 42 }, "Allocated", 0);
     fb->printText(this->font, { VALUE_X, 50 }, std::to_string(planes), 0);
-    fb->printText(this->font, { VALUE_X, 77 }, "Planes In Reserve: " + std::to_string(this->plan->planesInReserve()), 0);
-    fb->printText(this->font, { VALUE_X, 87 }, "Planes to Allocate: " + std::to_string(PSFlightPlan::PLANES_IN_PLAN - this->plan->planesAllocated()), 0);
+    this->drawReserve();
     if (planes == 0) {
         return;
     }
@@ -226,7 +238,7 @@ void PSMissionPlanShot::runFrame(void) {
     VGA.activate();
     VGA.setPalette(&this->palette);
     VGA.getFrameBuffer()->fillWithColor(0);
-    this->map->draw(MAP_X, MAP_Y);
+    this->map->draw(this->map_position.x, this->map_position.y);
     VGA.getFrameBuffer()->drawShape(this->background->GetShape(1));
     for (SCButton *button : this->plan_buttons) {
         if (button->isEnabled()) {

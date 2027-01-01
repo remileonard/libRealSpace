@@ -27,7 +27,12 @@ public:
 protected:
     PSMission *planned_mission{ nullptr };
     PSPlanningMap *map{ nullptr };
-    std::optional<PSFlightPlan> plan;
+    std::optional<PSFlightPlan> campaign_plan;
+    PSFlightPlan *plan{ nullptr };
+    Point2D map_position{
+        -50,
+        -14
+    };
     std::vector<SCButton *> plan_buttons;
     std::vector<SCButton *> warning_buttons;
     std::vector<SCButton *> aircraft_arrows;
@@ -43,15 +48,18 @@ protected:
 
     void loadScreenImages(void);
     void createButtons(void);
+    virtual void createWideButtons(void);
+    void addWideButton(int x, size_t image, std::function<void()> action);
     std::vector<SCButton *> addArrows(int y, std::function<void()> next, std::function<void()> previous);
     void updateButtons(void);
-    void preparePlan(const std::string &mission_file);
+    virtual void preparePlan(const std::string &mission_file);
     void checkKeyboard(void) override;
     void edit(void (PSFlightPlan::*action)());
     void editPilot(void (PSFlightPlan::*action)(int), int slot);
     void planChanged(void);
-    void accept(void);
+    virtual void accept(void);
     void closeWarning(void);
     void drawTexts(void);
+    virtual void drawReserve(void);
     void drawWarning(void);
 };

@@ -6,6 +6,7 @@
 #include <vector>
 #include <optional>
 #include "PSFlightPlan.h"
+#include "PSInstantPlan.h"
 #include "PSLaunchPlan.h"
 
 class ByteStream;
@@ -38,6 +39,9 @@ public:
         VAR_PILOT_HAS_KILLS = 130,
         VAR_CAMP_150 = 150,
         VAR_PLANE_STOCK = 160,
+        VAR_ENEMY_ATTACK = 230,
+        VAR_ENEMY_INTERCEPT = 232,
+        VAR_ENEMY_DEFEND = 235,
         VAR_VICTORY_FLAG = 255,
         FLAG_PLAYER_FEW_KILLS = 501,
         FLAG_PLAYER_SOME_KILLS = 502,
@@ -129,6 +133,7 @@ public:
     PSLaunchPlan launch_plan;
     std::optional<PSFlightPlan> flight_plan;
     std::optional<PSFlightPlan> original_plan;
+    std::optional<PSInstantPlan> instant_plan;
     void clearPlans();
     int pilotIndex(const std::string &name);
     static uint16_t pilotStatusVariable(int pilot);
