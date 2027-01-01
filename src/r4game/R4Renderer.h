@@ -351,8 +351,11 @@ private:
     r4::Vec3 clearColor() const;
     r4::scene::NodePtr makeForests(RSArea *area, size_t &trees);
     r4::scene::NodePtr makeClouds(RSArea *area);
+    r4::Vec3 cloudShade(r4::Vec3 normal) const;
     void addStats(const r4::render::RenderStats &s);
     std::shared_ptr<r4::assets::Model> convert(RSEntity *object);
+    // the model of missing[index] in models[index]: the work of a thread of preloadModels
+    void convertMissing(const std::vector<RSEntity *> &missing, std::vector<std::shared_ptr<r4::assets::Model>> &models, size_t index);
     r4::scene::NodePtr upload(RSEntity *object, const std::shared_ptr<r4::assets::Model> &model);
     r4::scene::NodePtr stillModelOf(RSEntity *object);
     r4bridge::Lighting objectLighting() const;

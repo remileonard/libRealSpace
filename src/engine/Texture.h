@@ -33,6 +33,11 @@ typedef struct Texel{
     int luminance() const {
         return (this->r + this->g + this->b) / 3;
     }
+
+    // couleur RGBA, rouge dans l'octet de poids faible ; la transparence est celle demandée, pas celle de la palette
+    uint32_t rgba(uint8_t alpha = 255) const {
+        return (uint32_t)this->r | (uint32_t)this->g << 8 | (uint32_t)this->b << 16 | (uint32_t)alpha << 24;
+    }
 } Texel;
 
 struct PaletteRange {

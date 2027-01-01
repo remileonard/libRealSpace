@@ -27,11 +27,6 @@ namespace r4bridge {
 
 namespace {
 
-uint32_t texelColor(const VGAPalette &palette, uint8_t index) {
-    const Texel &t = palette.colors[index];
-    return (uint32_t)t.r | (uint32_t)t.g << 8 | (uint32_t)t.b << 16 | (uint32_t)t.a << 24;
-}
-
 // the palette indices of an image in red and its alpha, upscaled as textureQuality() then brought back to the indices it uses
 r4::assets::Image makeIndexTexture(const RSImage &src, const VGAPalette &palette) {
     r4::assets::Image img;
@@ -54,7 +49,8 @@ r4::assets::Image makeIndexTexture(const RSImage &src, const VGAPalette &palette
         rgba.pixels.resize(indices.size() * 4);
         std::map<uint32_t, uint8_t> exact;
         for (size_t i = 0; i < indices.size(); i++) {
-            uint32_t c = texelColor(palette, indices[i]);
+            const Texel &texel = palette.colors[indices[i]];
+            const uint32_t c = texel.rgba(texel.a);
             std::memcpy(&rgba.pixels[i * 4], &c, 4);
             exact.emplace(c, indices[i]);
         }
@@ -566,7 +562,7 @@ void TerrainBuilder::addSea() {
     tile.pixels.resize((size_t)tile.width * tile.height * 4);
     for (int y = 0; y < tile.height; y++) {
         for (int x = 0; x < tile.width; x++) {
-            const uint32_t c = texelColor(this->palette, src->data[(size_t)y * tile.width + x]) | 0xff000000u;
+            const uint32_t c = this->palette.colors[src->data[(size_t)y * tile.width + x]].rgba();
             std::memcpy(&tile.pixels[((size_t)(tile.height - 1 - y) * tile.width + x) * 4], &c, 4);
         }
     }
@@ -1454,7 +1450,7 @@ int OverlayBuilder::triangleCell(const AreaOverlayTriangles &tri) const {
 }
 
 void OverlayBuilder::addTriangle(r4::assets::Mesh &mesh, const AreaOverlay &overlay, const AreaOverlayTriangles &tri, int cell, const r4::Vec2 uv[3]) {
-    const uint32_t color = cell == 0 ? texelColor(this->palette, (uint8_t)(tri.color & 0xff)) | 0xff000000u : 0xffffffffu;
+    const uint32_t color = cell == 0 ? this->palette.colors[tri.color & 0xff].rgba() : 0xffffffffu;
     for (int k = 0; k < 3; k++) {
         const AoVPoints &p = overlay.vertices[tri.verticesIdx[k]];
         r4::assets::Vertex v;
@@ -2579,7 +2575,7 @@ r4::assets::Image CityBuilder::roofImage(const RSImage &src, const std::string &
     img.pixels.resize((size_t)img.width * img.height * 4);
     for (int y = 0; y < img.height; y++) {
         for (int x = 0; x < img.width; x++) {
-            const uint32_t c = texelColor(this->palette, src.data[(size_t)y * img.width + x]) | 0xff000000u;
+            const uint32_t c = this->palette.colors[src.data[(size_t)y * img.width + x]].rgba();
             std::memcpy(&img.pixels[((size_t)(img.height - 1 - y) * img.width + x) * 4], &c, 4);
         }
     }

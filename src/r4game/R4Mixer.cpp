@@ -28,6 +28,10 @@ r4::Vec3 vec(const Vector3D &v) {
     return {v.x, v.y, v.z};
 }
 
+bool isFinished(const std::shared_ptr<r4::audio::Source> &source) {
+    return !source->isPlaying();
+}
+
 std::shared_ptr<r4::audio::Sound> kNoSound;
 
 } // namespace
@@ -82,24 +86,27 @@ void R4Mixer::init() {
     }
     loadVolumes();
     // the music: the synthesis of RSMixer, as Mix_HookMusic did
-    music_ = context_->createStream(2, kRate, [this](int16_t *out, int frames) {
-        std::lock_guard<std::recursive_mutex> lock(engineMutex);
-        if (shuttingDown) {
-            std::fill(out, out + frames * 2, (int16_t)0);
-            return;
-        }
-        render(out, frames);
-        for (int i = 0; i < frames; i++) {
-            lastSamples_[lastSample_] = ((float)out[2 * i] + (float)out[2 * i + 1]) / 65536.0f;
-            lastSample_ = (lastSample_ + 1) % lastSamples_.size();
-        }
-        for (int i = 0; i < frames * 2; i++) {
-            out[i] = (int16_t)(out[i] * musicVolume / MIX_MAX_VOLUME);
-        }
-    });
+    music_ = context_->createStream(2, kRate, std::bind(&R4Mixer::fillMusic, this, std::placeholders::_1, std::placeholders::_2));
     music_->source().group = GROUP_MUSIC;
     music_->source().play();
     lastUpdate_ = SDL_GetPerformanceCounter();
+}
+
+// the stream of the music asks for its next frames, from its own thread
+void R4Mixer::fillMusic(int16_t *out, int frames) {
+    std::lock_guard<std::recursive_mutex> lock(engineMutex);
+    if (shuttingDown) {
+        std::fill(out, out + frames * 2, (int16_t)0);
+        return;
+    }
+    render(out, frames);
+    for (int i = 0; i < frames; i++) {
+        lastSamples_[lastSample_] = ((float)out[2 * i] + (float)out[2 * i + 1]) / 65536.0f;
+        lastSample_ = (lastSample_ + 1) % lastSamples_.size();
+    }
+    for (int i = 0; i < frames * 2; i++) {
+        out[i] = (int16_t)(out[i] * musicVolume / MIX_MAX_VOLUME);
+    }
 }
 
 void R4Mixer::onMusicMessage(int status, int data1, int data2) {
@@ -347,11 +354,7 @@ void R4Mixer::update() {
         refusedInstances_ = 0;
         lastRefusedTrace_ = now;
     }
-    oneShots_.erase(std::remove_if(oneShots_.begin(), oneShots_.end(),
-                                   [](const std::shared_ptr<r4::audio::Source> &s) {
-                                       return !s->isPlaying();
-                                   }),
-                    oneShots_.end());
+    oneShots_.erase(std::remove_if(oneShots_.begin(), oneShots_.end(), isFinished), oneShots_.end());
     for (auto it = emitters_.begin(); it != emitters_.end();) {
         if (!it->second->isPlaying()) {
             it = emitters_.erase(it);

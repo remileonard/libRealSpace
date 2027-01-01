@@ -28,6 +28,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <string>
 
@@ -119,6 +120,31 @@ bool visibleRect(const uint8_t *rgba, size_t width, size_t height, r4::Vec4 &rec
     }
     rect = {(float)x0 / width, (float)y0 / height, (float)x1 / width, (float)y1 / height};
     return true;
+}
+
+// the point of the quad at (u, v), between its corners
+Vector3D pointOfQuad(const Vector3D corners[4], float u, float v) {
+    return corners[0] * ((1 - u) * (1 - v)) + corners[1] * (u * (1 - v)) + corners[2] * (u * v) + corners[3] * ((1 - u) * v);
+}
+
+// phi: the angle above the horizontal plane, theta: the angle around the vertical axis
+r4::Vec3 ellipsoidPoint(r4::Vec3 center, r4::Vec3 radii, float phi, float theta) {
+    return {center.x + radii.x * cosf(phi) * cosf(theta), center.y + radii.y * sinf(phi), center.z + radii.z * cosf(phi) * sinf(theta)};
+}
+
+// a vertex of the dome of the sky, of radius 1 about the origin
+void addSkyPoint(r4::assets::Mesh &mesh, float phi, float theta, r4::Vec3 color) {
+    r4::assets::Vertex v;
+    v.position = ellipsoidPoint(r4::Vec3(0.0f), r4::Vec3(1.0f), phi, theta);
+    v.normal = {0, 1, 0};
+    v.color = VGAPalette::packColor(color.x, color.y, color.z, 1);
+    mesh.vertices.push_back(v);
+}
+
+void releaseStreamMesh(r4::gpu::Device &device, r4::render::GpuMesh *mesh) {
+    device.destroyBuffer(mesh->vertices);
+    device.destroyBuffer(mesh->indices);
+    delete mesh;
 }
 
 // the colors of SCRenderer::renderSkydome from the horizon (0) to the zenith (1), the horizon in the color of the fog
@@ -651,6 +677,12 @@ void hdImages(RSEntity *object, r4::assets::Model &model) {
     }
 }
 
+// a number from 0 to 1, the same series for the same seed
+float randomUnit(uint32_t &seed) {
+    seed = seed * 1664525u + 1013904223u;
+    return (float)((seed >> 8) & 0xffff) / 65535.0f;
+}
+
 // brushed metal on the flat colored faces of a model (the old pass of EnhancedRenderer): horizontal streaks, grain, panel seams
 // and rivets, mapped along the main axis of each face, 4 units for a repeat; at half its value, as MULTIPLY doubles it
 void addMetal(r4::assets::Model &model) {
@@ -664,18 +696,14 @@ void addMetal(r4::assets::Model &model) {
     img.mipmaps = true;
     img.pixels.resize((size_t)n * n * 4);
     uint32_t seed = 0x1234abcd;
-    auto rnd = [&seed]() {
-        seed = seed * 1664525u + 1013904223u;
-        return (float)((seed >> 8) & 0xffff) / 65535.0f;
-    };
     std::vector<float> row(n);
     for (int y = 0; y < n; y++) {
-        row[y] = rnd();
+        row[y] = randomUnit(seed);
     }
     const int rivets[4][2] = {{18, 18}, {110, 18}, {18, 110}, {110, 110}};
     for (int y = 0; y < n; y++) {
         for (int x = 0; x < n; x++) {
-            float v = 0.84f + 0.10f * row[y] + 0.06f * rnd();
+            float v = 0.84f + 0.10f * row[y] + 0.06f * randomUnit(seed);
             if (x == 0 || y == 0) {
                 v *= 0.55f;
             } else if (x == 1 || y == 1) {
@@ -1030,6 +1058,10 @@ r4::scene::NodePtr R4Renderer::stillModelOf(RSEntity *object) {
     return node;
 }
 
+void R4Renderer::convertMissing(const std::vector<RSEntity *> &missing, std::vector<std::shared_ptr<r4::assets::Model>> &models, size_t index) {
+    models[index] = convert(missing[index]);
+}
+
 void R4Renderer::preloadModels(const std::vector<RSEntity *> &objects) {
     std::vector<RSEntity *> missing;
     for (RSEntity *object : objects) {
@@ -1040,9 +1072,7 @@ void R4Renderer::preloadModels(const std::vector<RSEntity *> &objects) {
     const r4bridge::ImageCacheStats before = r4bridge::imageCacheStats();
     const Uint64 start = SDL_GetPerformanceCounter();
     std::vector<std::shared_ptr<r4::assets::Model>> models(missing.size());
-    r4bridge::parallelFor(missing.size(), [&](size_t i) {
-        models[i] = convert(missing[i]);
-    });
+    r4bridge::parallelFor(missing.size(), std::bind(&R4Renderer::convertMissing, this, std::cref(missing), std::ref(models), std::placeholders::_1));
     const double convertMs = R4Screen::msSince(start);
     const Uint64 uploadStart = SDL_GetPerformanceCounter();
     // the GPU from this thread only
@@ -1345,13 +1375,9 @@ void R4Renderer::vertex(std::vector<r4::assets::Vertex> &to, Vector3D p, float u
 void R4Renderer::quad(const BatchKey &key, const Vector3D corners[4], r4::Vec4 color, r4::Vec4 rect) {
     std::vector<r4::assets::Vertex> &to = batch(key);
     const float uv[4][2] = {{rect.x, rect.y}, {rect.z, rect.y}, {rect.z, rect.w}, {rect.x, rect.w}};
-    // the point of the quad at (u, v), between its corners
-    auto at = [&](float u, float v) {
-        return corners[0] * ((1 - u) * (1 - v)) + corners[1] * (u * (1 - v)) + corners[2] * (u * v) + corners[3] * ((1 - u) * v);
-    };
     const int order[6] = {0, 1, 2, 0, 2, 3};
     for (int i : order) {
-        vertex(to, at(uv[i][0], uv[i][1]), uv[i][0], uv[i][1], color);
+        vertex(to, pointOfQuad(corners, uv[i][0], uv[i][1]), uv[i][0], uv[i][1], color);
     }
 }
 
@@ -1623,25 +1649,21 @@ void R4Renderer::renderEllipsoid(float cx, float cy, float cz, float rx, float r
     key.depthWrite = false;
     key.order = -1;
     std::vector<r4::assets::Vertex> &to = batch(key);
-    auto at = [&](float phi, float theta, Vector3D &p, float &a) {
-        p = {cx + rx * cosf(phi) * cosf(theta), cy + ry * sinf(phi), cz + rz * cosf(phi) * sinf(theta)};
-        a = baseAlpha * (sinf(phi) + 1.0f) * 0.5f;
-    };
+    const r4::Vec3 center{cx, cy, cz};
+    const r4::Vec3 radii{rx, ry, rz};
     for (int ring = 0; ring < rings; ++ring) {
         float phi0 = (float)M_PI * ring / rings - (float)M_PI_2;
         float phi1 = (float)M_PI * (ring + 1) / rings - (float)M_PI_2;
         for (int s = 0; s < slices; ++s) {
             float t0 = 2.0f * (float)M_PI * s / slices;
             float t1 = 2.0f * (float)M_PI * (s + 1) / slices;
-            Vector3D p[4];
-            float a[4];
-            at(phi0, t0, p[0], a[0]);
-            at(phi1, t0, p[1], a[1]);
-            at(phi1, t1, p[2], a[2]);
-            at(phi0, t1, p[3], a[3]);
+            const float phi[4] = {phi0, phi1, phi1, phi0};
+            const float theta[4] = {t0, t0, t1, t1};
             const int order[6] = {0, 1, 2, 0, 2, 3};
             for (int i : order) {
-                vertex(to, p[i], 0, 0, {r, g, b, a[i]});
+                const r4::Vec3 p = ellipsoidPoint(center, radii, phi[i], theta[i]);
+                const float alpha = baseAlpha * (sinf(phi[i]) + 1.0f) * 0.5f;
+                vertex(to, {p.x, p.y, p.z}, 0, 0, {r, g, b, alpha});
             }
         }
     }
@@ -1711,6 +1733,17 @@ void R4Renderer::renderClouds(RSArea *area) {
     }
 }
 
+// the color of a point of a cloud with this normal: white without contrast, else from grey-blue to white with the sun
+r4::Vec3 R4Renderer::cloudShade(r4::Vec3 normal) const {
+    const float contrast = std::min(100, settings_.cloudShading) / 100.0f;
+    const Vector3D sun = this->object_light_direction;
+    float l = std::clamp(0.5f + 0.5f * (normal.x * sun.x + normal.y * sun.y + normal.z * sun.z), 0.0f, 1.0f);
+    l = l * l * (3.0f - 2.0f * l);
+    const r4::Vec3 dark{0.58f, 0.64f, 0.78f};
+    const r4::Vec3 light{1.0f, 0.98f, 0.94f};
+    return r4::Vec3(1.0f) + (dark + (light - dark) * l - r4::Vec3(1.0f)) * contrast;
+}
+
 // SCRenderer::renderClouds as a graph: a geode by cloud with all its puffs in one mesh, culled by its bounds.
 // The puffs are white, so their blend gives the same color in any order: no sort by the distance.
 r4::scene::NodePtr R4Renderer::makeClouds(RSArea *area) {
@@ -1731,33 +1764,25 @@ r4::scene::NodePtr R4Renderer::makeClouds(RSArea *area) {
     // [Video] cloud_shading: the puffs lit by the sun (bright tops, grey-blue undersides), the value is the contrast, and soft sprites
     // on their surface (EnhancedRenderer of before)
     const bool lit = settings_.cloudShading > 0;
-    const float contrast = std::min(100, settings_.cloudShading) / 100.0f;
-    const Vector3D sun = this->object_light_direction;
-    auto shade = [&](r4::Vec3 n) {
-        float l = std::clamp(0.5f + 0.5f * (n.x * sun.x + n.y * sun.y + n.z * sun.z), 0.0f, 1.0f);
-        l = l * l * (3.0f - 2.0f * l);
-        const r4::Vec3 dark{0.58f, 0.64f, 0.78f};
-        const r4::Vec3 light{1.0f, 0.98f, 0.94f};
-        return r4::Vec3(1.0f) + (dark + (light - dark) * l - r4::Vec3(1.0f)) * contrast;
-    };
     for (const Cloud &c : area->clouds) {
         r4::assets::Mesh mesh;
         mesh.name = "cloud";
         for (const CloudPuff &p : c.puffs) {
             const uint32_t base = (uint32_t)mesh.vertices.size();
+            const r4::Vec3 center{c.position.x + p.ox, c.position.y + p.oy, c.position.z + p.oz};
             for (int ring = 0; ring <= kCloudRings; ring++) {
                 const float phi = (float)M_PI * ring / kCloudRings - (float)M_PI_2;
                 for (int s = 0; s <= kCloudSlices; s++) {
                     const float theta = 2.0f * (float)M_PI * s / kCloudSlices;
                     r4::assets::Vertex v;
-                    v.position = {c.position.x + p.ox + p.rx * cosf(phi) * cosf(theta), c.position.y + p.oy + p.ry * sinf(phi), c.position.z + p.oz + p.rz * cosf(phi) * sinf(theta)};
+                    v.position = ellipsoidPoint(center, {p.rx, p.ry, p.rz}, phi, theta);
                     v.normal = {0, 1, 0};
                     v.color = VGAPalette::packColor(1, 1, 1, c.alpha * (sinf(phi) + 1.0f) * 0.5f);
                     if (lit) {
                         // the normal of an ellipsoid: the unit position divided by the radii
-                        const r4::Vec3 u{cosf(phi) * cosf(theta), sinf(phi), cosf(phi) * sinf(theta)};
+                        const r4::Vec3 u = ellipsoidPoint(r4::Vec3(0.0f), r4::Vec3(1.0f), phi, theta);
                         const r4::Vec3 n = r4::normalize(r4::Vec3{u.x / p.rx, u.y / p.ry, u.z / p.rz});
-                        const r4::Vec3 rgb = shade(n);
+                        const r4::Vec3 rgb = cloudShade(n);
                         v.color = VGAPalette::packColor(rgb.x, rgb.y, rgb.z, c.alpha * (0.25f + 0.75f * (u.y + 1.0f) * 0.5f));
                     }
                     mesh.vertices.push_back(v);
@@ -1771,7 +1796,7 @@ r4::scene::NodePtr R4Renderer::makeClouds(RSArea *area) {
                 CloudSprite sprite;
                 sprite.position = {c.position.x + p.ox + dir.x * p.rx * 0.85f, c.position.y + p.oy + dir.y * p.ry * 0.85f, c.position.z + p.oz + dir.z * p.rz * 0.85f};
                 sprite.size = 0.55f * (p.rx + p.rz) * 0.5f;
-                const r4::Vec3 rgb = shade(dir);
+                const r4::Vec3 rgb = cloudShade(dir);
                 sprite.color = {rgb.x, rgb.y, rgb.z, 0.32f * c.alpha};
                 cloudSprites_.push_back(sprite);
             }
@@ -1905,17 +1930,9 @@ r4::scene::NodePtr R4Renderer::sky() {
     skyBehind_ = cloudPlaneShown_;
     // SCRenderer::renderSkydome of radius 1 about the origin, scaled to the far plane at each pass: the sky from the color of the fog to
     // blue above, the color of the fog below, where the terrain stops at the far plane
-    const float radius = 1.0f;
     const r4::Vec3 fog{kFogColor[0], kFogColor[1], kFogColor[2]};
     r4::assets::Mesh mesh;
     mesh.name = "sky";
-    auto point = [&](float phi, float theta, r4::Vec3 color) {
-        r4::assets::Vertex v;
-        v.position = {radius * cosf(phi) * cosf(theta), radius * sinf(phi), radius * cosf(phi) * sinf(theta)};
-        v.normal = {0, 1, 0};
-        v.color = VGAPalette::packColor(color.x, color.y, color.z, 1);
-        mesh.vertices.push_back(v);
-    };
     for (int half = 0; half < 2; half++) {
         for (int r = 0; r < kSkyRings; ++r) {
             float t0 = (float)r / kSkyRings;
@@ -1929,10 +1946,10 @@ r4::scene::NodePtr R4Renderer::sky() {
                 float a = 2.0f * (float)M_PI * s / kSkySlices;
                 float b = 2.0f * (float)M_PI * (s + 1) / kSkySlices;
                 uint32_t base = (uint32_t)mesh.vertices.size();
-                point(phi0, a, c0);
-                point(phi1, a, c1);
-                point(phi1, b, c1);
-                point(phi0, b, c0);
+                addSkyPoint(mesh, phi0, a, c0);
+                addSkyPoint(mesh, phi1, a, c1);
+                addSkyPoint(mesh, phi1, b, c1);
+                addSkyPoint(mesh, phi0, b, c0);
                 const uint32_t order[6] = {0, 1, 2, 0, 2, 3};
                 for (uint32_t i : order) {
                     mesh.indices.push_back(base + i);
@@ -2177,11 +2194,7 @@ std::shared_ptr<r4::render::GpuMesh> R4Renderer::streamMesh(const BatchKey &key,
         for (uint32_t i = 0; i < (uint32_t)capacity; i++) {
             indices[i] = i;
         }
-        mesh = std::shared_ptr<r4::render::GpuMesh>(new r4::render::GpuMesh, [&device](r4::render::GpuMesh *m) {
-            device.destroyBuffer(m->vertices);
-            device.destroyBuffer(m->indices);
-            delete m;
-        });
+        mesh = std::shared_ptr<r4::render::GpuMesh>(new r4::render::GpuMesh, std::bind(releaseStreamMesh, std::ref(device), std::placeholders::_1));
         mesh->name = "effects";
         mesh->vertices = device.createBuffer(r4::gpu::BufferUsage::VERTEX, nullptr, capacity * sizeof(r4::assets::Vertex), true);
         mesh->indices = device.createBuffer(r4::gpu::BufferUsage::INDEX, indices.data(), capacity * sizeof(uint32_t), false);

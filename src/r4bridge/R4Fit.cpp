@@ -11,8 +11,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <functional>
 #include <limits>
+#include <utility>
 #include <vector>
 
 namespace r4bridge {
@@ -29,6 +29,18 @@ struct Triangle3 {
     r4::Vec3 c;
 };
 
+// numbers from 0 to 1, not included, the same at each start
+class SampleRandom {
+public:
+    float next() {
+        this->seed = this->seed * 1664525u + 1013904223u;
+        return (float)(this->seed >> 8) / 16777216.0f;
+    }
+
+private:
+    uint32_t seed{12345};
+};
+
 // points on the triangles, by their area, the same at each load
 std::vector<r4::Vec3> samples(const std::vector<Triangle3> &triangles, int count) {
     std::vector<r4::Vec3> out;
@@ -41,16 +53,12 @@ std::vector<r4::Vec3> samples(const std::vector<Triangle3> &triangles, int count
     if (total <= 0) {
         return out;
     }
-    uint32_t seed = 12345;
-    auto rnd = [&seed]() {
-        seed = seed * 1664525u + 1013904223u;
-        return (float)(seed >> 8) / 16777216.0f;
-    };
+    SampleRandom random;
     for (int i = 0; i < count; i++) {
-        const double at = rnd() * total;
+        const double at = random.next() * total;
         const size_t k = std::min(area.size() - 1, (size_t)(std::lower_bound(area.begin(), area.end(), at) - area.begin()));
-        float u = rnd();
-        float v = rnd();
+        float u = random.next();
+        float v = random.next();
         if (u + v > 1) {
             u = 1 - u;
             v = 1 - v;
@@ -61,60 +69,77 @@ std::vector<r4::Vec3> samples(const std::vector<Triangle3> &triangles, int count
     return out;
 }
 
+r4::Vec3 entityPoint(const RSEntity &e, uint16_t index) {
+    const Point3D &p = e.vertices[index];
+    return {p.x, p.y, p.z};
+}
+
 std::vector<Triangle3> entityTriangles(const RSEntity &e) {
     std::vector<Triangle3> out;
-    auto at = [&](uint16_t i) {
-        const Point3D &p = e.vertices[i];
-        return r4::Vec3{p.x, p.y, p.z};
-    };
     for (const Triangle &t : e.triangles) {
         if (t.ids[0] < e.vertices.size() && t.ids[1] < e.vertices.size() && t.ids[2] < e.vertices.size()) {
-            out.push_back({at(t.ids[0]), at(t.ids[1]), at(t.ids[2])});
+            out.push_back({entityPoint(e, t.ids[0]), entityPoint(e, t.ids[1]), entityPoint(e, t.ids[2])});
         }
     }
     for (const Quads *q : e.quads) {
         if (q && q->ids[0] < e.vertices.size() && q->ids[1] < e.vertices.size() && q->ids[2] < e.vertices.size() && q->ids[3] < e.vertices.size()) {
-            out.push_back({at(q->ids[0]), at(q->ids[1]), at(q->ids[2])});
-            out.push_back({at(q->ids[0]), at(q->ids[2]), at(q->ids[3])});
+            out.push_back({entityPoint(e, q->ids[0]), entityPoint(e, q->ids[1]), entityPoint(e, q->ids[2])});
+            out.push_back({entityPoint(e, q->ids[0]), entityPoint(e, q->ids[2]), entityPoint(e, q->ids[3])});
         }
     }
     return out;
 }
 
+r4::Vec3 meshPoint(const r4::assets::Mesh &mesh, const r4::Mat4 &world, uint32_t index) {
+    return r4::Vec3(world * r4::Vec4(mesh.vertices[index].position, 1.0f));
+}
+
 // the triangles of the meshes through the nodes, the finest child of a LOD, in libRealSpace's axes (the root turned back to Y up)
-std::vector<Triangle3> modelTriangles(const r4::assets::Model &model) {
-    std::vector<Triangle3> out;
-    std::function<void(int, const r4::Mat4 &)> visit = [&](int index, const r4::Mat4 &parent) {
-        if (index < 0 || index >= (int)model.nodes.size()) {
-            return;
+class ModelTriangles {
+public:
+    explicit ModelTriangles(const r4::assets::Model &model) : model(model) {
+    }
+
+    std::vector<Triangle3> collect() {
+        this->visit(0, r4::axes::toYUpMatrix());
+        return this->triangles;
+    }
+
+private:
+    void visit(int index, const r4::Mat4 &parent);
+    void addMesh(const r4::assets::Mesh &mesh, const r4::Mat4 &world);
+
+    const r4::assets::Model &model;
+    std::vector<Triangle3> triangles;
+};
+
+void ModelTriangles::visit(int index, const r4::Mat4 &parent) {
+    if (index < 0 || index >= (int)this->model.nodes.size()) {
+        return;
+    }
+    const r4::assets::Node &node = this->model.nodes[index];
+    const r4::Mat4 world = parent * node.local;
+    for (int m : node.meshes) {
+        if (m >= 0 && m < (int)this->model.meshes.size()) {
+            this->addMesh(this->model.meshes[m], world);
         }
-        const r4::assets::Node &node = model.nodes[index];
-        const r4::Mat4 world = parent * node.local;
-        for (int m : node.meshes) {
-            if (m < 0 || m >= (int)model.meshes.size()) {
-                continue;
-            }
-            const r4::assets::Mesh &mesh = model.meshes[m];
-            if (mesh.primitive != r4::assets::Primitive::TRIANGLES) {
-                continue;
-            }
-            auto at = [&](uint32_t i) {
-                return r4::Vec3(world * r4::Vec4(mesh.vertices[i].position, 1.0f));
-            };
-            for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
-                out.push_back({at(mesh.indices[i]), at(mesh.indices[i + 1]), at(mesh.indices[i + 2])});
-            }
-        }
-        if (node.kind == r4::assets::NodeKind::LOD && !node.children.empty()) {
-            visit(node.children[0], world);
-            return;
-        }
-        for (int child : node.children) {
-            visit(child, world);
-        }
-    };
-    visit(0, r4::axes::toYUpMatrix());
-    return out;
+    }
+    if (node.kind == r4::assets::NodeKind::LOD && !node.children.empty()) {
+        this->visit(node.children[0], world);
+        return;
+    }
+    for (int child : node.children) {
+        this->visit(child, world);
+    }
+}
+
+void ModelTriangles::addMesh(const r4::assets::Mesh &mesh, const r4::Mat4 &world) {
+    if (mesh.primitive != r4::assets::Primitive::TRIANGLES) {
+        return;
+    }
+    for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        this->triangles.push_back({meshPoint(mesh, world, mesh.indices[i]), meshPoint(mesh, world, mesh.indices[i + 1]), meshPoint(mesh, world, mesh.indices[i + 2])});
+    }
 }
 
 struct Bounds {
@@ -160,6 +185,11 @@ float distance(const std::vector<r4::Vec3> &a, const std::vector<r4::Vec3> &b, i
     return n ? (float)(sum / n) : std::numeric_limits<float>::max();
 }
 
+// the order of the pulls of the points, by distance
+bool isNearer(const std::pair<float, r4::Vec3> &a, const std::pair<float, r4::Vec3> &b) {
+    return a.first < b.first;
+}
+
 const char *axisName(int axis, bool negative) {
     static const char *names[2][3] = {{"+x", "+y", "+z"}, {"-x", "-y", "-z"}};
     return names[negative ? 1 : 0][axis];
@@ -170,7 +200,7 @@ const char *axisName(int axis, bool negative) {
 Fit fitReplacement(const RSEntity &entity, const r4::assets::Model &model) {
     Fit fit;
     const std::vector<Triangle3> targetTriangles = entityTriangles(entity);
-    const std::vector<Triangle3> sourceTriangles = modelTriangles(model);
+    const std::vector<Triangle3> sourceTriangles = ModelTriangles(model).collect();
     const std::vector<r4::Vec3> target = samples(targetTriangles, kSamples);
     const std::vector<r4::Vec3> source = samples(sourceTriangles, kSamples);
     if (target.empty() || source.empty()) {
@@ -253,9 +283,7 @@ Fit fitReplacement(const RSEntity &entity, const r4::assets::Model &model) {
             const float d = nearest(target, p + bestShift, &to);
             pulls.push_back({d, to - (p + bestShift)});
         }
-        std::sort(pulls.begin(), pulls.end(), [](const auto &a, const auto &b) {
-            return a.first < b.first;
-        });
+        std::sort(pulls.begin(), pulls.end(), isNearer);
         const size_t kept = std::max<size_t>(1, pulls.size() * 4 / 5);
         r4::Vec3 mean{0.0f};
         for (size_t i = 0; i < kept; i++) {
