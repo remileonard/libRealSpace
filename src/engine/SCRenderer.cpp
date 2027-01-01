@@ -1275,20 +1275,6 @@ void SCRenderer::drawModel(RSEntity *object, size_t lodLevel) {
     glEnable(GL_CULL_FACE);
 }
 
-int SCRenderer::nearestPaletteColour(int r, int g, int b) {
-    int best_idx = 0, best_d = 1 << 30;
-    for (int i = 0; i < 256; i++) {
-        const Texel *t = this->palette.GetRGBColor((uint8_t)i);
-        int dr = t->r - r, dg = t->g - g, db = t->b - b;
-        int d = dr * dr + dg * dg + db * db;
-        if (d < best_d) {
-            best_d = d;
-            best_idx = i;
-        }
-    }
-    return best_idx;
-}
-
 void SCRenderer::setLight(Point3D *l) { this->light = *l; }
 
 void SCRenderer::setModelAnimated(RSEntity *object, bool animated) {
@@ -1395,30 +1381,9 @@ float SCRenderer::objectIntensity(Vector3D normal) {
 }
 
 Vector3D SCRenderer::shadeAlongRamp(int colour, float intensity) {
-    const PaletteRange *range = nullptr;
-    for (const PaletteRange &r : this->terrain_ranges) {
-        if (r.first <= colour && colour <= r.first + r.fog) {
-            range = &r;
-            break;
-        }
-    }
-    if (range == nullptr) {
-        const Texel *c = this->palette.GetRGBColor((uint8_t)colour);
-        return {c->r / 255.0f * intensity, c->g / 255.0f * intensity, c->b / 255.0f * intensity};
-    }
-    int n = colour - range->first;
-    if (n == 0) {
-        n = range->shades;
-    }
-    float t = intensity * n;
-    int k0 = (int)t;
-    if (k0 > n - 1) {
-        k0 = n - 1;
-    }
-    float f = t - k0;
-    const Texel *a = this->palette.GetRGBColor((uint8_t)(range->first + k0));
-    const Texel *b = this->palette.GetRGBColor((uint8_t)(range->first + k0 + 1));
-    return {(a->r + (b->r - a->r) * f) / 255.0f, (a->g + (b->g - a->g) * f) / 255.0f, (a->b + (b->b - a->b) * f) / 255.0f};
+    float rgb[3];
+    this->palette.shadeAlongRamp(this->terrain_ranges, colour, intensity, RampFirst::WHOLE_RAMP, rgb);
+    return {rgb[0] / 255.0f, rgb[1] / 255.0f, rgb[2] / 255.0f};
 }
 
 void SCRenderer::prepare(RSEntity *object) {

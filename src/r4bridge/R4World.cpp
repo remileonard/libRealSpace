@@ -26,37 +26,9 @@ namespace r4bridge {
 
 namespace {
 
-uint32_t packColor(const float c[4]) {
-    auto b = [](float v) {
-        return (uint32_t)(v <= 0 ? 0 : v >= 1 ? 255 : v * 255 + 0.5f);
-    };
-    return b(c[0]) | b(c[1]) << 8 | b(c[2]) << 16 | b(c[3]) << 24;
-}
-
 uint32_t texelColor(const VGAPalette &palette, uint8_t index) {
     const Texel &t = palette.colors[index];
     return (uint32_t)t.r | (uint32_t)t.g << 8 | (uint32_t)t.b << 16 | (uint32_t)t.a << 24;
-}
-
-uint8_t nearestIndex(const VGAPalette &palette, const std::vector<uint8_t> &candidates, uint32_t color) {
-    int r = (int)(color & 0xff);
-    int g = (int)(color >> 8 & 0xff);
-    int b = (int)(color >> 16 & 0xff);
-    bool opaque = (color >> 24) >= 128;
-    uint8_t best = candidates.front();
-    int bestDistance = -1;
-    for (uint8_t i : candidates) {
-        const Texel &t = palette.colors[i];
-        if ((t.a >= 128) != opaque) {
-            continue;
-        }
-        int d = (t.r - r) * (t.r - r) + (t.g - g) * (t.g - g) + (t.b - b) * (t.b - b);
-        if (bestDistance < 0 || d < bestDistance) {
-            best = i;
-            bestDistance = d;
-        }
-    }
-    return best;
 }
 
 // the palette indices of an image in red and its alpha, upscaled as textureQuality() then brought back to the indices it uses
@@ -105,7 +77,7 @@ r4::assets::Image makeIndexTexture(const RSImage &src, const VGAPalette &palette
             }
             auto known = nearest.find(c);
             if (known == nearest.end()) {
-                known = nearest.emplace(c, nearestIndex(palette, used, c)).first;
+                known = nearest.emplace(c, palette.nearestColor(used, c)).first;
             }
             indices[i] = known->second;
         }
@@ -272,10 +244,7 @@ namespace {
 float latticeNoise(int x, int y, int period, int seed) {
     x = ((x % period) + period) % period;
     y = ((y % period) + period) % period;
-    uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u + (uint32_t)seed * 2147483647u;
-    h = (h ^ (h >> 13)) * 1274126177u;
-    h ^= h >> 16;
-    return (float)(h & 0xffff) / 65535.0f;
+    return latticeHash(x, y, seed);
 }
 
 // a grey noise of 256 x 256 that repeats, with a mean of 0.5 for a multiplied material: octaves of value noise, ridged for the waves;
@@ -643,7 +612,7 @@ std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &
             }
         } else {
             for (int k = 0; k < 3; k++) {
-                add(0, corner[k], packColor(cols[k]), {0.0f, 0.0f});
+                add(0, corner[k], VGAPalette::packColor(cols[k]), {0.0f, 0.0f});
             }
         }
         if (imageID == TEXTURE_NONE) {
@@ -685,7 +654,7 @@ std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &
             for (const MapVertex *v : {a, b, c}) {
                 const float shore = std::clamp((v->waterShare - 0.4f) / 0.5f, 0.0f, 1.0f);
                 const float rgba[4] = {1, 1, 1, shore};
-                add(waveMaterial[layer], v, packColor(rgba), {v->v.x / kWaveTile * waveScale[layer], v->v.z / kWaveTile * waveScale[layer]});
+                add(waveMaterial[layer], v, VGAPalette::packColor(rgba), {v->v.x / kWaveTile * waveScale[layer], v->v.z / kWaveTile * waveScale[layer]});
             }
         }
     };
@@ -730,7 +699,7 @@ std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &
     const Border border = mapBorder(area);
     auto outsideColor = [&](const Outside &o) {
         const float rgba[4] = {o.color.x, o.color.y, o.color.z, 1};
-        return packColor(rgba);
+        return VGAPalette::packColor(rgba);
     };
     auto outsidePoint = [&](float x, float z) {
         MapVertex v{};
@@ -771,8 +740,8 @@ std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &
             add(0, p2, c2, {0.0f, 0.0f});
         };
         for (size_t k = 0; k + 1 < count; k++) {
-            uint32_t inner0 = packColor(chain[k]->color);
-            uint32_t inner1 = packColor(chain[k + 1]->color);
+            uint32_t inner0 = VGAPalette::packColor(chain[k]->color);
+            uint32_t inner1 = VGAPalette::packColor(chain[k + 1]->color);
             triangle(chain[k], inner0, chain[k + 1], inner1, &outer[k + 1], outerColor(k + 1));
             triangle(chain[k], inner0, &outer[k + 1], outerColor(k + 1), &outer[k], outerColor(k));
         }
@@ -909,8 +878,8 @@ std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &
                     MapVertex dc = *c;
                     da.v.y -= kSkirt;
                     dc.v.y -= kSkirt;
-                    uint32_t ca = dynamic ? topTone(a->type) : packColor(a->color);
-                    uint32_t cc = dynamic ? topTone(c->type) : packColor(c->color);
+                    uint32_t ca = dynamic ? topTone(a->type) : VGAPalette::packColor(a->color);
+                    uint32_t cc = dynamic ? topTone(c->type) : VGAPalette::packColor(c->color);
                     add(0, a, ca, {0.0f, 0.0f});
                     add(0, c, cc, {0.0f, 0.0f});
                     add(0, &dc, cc, {0.0f, 0.0f}, c);
@@ -1101,13 +1070,6 @@ std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &
 
 namespace {
 
-float runwayHash(int x, int y, int seed) {
-    uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u + (uint32_t)seed * 2147483647u;
-    h = (h ^ (h >> 13)) * 1274126177u;
-    h ^= h >> 16;
-    return (float)(h & 0xffff) / 65535.0f;
-}
-
 // smooth value noise that repeats after cells lattice cells: the tiles join without a seam
 float runwayNoise(float u, float v, int cells, int seed) {
     const float fx = u * cells;
@@ -1122,10 +1084,10 @@ float runwayNoise(float u, float v, int cells, int seed) {
     const int y0 = iy % cells;
     const int x1 = (ix + 1) % cells;
     const int y1 = (iy + 1) % cells;
-    const float a = runwayHash(x0, y0, seed);
-    const float b = runwayHash(x1, y0, seed);
-    const float c = runwayHash(x0, y1, seed);
-    const float d = runwayHash(x1, y1, seed);
+    const float a = latticeHash(x0, y0, seed);
+    const float b = latticeHash(x1, y0, seed);
+    const float c = latticeHash(x0, y1, seed);
+    const float d = latticeHash(x1, y1, seed);
     return (a * (1.0f - tx) + b * tx) * (1.0f - ty) + (c * (1.0f - tx) + d * tx) * ty;
 }
 
@@ -1219,7 +1181,7 @@ r4::assets::Image runwayTile(const RSImage &src, const VGAPalette &palette, cons
             grain += (runwayNoise(u, v, 21, 100) - 0.5f) * 0.10f;
             grain += (runwayNoise(u, v, 85, 101) - 0.5f) * 0.14f;
             grain += (runwayNoise(u, v, 341, 102) - 0.5f) * 0.20f;
-            grain += (runwayHash(x, y, 103) - 0.5f) * 0.22f;
+            grain += (latticeHash(x, y, 103) - 0.5f) * 0.22f;
             // the rubber (dark) shows less aggregate than the bare light asphalt
             const float factor = 1.0f + grain * (0.35f + 1.1f * std::min(1.0f, luma * 1.6f));
             // the rows of R4nkine from the bottom
@@ -1253,7 +1215,7 @@ r4::assets::Image markingGrain() {
             grain += (runwayNoise(u, v, 6, 11) - 0.5f) * 0.30f;
             grain += (runwayNoise(u, v, 24, 12) - 0.5f) * 0.22f;
             grain += (runwayNoise(u, v, 96, 13) - 0.5f) * 0.18f;
-            grain += (runwayHash(x, y, 14) - 0.5f) * 0.20f;
+            grain += (latticeHash(x, y, 14) - 0.5f) * 0.20f;
             uint8_t *d = &img.pixels[((size_t)y * n + x) * 4];
             d[0] = d[1] = d[2] = (uint8_t)(std::clamp(0.90f + grain, 0.0f, 1.0f) * 255.0f);
             d[3] = 255;
@@ -1360,7 +1322,7 @@ std::shared_ptr<r4::assets::Model> overlayModel(RSArea *area, const VGAPalette &
                         };
                         area->plainRunwayColor(tri.type, p.pad, tone);
                         tone[3] = 1.0f;
-                        v.color = packColor(tone);
+                        v.color = VGAPalette::packColor(tone);
                     }
                     mesh.vertices.push_back(v);
                     mesh.indices.push_back((uint32_t)mesh.vertices.size() - 1);
@@ -1505,7 +1467,7 @@ std::shared_ptr<r4::assets::Model> overlayModel(RSArea *area, const VGAPalette &
                     };
                     area->plainRunwayColor(tri.type, p.pad, tone);
                     tone[3] = 1.0f;
-                    v.color = packColor(tone);
+                    v.color = VGAPalette::packColor(tone);
                 }
                 mesh.vertices.push_back(v);
                 mesh.indices.push_back((uint32_t)mesh.vertices.size() - 1);

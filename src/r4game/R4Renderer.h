@@ -19,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -291,6 +292,8 @@ private:
         r4::assets::Primitive primitive = r4::assets::Primitive::TRIANGLES;
         int order = 0;
         bool lit = false;
+        using SortKey = std::tuple<int, uint32_t, int, bool, bool, bool, int, bool>;
+        SortKey sortKey() const;
         bool operator<(const BatchKey &o) const;
     };
     // the camera, the viewport and the target of a pass

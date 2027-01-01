@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <vector>
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
@@ -35,6 +36,12 @@ struct PaletteRange {
     uint16_t fog{0};
 };
 
+// première couleur d'une rampe : toute la rampe (faces des objets) ou cette couleur elle-même (texels)
+enum class RampFirst {
+    WHOLE_RAMP,
+    ITSELF
+};
+
 typedef struct VGAPalette{
     
     Texel colors[256];
@@ -60,6 +67,25 @@ typedef struct VGAPalette{
     void Diff(VGAPalette* other);
     void ReadPatch(ByteStream* s);
     void CopyFromOtherPalette(VGAPalette* other, bool filter=true);
+
+    // couleur RGBA, rouge dans l'octet de poids faible ; composantes de 0 à 1
+    static uint32_t packColor(float r, float g, float b, float a = 1.0f);
+    static uint32_t packColor(const float color[4]);
+    // couleur éclairée le long de sa rampe ; composantes de 0 à 255
+    void shadeAlongRamp(const std::vector<PaletteRange> &ranges, int colour, float intensity, RampFirst first, float rgb[3]) const;
+    uint32_t shade(const std::vector<PaletteRange> &ranges, int colour, float intensity, RampFirst first) const;
+    // somme des carrés des écarts, parmi les count premières couleurs ; composantes de 0 à 255
+    uint8_t nearestColor(int r, int g, int b, int count = 256) const;
+    // même comparaison, parmi les candidates de même transparence que color (RGBA)
+    uint8_t nearestColor(const std::vector<uint8_t> &candidates, uint32_t color) const;
+    // Palette_FindNearest_FA5F d'OPTEST : somme des écarts absolus ; composantes de 0 à 63, comme dans les fichiers du jeu
+    uint8_t nearestVGAColor(int r, int g, int b) const;
+    // somme des écarts absolus entre deux couleurs de la palette ; composantes de 0 à 255
+    int colorDistance(uint8_t first, uint8_t second) const;
+
+private:
+    static uint32_t colorByte(float value);
+    static int squaredDistance(const Texel &color, int r, int g, int b);
     
 } VGAPalette ;
 

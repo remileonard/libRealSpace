@@ -730,9 +730,6 @@ void R4Screen::fxTurnOnTv() {
         return;
     }
     const uint32_t white = r4::raster::rgba(255, 255, 255);
-    auto alpha = [](float a) {
-        return r4::raster::rgba(255, 255, 255, (uint8_t)std::clamp(a * 255.0f, 0.0f, 255.0f));
-    };
     const int w = kTvWidth;
     const int h = kTvHeight;
     tvSurface_.clear(r4::raster::rgba(0, 0, 0));
@@ -744,7 +741,7 @@ void R4Screen::fxTurnOnTv() {
         tvSurface_.fillRect(0, (h - lineHeight) / 2, w, std::max(lineHeight, 2), white);
     }
     if (t >= 0.3f && t < 0.7f) {
-        const uint32_t noise = alpha(1.0f - t / 0.8f);
+        const uint32_t noise = r4::raster::rgba(255, 255, 255, (uint8_t)((1.0f - t / 0.8f) * 255.0f));
         for (int i = 0; i < 4000; i++) {
             const int size = 1 + std::rand() % 2;
             tvSurface_.fillRect(std::rand() % w, std::rand() % h, size, size, noise);
@@ -753,10 +750,10 @@ void R4Screen::fxTurnOnTv() {
     if (t > 0.3f && t < 0.8f) {
         const float lineProgress = (t - 0.2f) / 0.6f;
         const int lineY = (int)((1.0f - lineProgress) * h);
-        tvSurface_.fillRect(0, lineY - h / 40, w, h / 20, alpha(0.8f));
+        tvSurface_.fillRect(0, lineY - h / 40, w, h / 20, r4::raster::rgba(255, 255, 255, (uint8_t)(0.8f * 255.0f)));
     }
     if (t > 0.5f) {
-        const uint32_t scanline = alpha((t - 0.5f) / 0.5f * 0.3f * 0.15f);
+        const uint32_t scanline = r4::raster::rgba(255, 255, 255, (uint8_t)((t - 0.5f) / 0.5f * 0.3f * 0.15f * 255.0f));
         for (int y = 0; y < h; y += 2) {
             tvSurface_.hline(0, w - 1, y, scanline);
         }

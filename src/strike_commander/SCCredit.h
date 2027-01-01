@@ -62,7 +62,6 @@ private:
     uint64_t now() const;
     bool checkSkip(void);
     void layoutLines(void);
-    uint8_t nearestColor(int r, int g, int b) const;
     void setShownPalette(const std::vector<uint8_t> &rgb);
     void startFade(const std::vector<uint8_t> &target, Phase next);
     bool stepFade(void);

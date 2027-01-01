@@ -12,6 +12,7 @@
 #include <cstring>
 #include <string>
 #include "AssetManager.h"
+#include "../commons/StringUtils.h"
 
 #ifndef _WIN32
 size_t fread_s(void *buffer, size_t bufferSize, size_t elementSize, size_t elementCount, FILE *stream) {
@@ -259,15 +260,8 @@ bool AssetManager::ExtractPrimaryVolumeDescriptor(std::ifstream &isoFile, Primar
         return false;
     }
     
-    // Fonction lambda pour supprimer les espaces en début/fin de chaîne
-    auto trim = [](const std::string &s) -> std::string {
-        size_t start = s.find_first_not_of(' ');
-        size_t end = s.find_last_not_of(' ');
-        return (start == std::string::npos ? "" : s.substr(start, end - start + 1));
-    };
-    
-    pvd.systemIdentifier = trim(std::string(volumeData + 8, 32));
-    pvd.volumeIdentifier = trim(std::string(volumeData + 40, 32));
+    pvd.systemIdentifier = trimSpaces(std::string(volumeData + 8, 32));
+    pvd.volumeIdentifier = trimSpaces(std::string(volumeData + 40, 32));
     
     memcpy(&pvd.volumeSpaceSize, volumeData + 80, 4);
     memcpy(&pvd.volumeSetSize, volumeData + 88, 2);
@@ -295,10 +289,10 @@ bool AssetManager::ExtractPrimaryVolumeDescriptor(std::ifstream &isoFile, Primar
         pvd.rootDirectoryRecord = root;
     }
     
-    pvd.volumeSetIdentifier = trim(std::string(volumeData + 190, 128));
-    pvd.publisherIdentifier = trim(std::string(volumeData + 318, 128));
-    pvd.dataPreparerIdentifier = trim(std::string(volumeData + 446, 128));
-    pvd.applicationIdentifier = trim(std::string(volumeData + 574, 128));
+    pvd.volumeSetIdentifier = trimSpaces(std::string(volumeData + 190, 128));
+    pvd.publisherIdentifier = trimSpaces(std::string(volumeData + 318, 128));
+    pvd.dataPreparerIdentifier = trimSpaces(std::string(volumeData + 446, 128));
+    pvd.applicationIdentifier = trimSpaces(std::string(volumeData + 574, 128));
     
     return true;
 }

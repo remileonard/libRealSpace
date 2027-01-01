@@ -37,43 +37,6 @@ uint32_t rgba(const Texel &t, uint8_t alpha = 255) {
     return (uint32_t)t.r | (uint32_t)t.g << 8 | (uint32_t)t.b << 16 | (uint32_t)alpha << 24;
 }
 
-// SCRenderer::shadeAlongRamp, as a color
-uint32_t shade(const VGAPalette &palette, const std::vector<PaletteRange> &ranges, int colour, float intensity, RampFirst first) {
-    const PaletteRange *range = nullptr;
-    for (const PaletteRange &r : ranges) {
-        if (r.first <= colour && colour <= r.first + r.fog) {
-            range = &r;
-            break;
-        }
-    }
-    auto pack = [](float r, float g, float b) {
-        auto c = [](float v) {
-            return (uint32_t)std::max(0.0f, std::min(255.0f, v + 0.5f));
-        };
-        return c(r) | c(g) << 8 | c(b) << 16 | 0xff000000u;
-    };
-    const Texel &c = palette.colors[colour & 0xff];
-    if (!range) {
-        return pack(c.r * intensity, c.g * intensity, c.b * intensity);
-    }
-    int n = colour - range->first;
-    if (n == 0 && first == RampFirst::ITSELF) {
-        return pack(c.r, c.g, c.b);
-    }
-    if (n == 0) {
-        n = range->shades;
-    }
-    if (n <= 0) {
-        return pack(c.r * intensity, c.g * intensity, c.b * intensity);
-    }
-    float t = intensity * n;
-    int k0 = std::min((int)t, n - 1);
-    float f = t - k0;
-    const Texel &a = palette.colors[(range->first + k0) & 0xff];
-    const Texel &b = palette.colors[(range->first + k0 + 1) & 0xff];
-    return pack(a.r + (b.r - a.r) * f, a.g + (b.g - a.g) * f, a.b + (b.b - a.b) * f);
-}
-
 // R4nkine's Z up by a turn of 90 degrees about X, which keeps the winding, or libRealSpace's Y up
 r4::Vec3 toAxes(const Vector3D &v, Axes axes) {
     return axes == Axes::R4 ? r4::axes::fromYUp({v.x, v.y, v.z}) : r4::Vec3{v.x, v.y, v.z};
@@ -106,7 +69,7 @@ r4::assets::Image rampImage(const VGAPalette &palette, const std::vector<Palette
     img.pixels.resize(256 * 32 * 4);
     for (int k = 0; k < 32; k++) {
         for (int i = 0; i < 256; i++) {
-            uint32_t c = shade(palette, ranges, i, k / 31.0f, first);
+            uint32_t c = palette.shade(ranges, i, k / 31.0f, first);
             std::memcpy(&img.pixels[((size_t)k * 256 + i) * 4], &c, 4);
         }
     }

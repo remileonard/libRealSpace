@@ -250,8 +250,8 @@ void SCFileRequester::draw(FrameBuffer *fb) {
     // Lettres de SM-FONT.SHP en couleur 15 : décalage = couleur voulue - 15. Zone de texte : couleur 0
     // (PaletteScreen_DispatchWidgetLayoutB_11363 appelé avec 0) ; liste : texte noir, ligne choisie en blanc sur noir
     // (FileList_Draw_4C4C6, couleurs de UiColors_Setup_FBE7).
-    uint8_t black = this->nearestColor(0, 0, 0);
-    uint8_t white = this->nearestColor(63, 63, 63);
+    uint8_t black = VGA.getPalette()->nearestVGAColor(0, 0, 0);
+    uint8_t white = VGA.getPalette()->nearestVGAColor(63, 63, 63);
     fb->printText(this->font, { corner.x + 34, corner.y + 29 }, text, (uint8_t)(0 - 15));
 
     for (int row = 0; row < VISIBLE_FILES; row++) {
@@ -293,23 +293,6 @@ void SCFileRequester::draw(FrameBuffer *fb) {
             fb->drawShape(&btn->appearance[btn->getAppearance()]);
         }
     }
-}
-
-uint8_t SCFileRequester::nearestColor(int r, int g, int b) {
-    VGAPalette *palette = VGA.getPalette();
-    int best = 0x7FFF;
-    uint8_t found = 0;
-    for (int i = 0; i < 256; i++) {
-        Texel *texel = palette->GetRGBColor((uint8_t)i);
-        int dr = std::abs(r - (texel->r * 63 + 127) / 255);
-        int dg = std::abs(g - (texel->g * 63 + 127) / 255);
-        int db = std::abs(b - (texel->b * 63 + 127) / 255);
-        if (dr + dg + db < best) {
-            best = dr + dg + db;
-            found = (uint8_t)i;
-        }
-    }
-    return found;
 }
 
 // Dialogue (image 15 du jeu, 132 x 44) centré à l'écran.

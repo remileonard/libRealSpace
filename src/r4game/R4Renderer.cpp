@@ -121,13 +121,6 @@ bool visibleRect(const uint8_t *rgba, size_t width, size_t height, r4::Vec4 &rec
     return true;
 }
 
-uint32_t packColor(r4::Vec4 c) {
-    auto byte = [](float f) {
-        return (uint32_t)std::lround(std::clamp(f, 0.0f, 1.0f) * 255.0f);
-    };
-    return byte(c.x) | byte(c.y) << 8 | byte(c.z) << 16 | byte(c.w) << 24;
-}
-
 // the colors of SCRenderer::renderSkydome from the horizon (0) to the zenith (1), the horizon in the color of the fog
 r4::Vec3 skyColor(float t, r4::Vec3 horizon) {
     const float keys[] = {0.00f, 0.08f, 0.25f, 0.60f, 1.00f};
@@ -231,11 +224,12 @@ Vector3D R4Settings::sunTowards(const Vector3D &game) const {
     return {std::sin(h) * std::cos(e), std::sin(e), -std::cos(h) * std::cos(e)};
 }
 
+R4Renderer::BatchKey::SortKey R4Renderer::BatchKey::sortKey() const {
+    return SortKey(this->order, this->texture, (int)this->blend, this->depthTest, this->depthWrite, this->alphaTest, (int)this->primitive, this->lit);
+}
+
 bool R4Renderer::BatchKey::operator<(const BatchKey &o) const {
-    auto tie = [](const BatchKey &k) {
-        return std::make_tuple(k.order, k.texture, (int)k.blend, k.depthTest, k.depthWrite, k.alphaTest, (int)k.primitive, k.lit);
-    };
-    return tie(*this) < tie(o);
+    return this->sortKey() < o.sortKey();
 }
 
 R4Renderer::R4Renderer() = default;
@@ -1343,7 +1337,7 @@ void R4Renderer::vertex(std::vector<r4::assets::Vertex> &to, Vector3D p, float u
     out.position = r4::transformPoint(model(), vec(p));
     out.normal = {0, 1, 0};
     out.uv = {u, v};
-    out.color = packColor(color);
+    out.color = VGAPalette::packColor(color.x, color.y, color.z, color.w);
     to.push_back(out);
 }
 
@@ -1666,12 +1660,6 @@ void R4Renderer::renderClouds(RSArea *area) {
     if (cloudSpriteTexture_ == 0) {
         const int n = 64;
         std::vector<uint8_t> px((size_t)n * n * 4);
-        auto hash = [](int x, int y) {
-            uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u;
-            h = (h ^ (h >> 13)) * 1274126177u;
-            h ^= h >> 16;
-            return (float)(h & 0xffff) / 65535.0f;
-        };
         for (int y = 0; y < n; y++) {
             for (int x = 0; x < n; x++) {
                 const float dx = (x + 0.5f) / n * 2.0f - 1.0f;
@@ -1685,8 +1673,8 @@ void R4Renderer::renderClouds(RSArea *area) {
                 float ty = fy - iy;
                 tx = tx * tx * (3.0f - 2.0f * tx);
                 ty = ty * ty * (3.0f - 2.0f * ty);
-                const float n0 = hash(ix, iy) * (1.0f - tx) + hash(ix + 1, iy) * tx;
-                const float n1 = hash(ix, iy + 1) * (1.0f - tx) + hash(ix + 1, iy + 1) * tx;
+                const float n0 = latticeHash(ix, iy) * (1.0f - tx) + latticeHash(ix + 1, iy) * tx;
+                const float n1 = latticeHash(ix, iy + 1) * (1.0f - tx) + latticeHash(ix + 1, iy + 1) * tx;
                 const float r = std::sqrt(dx * dx + dy * dy) + (n0 * (1.0f - ty) + n1 * ty - 0.5f) * 0.35f;
                 float a = std::clamp(1.0f - r, 0.0f, 1.0f);
                 a = a * a * (3.0f - 2.0f * a);
@@ -1764,13 +1752,13 @@ r4::scene::NodePtr R4Renderer::makeClouds(RSArea *area) {
                     r4::assets::Vertex v;
                     v.position = {c.position.x + p.ox + p.rx * cosf(phi) * cosf(theta), c.position.y + p.oy + p.ry * sinf(phi), c.position.z + p.oz + p.rz * cosf(phi) * sinf(theta)};
                     v.normal = {0, 1, 0};
-                    v.color = packColor({1, 1, 1, c.alpha * (sinf(phi) + 1.0f) * 0.5f});
+                    v.color = VGAPalette::packColor(1, 1, 1, c.alpha * (sinf(phi) + 1.0f) * 0.5f);
                     if (lit) {
                         // the normal of an ellipsoid: the unit position divided by the radii
                         const r4::Vec3 u{cosf(phi) * cosf(theta), sinf(phi), cosf(phi) * sinf(theta)};
                         const r4::Vec3 n = r4::normalize(r4::Vec3{u.x / p.rx, u.y / p.ry, u.z / p.rz});
                         const r4::Vec3 rgb = shade(n);
-                        v.color = packColor({rgb.x, rgb.y, rgb.z, c.alpha * (0.25f + 0.75f * (u.y + 1.0f) * 0.5f)});
+                        v.color = VGAPalette::packColor(rgb.x, rgb.y, rgb.z, c.alpha * (0.25f + 0.75f * (u.y + 1.0f) * 0.5f));
                     }
                     mesh.vertices.push_back(v);
                 }
@@ -1925,7 +1913,7 @@ r4::scene::NodePtr R4Renderer::sky() {
         r4::assets::Vertex v;
         v.position = {radius * cosf(phi) * cosf(theta), radius * sinf(phi), radius * cosf(phi) * sinf(theta)};
         v.normal = {0, 1, 0};
-        v.color = packColor({color.x, color.y, color.z, 1});
+        v.color = VGAPalette::packColor(color.x, color.y, color.z, 1);
         mesh.vertices.push_back(v);
     };
     for (int half = 0; half < 2; half++) {
@@ -2410,7 +2398,7 @@ void R4Renderer::showSun(Texture *image, Vector3D direction) {
         v.position = corners[i];
         v.normal = -center;
         v.uv = uvs[i];
-        v.color = packColor({1, 1, 1, 1});
+        v.color = VGAPalette::packColor(1, 1, 1, 1);
         mesh.vertices.push_back(v);
     }
     mesh.indices = {

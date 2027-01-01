@@ -47,9 +47,6 @@ public:
     bool confirm_overwrite = false;
     std::vector<SCButton *> confirm_buttons;
     Point2D dialogCorner();
-    // Palette_FindNearest_FA5F d'OPTEST : première couleur de la palette en place dont |dr| + |dg| + |db| est le plus
-    // petit (r, g, b de 0 à 63).
-    uint8_t nearestColor(int r, int g, int b);
     bool fileExists(const std::string &name);
     void overwriteYes();
     void overwriteNo();

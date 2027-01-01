@@ -86,9 +86,7 @@ int guessColorDistance(const VGAPalette *palette, uint8_t first, uint8_t second)
     if ((first == 255) != (second == 255)) {
         return 765;
     }
-    const Texel &a = palette->colors[first];
-    const Texel &b = palette->colors[second];
-    return std::abs(a.r - b.r) + std::abs(a.g - b.g) + std::abs(a.b - b.b);
+    return palette->colorDistance(first, second);
 }
 
 uint8_t guessPixel(const VGAPalette *palette, const uint8_t *half, int width, int lines, int x, int line) {
@@ -324,35 +322,7 @@ void RSEntity::calcWingArea(void) {
     if (!wing_surface_points.empty()) {
         float area = 0.0f;
         
-        // Compute the convex hull of wing_surface_points using the monotone chain algorithm.
-        auto cross = [](const Point2Df &O, const Point2Df &A, const Point2Df &B) -> float {
-            return (A.x - O.x) * (B.y - O.y) - (A.y - O.y) * (B.x - O.x);
-        };
-
-        // Tri des points par coordonnées (x, puis y)
-        std::sort(wing_surface_points.begin(), wing_surface_points.end(), [](const Point2Df &a, const Point2Df &b) {
-            return (a.x == b.x) ? (a.y < b.y) : (a.x < b.x);
-        });
-
-        std::vector<Point2Df> hull;
-        // Construction de la chaîne inférieure
-        for (const auto &p : wing_surface_points) {
-            while (hull.size() >= 2 && cross(hull[hull.size()-2], hull.back(), p) <= 0)
-                hull.pop_back();
-            hull.push_back(p);
-        }
-        // Construction de la chaîne supérieure
-        for (int i = wing_surface_points.size() - 2, t = hull.size() + 1; i >= 0; i--) {
-            while (hull.size() >= t && cross(hull[hull.size()-2], hull.back(), wing_surface_points[i]) <= 0)
-                hull.pop_back();
-            hull.push_back(wing_surface_points[i]);
-        }
-        // Retirer le dernier point car il est identique au premier
-        if (!hull.empty())
-            hull.pop_back();
-        
-        
-        wing_surface_points = hull;
+        wing_surface_points = Point2Df::convexHull(wing_surface_points);
         int n = wing_surface_points.size();
         // Calcul de la surface selon la formule du polygone (formule de shoelace)
         for (int i = 0; i < n; i++) {
