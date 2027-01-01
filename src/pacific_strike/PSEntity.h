@@ -151,6 +151,8 @@ public:
     int gearSteps() const override;
     RSEntity *gearModel(int step) const override;
     ~PSEntity();
+    // Chunk BAKA d'un JETP : objet porté sous l'avion, accroché par OP_SPAWN_AT_SPOT
+    std::string carried_name;
     std::string gunner_turret;
     std::string gunner_cockpit;
     std::vector<Vector3D> extra_barrels;
@@ -164,6 +166,7 @@ protected:
     void parseREAL_OBJT(uint8_t *data, size_t size) override;
     void parseREAL_OBJT_JETP(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_TCPT(uint8_t *data, size_t size);
+    void parseREAL_OBJT_JETP_BAKA(uint8_t *data, size_t size);
     void parseREAL_OBJT_GRND(uint8_t *data, size_t size);
     void parseREAL_OBJT_ORNT(uint8_t *data, size_t size);
     void parseREAL_OBJT_SWPN(uint8_t *data, size_t size);

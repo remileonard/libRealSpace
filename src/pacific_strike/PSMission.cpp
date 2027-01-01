@@ -553,6 +553,21 @@ void PSMission::loadLaunchWeapons(const PSLaunchPlan &plan) {
     printf("PSMission: %zu armes du depart chargees sur %s\n", plan.loads.size(), this->player->object->member_name.c_str());
 }
 
+RSEntity *PSMission::loadListEntity(uint16_t rank) {
+    return this->scriptEntity(this->mission->mission_data.load[rank]->name);
+}
+
+// objet créé par un script de la mission, lu une seule fois
+RSEntity *PSMission::scriptEntity(const std::string &name) {
+    auto found = this->script_entities.find(name);
+    if (found != this->script_entities.end()) {
+        return found->second;
+    }
+    RSEntity *entity = this->LoadEntity(name);
+    this->script_entities[name] = entity;
+    return entity;
+}
+
 void PSMission::loadForPlanning(const std::string &name) {
     this->mission_name = name;
     std::string mission_file = Assets.mission_root_path + name;

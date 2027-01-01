@@ -66,6 +66,7 @@ void PSEntity::parseREAL_OBJT_JETP(uint8_t *data, size_t size) {
     handlers["WEAP"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_WEAP, this, std::placeholders::_1, std::placeholders::_2);
     handlers["CKPT"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_CKPT, this, std::placeholders::_1, std::placeholders::_2);
     handlers["TCPT"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_TCPT, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["BAKA"] = std::bind(&PSEntity::parseREAL_OBJT_JETP_BAKA, this, std::placeholders::_1, std::placeholders::_2);
     handlers["KIND"] = std::bind(&PSEntity::parseREAL_OBJT_KIND, this, std::placeholders::_1, std::placeholders::_2);
     handlers["HNME"] = std::bind(&PSEntity::parseREAL_OBJT_HNME, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
@@ -79,6 +80,12 @@ void PSEntity::parseREAL_OBJT_JETP_TCPT(uint8_t *data, size_t size) {
     this->gunner_cockpit = bs.ReadString(8);
     std::transform(this->gunner_turret.begin(), this->gunner_turret.end(), this->gunner_turret.begin(), ::toupper);
     std::transform(this->gunner_cockpit.begin(), this->gunner_cockpit.end(), this->gunner_cockpit.begin(), ::toupper);
+}
+
+void PSEntity::parseREAL_OBJT_JETP_BAKA(uint8_t *data, size_t size) {
+    ByteStream bs(data, size);
+    this->carried_name = bs.ReadString(8);
+    std::transform(this->carried_name.begin(), this->carried_name.end(), this->carried_name.begin(), ::toupper);
 }
 
 void PSEntity::parseREAL_OBJT_GRND(uint8_t *data, size_t size) {

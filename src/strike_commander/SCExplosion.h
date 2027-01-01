@@ -21,7 +21,10 @@ public:
     RSArea *area{nullptr};
     RSAirdens airdens;
 
-    void render();
+    virtual void render();
+    // vrai si l'explosion devient une gerbe d'eau au-dessus de la mer
+    virtual bool makesSplash() { return true; }
     void fall(float dt);
     SCExplosion(RSEntity *obj, Vector3D position);
+    virtual ~SCExplosion() = default;
 };

@@ -72,6 +72,7 @@ std::map<uint8_t, SCProg::Instruction> SCProg::buildInstructionTable() {
     table[OP_MUL_FLAG_WITH_WORK] = &SCProg::opMulFlagWithWork;
     table[OP_CMP_WORK_WITH_FLAG] = &SCProg::opCmpWorkWithFlag;
     table[OP_BRANCH_IF_LESS_EQUAL] = &SCProg::opBranchIfLessEqual;
+    table[OP_BRANCH_IF_GREATER_EQUAL] = &SCProg::opBranchIfGreaterEqual;
     table[OP_BRANCH] = &SCProg::opBranch;
     table[OP_ENABLE_SCENE] = &SCProg::opEnableScene;
     table[OP_DISABLE_SCENE] = &SCProg::opDisableScene;
@@ -92,8 +93,6 @@ void SCProg::execute() {
     this->jump_to = 0;
     this->exec = true;
     this->stopped = false;
-    this->work_register = 0;
-    this->compare_flag = prog_compare_return_values::PROG_CMP_UNSET;
     this->spot = nullptr;
     this->actor->executed_opcodes.clear();
     this->actor->executed_opcodes.shrink_to_fit();
@@ -456,8 +455,12 @@ void SCProg::opExecSubProg(const PROG &instruction) {
         SCProg *sub_prog_obj = this->mission->createProg(this->actor, *sub_prog, instruction.arg);
         sub_prog_obj->task_state = this->task_state;
         sub_prog_obj->scene_script = this->scene_script;
+        sub_prog_obj->work_register = this->work_register;
+        sub_prog_obj->compare_flag = this->compare_flag;
         sub_prog_obj->execute();
         this->task_state = sub_prog_obj->task_state;
+        this->work_register = sub_prog_obj->work_register;
+        this->compare_flag = sub_prog_obj->compare_flag;
         delete sub_prog_obj;
     }
 }
@@ -740,6 +743,15 @@ void SCProg::opBranchIfLessEqual(const PROG &instruction) {
         return;
     }
     if (this->compare_flag & prog_compare_return_values::PROG_CMP_LESS_EQUAL) {
+        this->jumpTo(instruction.arg);
+    }
+}
+
+void SCProg::opBranchIfGreaterEqual(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    if (this->compare_flag & prog_compare_return_values::PROG_CMP_GREATER_EQUAL) {
         this->jumpTo(instruction.arg);
     }
 }

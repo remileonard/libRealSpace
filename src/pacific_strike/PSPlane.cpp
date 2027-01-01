@@ -596,6 +596,37 @@ void PSPlane::takeZoneDamage(const std::string &hit_zone, int points) {
     PSDamage::apply(this->object->entity, this->system_health, hit_zone, points);
 }
 
+// appelée pour chaque avion par les deux moteurs de rendu : la fumée, puis l'objet porté
+void PSPlane::RenderSmoke() {
+    SCJetpPlane::RenderSmoke();
+    if (this->carried_entity == nullptr) {
+        return;
+    }
+    float heading = tenthOfDegreeToRad(this->yaw + 900);
+    float pitch_angle = tenthOfDegreeToRad(this->pitch);
+    float roll_angle = -tenthOfDegreeToRad(this->roll);
+    Matrix placement;
+    placement.Identity();
+    placement.translateM(this->x, this->y, this->z);
+    placement.rotateM(heading, 0, 1, 0);
+    placement.rotateM(pitch_angle, 0, 0, 1);
+    placement.rotateM(roll_angle, 1, 0, 0);
+    placement.translateM(-this->carried_offset.z, this->carried_offset.y, this->carried_offset.x);
+    Vector3D position(placement.v[3][0], placement.v[3][1], placement.v[3][2]);
+    this->Renderer.drawModel(this->carried_entity, position, Vector3D(heading, pitch_angle, roll_angle));
+}
+
+void PSPlane::attachCarried(RSEntity *entity, Vector3D offset) {
+    this->carried_entity = entity;
+    this->carried_offset = offset;
+}
+
+bool PSPlane::detachCarried() {
+    bool was_carrying = this->carried_entity != nullptr;
+    this->carried_entity = nullptr;
+    return was_carrying;
+}
+
 void PSPlane::launchTorpedo(int hardpoint, SCMission *mission) {
     SCWeaponLoadoutHardPoint *station = this->weaps_load[hardpoint];
     if (station->nb_weap <= 0) {

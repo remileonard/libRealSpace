@@ -34,6 +34,8 @@ public:
     std::vector<PSMissionActorsTurret *> turrets;
     bool pilot_seat_view{ false };
     void stopInactiveEngines();
+    RSEntity *loadListEntity(uint16_t rank);
+    RSEntity *scriptEntity(const std::string &name);
 
 protected:
     void createTurrets(SCMissionActors *actor);
@@ -80,6 +82,7 @@ private:
     std::vector<PlacedSmoke> placed_smokes;
     static const uint8_t SMOKE_ACTOR_ID = 254;
     RSEntity *smoke_entity{ nullptr };
+    std::unordered_map<std::string, RSEntity *> script_entities;
     void createSmokes();
     bool musicTuneLocked();
     bool musicTargetWithinRange();

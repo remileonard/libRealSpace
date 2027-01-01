@@ -73,7 +73,7 @@ void WaterSplashEffect::scan(SCMission *mission) {
     }
     const float now = effectTime();
     for (SCExplosion *explosion : mission->explosions) {
-        if (explosion == nullptr || explosion->is_finished || !this->seen.insert(explosion).second) {
+        if (explosion == nullptr || explosion->is_finished || !explosion->makesSplash() || !this->seen.insert(explosion).second) {
             continue;
         }
         const Vector3D p = explosion->position;

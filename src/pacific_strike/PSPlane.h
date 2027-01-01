@@ -38,6 +38,9 @@ protected:
     bool gear_moving{ false };
     bool gear_out{ false };
     bool wire_armed{ false };
+    // objet porté sous l'avion, hors des armes tirables ; place : x = droite, y = haut, z = arrière
+    RSEntity *carried_entity{ nullptr };
+    Vector3D carried_offset;
     std::vector<float> station_timers;
     int enemy_ai{ 0 };
     int thrust_notch_computed{ -1 };
@@ -86,6 +89,9 @@ public:
     void updateEngineSound() override;
     void setDifficulty(int player_flight_model, int enemy_intelligence);
     PSPlane(RSArea *area, MISN_PART *part);
+    void RenderSmoke() override;
+    void attachCarried(RSEntity *entity, Vector3D offset);
+    bool detachCarried();
     void computeThrust() override;
     void InitLoadout() override;
     int isOnRunWay() override;
