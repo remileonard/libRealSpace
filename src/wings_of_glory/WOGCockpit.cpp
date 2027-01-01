@@ -42,14 +42,14 @@ WOGCockpitDef *WOGCockpit::definition() {
     return this->wog_cockpit;
 }
 
-// vues du chunk INFO : 0 devant, 1 arrière (180), 2 à gauche (-90), 3 à droite (90)
+// vues du chunk INFO : 0 devant, 1 arrière (180), 2 à droite, 3 à gauche
 size_t WOGCockpit::viewIndex(CockpitFace face) {
     switch (face) {
     case CockpitFace::CP_REAR:
         return 1;
-    case CockpitFace::CP_LEFT:
-        return 2;
     case CockpitFace::CP_RIGHT:
+        return 2;
+    case CockpitFace::CP_LEFT:
         return 3;
     default:
         return 0;

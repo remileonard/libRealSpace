@@ -28,13 +28,13 @@ bool WOGCockpitSides::extendPup(CockpitFace face) {
         this->side = SIDE_RIGHT;
         this->extendPupFrontRight();
         return true;
-    case CockpitFace::CP_LEFT:
+    case CockpitFace::CP_RIGHT:
         this->side = SIDE_LEFT;
         this->extendPupWing();
         this->side = SIDE_RIGHT;
         this->extendPupCoaming();
         return true;
-    case CockpitFace::CP_RIGHT:
+    case CockpitFace::CP_LEFT:
         this->side = SIDE_LEFT;
         this->extendPupCoaming();
         this->side = SIDE_RIGHT;
@@ -53,13 +53,13 @@ bool WOGCockpitSides::extendCamel(CockpitFace face) {
         this->side = SIDE_RIGHT;
         this->extendCamelFrontRight();
         return true;
-    case CockpitFace::CP_LEFT:
+    case CockpitFace::CP_RIGHT:
         this->side = SIDE_LEFT;
         this->extendCamelWing();
         this->side = SIDE_RIGHT;
         this->extendPupCoaming();
         return true;
-    case CockpitFace::CP_RIGHT:
+    case CockpitFace::CP_LEFT:
         this->side = SIDE_LEFT;
         this->extendPupCoaming();
         this->side = SIDE_RIGHT;
@@ -78,13 +78,13 @@ bool WOGCockpitSides::extendSe5a(CockpitFace face) {
         this->side = SIDE_RIGHT;
         this->extendSe5aFrontRight();
         return true;
-    case CockpitFace::CP_LEFT:
+    case CockpitFace::CP_RIGHT:
         this->side = SIDE_LEFT;
         this->extendSe5aWing();
         this->side = SIDE_RIGHT;
         this->extendSe5aCoaming();
         return true;
-    case CockpitFace::CP_RIGHT:
+    case CockpitFace::CP_LEFT:
         this->side = SIDE_LEFT;
         this->extendSe5aCoaming();
         this->side = SIDE_RIGHT;
@@ -103,13 +103,13 @@ bool WOGCockpitSides::extendSpad(CockpitFace face) {
         this->side = SIDE_RIGHT;
         this->extendSpadFrontRight();
         return true;
-    case CockpitFace::CP_LEFT:
+    case CockpitFace::CP_RIGHT:
         this->side = SIDE_LEFT;
         this->extendSpadWing();
         this->side = SIDE_RIGHT;
         this->extendSpadCoaming();
         return true;
-    case CockpitFace::CP_RIGHT:
+    case CockpitFace::CP_LEFT:
         this->side = SIDE_LEFT;
         this->extendSpadCoaming();
         this->side = SIDE_RIGHT;
@@ -134,13 +134,13 @@ bool WOGCockpitSides::extendDr1(CockpitFace face) {
         this->side = SIDE_RIGHT;
         this->extendDr1Front();
         return true;
-    case CockpitFace::CP_LEFT:
+    case CockpitFace::CP_RIGHT:
         this->side = SIDE_LEFT;
         this->extendDr1Wing();
         this->side = SIDE_RIGHT;
         this->extendDr1Coaming();
         return true;
-    case CockpitFace::CP_RIGHT:
+    case CockpitFace::CP_LEFT:
         this->side = SIDE_LEFT;
         this->extendDr1Coaming();
         this->side = SIDE_RIGHT;
