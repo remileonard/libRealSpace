@@ -2351,47 +2351,17 @@ r4::assets::Image facadeImage(Facade kind) {
     return img;
 }
 
-} // namespace
+// the buildings of the cities of an area: a mesh for each cell and material, the roofs with the texture of the map
+class CityBuilder {
+public:
+    CityBuilder(RSArea *area, const VGAPalette &palette, Lighting lighting, const std::vector<r4::Vec3> &keepOut, TileSet tiles);
+    std::shared_ptr<r4::assets::Model> build();
+    size_t buildingCount() const {
+        return this->count;
+    }
 
-std::shared_ptr<r4::assets::Model> cityModel(RSArea *area, const VGAPalette &palette, Lighting lighting, const std::vector<r4::Vec3> &keepOut, size_t *buildings, TileSet tiles) {
-    const bool forties = tiles == TileSet::PACIFIC_STRIKE;
-    using namespace r4::assets;
-    if (buildings) {
-        *buildings = 0;
-    }
-    if (!area) {
-        return nullptr;
-    }
-    auto model = std::make_shared<Model>();
-    model->source = "cities";
-    Node root;
-    root.name = "cities";
-    model->nodes.push_back(root);
-    auto material = [&](const std::string &name, int image, r4::Vec3 tint) {
-        Material m;
-        m.name = name;
-        m.shading = Shading::PALETTE_RAMP;
-        m.rampTextured = true;
-        m.rampAmbient = lighting.ambient;
-        m.rampLight = lighting.light;
-        m.diffuseImage = image;
-        m.diffuse = {tint, 1};
-        model->materials.push_back(m);
-        return (int)model->materials.size() - 1;
-    };
-    // the facades in a few tints, times their texture: concrete, stone, glass, plaster, ochre, brick, rust
-    const r4::Vec3 tints[3][kWallTints] = {
-        {{1.0f, 1.0f, 1.0f}, {1.3f, 1.22f, 1.08f}, {0.85f, 0.97f, 1.2f}, {1.35f, 1.32f, 1.28f}},
-        {{1.0f, 1.0f, 1.0f}, {1.4f, 1.22f, 0.95f}, {1.35f, 1.35f, 1.32f}, {1.25f, 0.98f, 0.85f}},
-        {{1.0f, 1.0f, 1.0f}, {1.15f, 1.1f, 1.0f}, {0.9f, 0.97f, 1.08f}, {1.22f, 0.98f, 0.8f}},
-    };
-    int walls[3][kWallTints];
-    for (Facade f : {Facade::OFFICES, Facade::HOUSES, Facade::INDUSTRY}) {
-        model->images.push_back(forties ? fortiesFacadeImage(f) : facadeImage(f));
-        for (int t = 0; t < kWallTints; t++) {
-            walls[(int)f][t] = material(model->images.back().name + " " + std::to_string(t), (int)model->images.size() - 1, tints[(int)f][t]);
-        }
-    }
+private:
+    // an image that shows buildings: the material of its roofs (-1: not in the data), its footprints and its size in texels
     struct Built {
         int roofs = -1;
         std::vector<Footprint> footprints;
@@ -2399,257 +2369,372 @@ std::shared_ptr<r4::assets::Model> cityModel(RSArea *area, const VGAPalette &pal
         float h = 0;
         Facade facade = Facade::HOUSES;
     };
-    std::map<int, Built> built;
-    auto builtOf = [&](int id) -> Built * {
-        // the footprints of the image of Strike Commander that shows the same
-        const int sc = scImage(tiles, id);
-        if (id == TEXTURE_NONE || sc < 0 || (sc != TEXTURE_HOUSES && !kBuildings.count(sc))) {
-            return nullptr;
-        }
-        auto it = built.find(id);
-        if (it != built.end()) {
-            return it->second.roofs >= 0 ? &it->second : nullptr;
-        }
-        Built &b = built[id];
-        RSImage *src = area->GetImageByID(id);
-        if (!src || !src->data || !src->width || !src->height) {
-            return nullptr;
-        }
-        Image img;
-        img.name = "roofs " + std::to_string(id);
-        img.width = (int)src->width;
-        img.height = (int)src->height;
-        img.channels = 4;
-        img.pixels.resize((size_t)img.width * img.height * 4);
-        for (int y = 0; y < img.height; y++) {
-            for (int x = 0; x < img.width; x++) {
-                const Texel &t = palette.colors[src->data[(size_t)y * img.width + x]];
-                uint8_t *d = &img.pixels[((size_t)(img.height - 1 - y) * img.width + x) * 4];
-                d[0] = t.r;
-                d[1] = t.g;
-                d[2] = t.b;
-                d[3] = 255;
-            }
-        }
-        finishTexture(img);
-        model->images.push_back(std::move(img));
-        b.roofs = material("roofs " + std::to_string(id), (int)model->images.size() - 1, r4::Vec3(1.0f));
-        b.w = (float)src->width;
-        b.h = (float)src->height;
-        b.facade = facadeOf(sc);
-        b.footprints = sc == TEXTURE_HOUSES ? housesOf(src, palette) : kBuildings.at(sc);
-        return &b;
-    };
-    auto free = [&](r4::Vec2 lo, r4::Vec2 hi) {
-        for (const r4::Vec3 &k : keepOut) {
-            float dx = std::max({lo.x - k.x, 0.0f, k.x - hi.x});
-            float dz = std::max({lo.y - k.y, 0.0f, k.y - hi.y});
-            if (dx * dx + dz * dz < k.z * k.z) {
-                return false;
-            }
-        }
-        return true;
-    };
-    auto quad = [](Mesh &m, const r4::Vec3(&p)[4], const r4::Vec2(&uv)[4], r4::Vec3 n) {
-        bool flip = r4::dot(r4::cross(p[1] - p[0], p[2] - p[0]), n) < 0;
-        uint32_t base = (uint32_t)m.vertices.size();
-        for (int k = 0; k < 4; k++) {
-            Vertex v;
-            v.position = p[k];
-            v.normal = n;
-            v.uv = uv[k];
-            v.color = 0xffffffffu;
-            m.vertices.push_back(v);
-        }
-        const uint32_t order[2][6] = {{0, 1, 2, 0, 2, 3}, {0, 2, 1, 0, 3, 2}};
-        for (uint32_t i : order[flip ? 1 : 0]) {
-            m.indices.push_back(base + i);
-        }
+    struct Building {
+        r4::Vec2 corner[4]; // x and z on the ground
+        r4::Vec2 middle;
+        r4::Vec3 roof[4];
+        r4::Vec3 foot[4];
+        r4::Vec2 roofUV[4];
+        float rise = 0; // the height of the ridge over the eaves, 0 for a flat roof
+        int roofMaterial = -1;
+        int wallMaterial = -1;
     };
 
-    for (int y = 0; y + 1 < kMapSide; y++) {
-        for (int x = 0; x + 1 < kMapSide; x++) {
-            const MapVertex *cur = mapVertex(area, x, y);
-            const MapVertex *right = mapVertex(area, x + 1, y);
-            const MapVertex *bottomRight = mapVertex(area, x + 1, y + 1);
-            const MapVertex *bottom = mapVertex(area, x, y + 1);
-            if (!cur || !right || !bottomRight || !bottom) {
-                continue;
-            }
-            std::map<int, Mesh> meshes;
-            std::set<std::pair<int, size_t>> placed;
-            struct Tri {
-                const MapVertex *v[3];
-                int image;
-                const float (*uv)[2];
-            } tris[2] = {{{cur, bottomRight, bottom}, cur->lowerImageID, cur->lowerUV}, {{cur, right, bottomRight}, cur->upperImageID, cur->upperUV}};
-            for (const Tri &t : tris) {
-                Built *b = builtOf(t.image);
-                if (!b) {
-                    continue;
-                }
-                r4::Vec2 t0{t.uv[0][0] * b->w, t.uv[0][1] * b->h};
-                r4::Vec2 t1{t.uv[1][0] * b->w, t.uv[1][1] * b->h};
-                r4::Vec2 t2{t.uv[2][0] * b->w, t.uv[2][1] * b->h};
-                float det = (t1.x - t0.x) * (t2.y - t0.y) - (t2.x - t0.x) * (t1.y - t0.y);
-                if (std::abs(det) < 1e-6f) {
-                    continue;
-                }
-                auto bary = [&](r4::Vec2 p) {
-                    float a = ((p.x - t0.x) * (t2.y - t0.y) - (t2.x - t0.x) * (p.y - t0.y)) / det;
-                    float c = ((t1.x - t0.x) * (p.y - t0.y) - (p.x - t0.x) * (t1.y - t0.y)) / det;
-                    return r4::Vec2{a, c};
-                };
-                r4::Vec2 p0{t.v[0]->v.x, t.v[0]->v.z};
-                r4::Vec2 p1{t.v[1]->v.x, t.v[1]->v.z};
-                r4::Vec2 p2{t.v[2]->v.x, t.v[2]->v.z};
-                auto world = [&](r4::Vec2 tex) {
-                    r4::Vec2 ab = bary(tex);
-                    return p0 + (p1 - p0) * ab.x + (p2 - p0) * ab.y;
-                };
-                for (size_t fi = 0; fi < b->footprints.size(); fi++) {
-                    const Footprint &f = b->footprints[fi];
-                    r4::Vec2 center{(f.x0 + f.x1 + 1) * 0.5f, (f.y0 + f.y1 + 1) * 0.5f};
-                    r4::Vec2 ab = bary(center);
-                    if (ab.x < -1e-4f || ab.y < -1e-4f || ab.x + ab.y > 1 + 1e-4f || placed.count({t.image, fi})) {
-                        continue;
-                    }
-                    placed.insert({t.image, fi});
-                    const float u[4] = {(float)f.x0, (float)f.x1 + 1.0f, (float)f.x1 + 1.0f, (float)f.x0};
-                    const float v[4] = {(float)f.y0, (float)f.y0, (float)f.y1 + 1.0f, (float)f.y1 + 1.0f};
-                    r4::Vec2 c[4];
-                    r4::Vec2 lo{1e30f, 1e30f};
-                    r4::Vec2 hi{-1e30f, -1e30f};
-                    for (int k = 0; k < 4; k++) {
-                        c[k] = world({u[k], v[k]});
-                        lo = r4::Vec2{std::min(lo.x, c[k].x), std::min(lo.y, c[k].y)};
-                        hi = r4::Vec2{std::max(hi.x, c[k].x), std::max(hi.y, c[k].y)};
-                    }
-                    if (!free(lo, hi)) {
-                        continue;
-                    }
-                    float low = 1e30f;
-                    float high = -1e30f;
-                    for (int k = 0; k < 4; k++) {
-                        float g = area->getY(c[k].x, c[k].y) - 5;
-                        low = std::min(low, g);
-                        high = std::max(high, g);
-                    }
-                    float bottomY = low - 10;
-                    // the same footprint varies from a cell to another, the same at each load: its height and the tint of its walls
-                    const uint32_t seed = (uint32_t)(y * kMapSide + x);
-                    const float pick = hash01(seed, (uint32_t)(t.image * 64 + fi), 11);
-                    const int wall = walls[(int)b->facade][std::min(kWallTints - 1, (int)(hash01(seed, (uint32_t)(t.image * 64 + fi), 12) * kWallTints))];
-                    float height = f.height;
-                    // the 1940s: offices of 2 to 6 floors of 4 m, low sheds, houses of 1 or 2 floors (the church of a village higher),
-                    // under a roof of two slopes but the offices
-                    float rise = 0;
-                    if (forties) {
-                        if (b->facade == Facade::OFFICES) {
-                            height = std::clamp(std::round(f.height * (0.6f + 1.3f * pick) * 0.15f / 4.0f) * 4.0f, 8.0f, 24.0f);
-                        } else if (b->facade == Facade::INDUSTRY) {
-                            height = f.height * (0.45f + 0.25f * pick);
-                        } else {
-                            height = std::clamp(f.height * (0.35f + 0.2f * pick), 3.5f, f.height >= 25 ? 15.0f : 8.0f);
-                        }
-                    } else if (b->facade == Facade::OFFICES) {
-                        // whole floors of 8
-                        height = std::max(8.0f, std::round(f.height * (0.6f + 1.3f * pick) / 8.0f) * 8.0f);
-                    } else if (b->facade == Facade::INDUSTRY) {
-                        height = f.height * (0.75f + 0.6f * pick);
-                    } else {
-                        height = f.height * (0.8f + 0.5f * pick);
-                    }
-                    float top = high + height;
-                    r4::Vec3 roof[4];
-                    r4::Vec3 foot[4];
-                    r4::Vec2 roofUV[4];
-                    for (int k = 0; k < 4; k++) {
-                        roof[k] = {c[k].x, top, c[k].y};
-                        foot[k] = {c[k].x, bottomY, c[k].y};
-                        roofUV[k] = {u[k] / b->w, 1 - v[k] / b->h};
-                    }
-                    r4::Vec2 mid = (c[0] + c[1] + c[2] + c[3]) * 0.25f;
-                    auto outward = [&](int k, int j) {
-                        r4::Vec2 e = c[j] - c[k];
-                        r4::Vec2 out{e.y, -e.x};
-                        if (r4::dot(out, (c[k] + c[j]) * 0.5f - mid) < 0) {
-                            out = -out;
-                        }
-                        return r4::normalize(r4::Vec3{out.x, 0, out.y});
-                    };
-                    const float across = std::min(r4::length(c[1] - c[0]), r4::length(c[3] - c[0]));
-                    if (forties && b->facade == Facade::HOUSES) {
-                        rise = std::min(0.35f * across, 6.0f);
-                    } else if (forties && b->facade == Facade::INDUSTRY) {
-                        rise = std::min(0.18f * across, 5.0f);
-                    }
-                    if (rise > 0) {
-                        // the ridge along the longer side: i0 i1 and i3 i2 are the eaves, i3 i0 and i1 i2 the gables
-                        const int i0 = r4::length(c[1] - c[0]) >= r4::length(c[3] - c[0]) ? 0 : 1;
-                        const int i1 = (i0 + 1) % 4;
-                        const int i2 = (i0 + 2) % 4;
-                        const int i3 = (i0 + 3) % 4;
-                        const r4::Vec3 lift{0.0f, rise, 0.0f};
-                        const r4::Vec3 ra = (roof[i0] + roof[i3]) * 0.5f + lift;
-                        const r4::Vec3 rb = (roof[i1] + roof[i2]) * 0.5f + lift;
-                        const r4::Vec2 ua = (roofUV[i0] + roofUV[i3]) * 0.5f;
-                        const r4::Vec2 ub = (roofUV[i1] + roofUV[i2]) * 0.5f;
-                        auto up = [](const r4::Vec3(&p)[4]) {
-                            r4::Vec3 n = r4::normalize(r4::cross(p[1] - p[0], p[2] - p[0]));
-                            return n.y < 0 ? -n : n;
-                        };
-                        const r4::Vec3 slope0[4] = {roof[i0], roof[i1], rb, ra};
-                        const r4::Vec2 slope0UV[4] = {roofUV[i0], roofUV[i1], ub, ua};
-                        quad(meshes[b->roofs], slope0, slope0UV, up(slope0));
-                        const r4::Vec3 slope1[4] = {roof[i3], roof[i2], rb, ra};
-                        const r4::Vec2 slope1UV[4] = {roofUV[i3], roofUV[i2], ub, ua};
-                        quad(meshes[b->roofs], slope1, slope1UV, up(slope1));
-                        const int ends[2][2] = {{i3, i0}, {i1, i2}};
-                        const r4::Vec3 apex[2] = {ra, rb};
-                        for (int g = 0; g < 2; g++) {
-                            const int k = ends[g][0];
-                            const int j = ends[g][1];
-                            const float len = r4::length(c[j] - c[k]) / 8;
-                            const r4::Vec3 p[4] = {roof[k], roof[j], apex[g], apex[g]};
-                            const r4::Vec2 uv[4] = {{0.0f, 0.0f}, {len, 0.0f}, {len * 0.5f, rise / 8}, {len * 0.5f, rise / 8}};
-                            quad(meshes[wall], p, uv, outward(k, j));
-                        }
-                    } else {
-                        quad(meshes[b->roofs], roof, roofUV, {0.0f, 1.0f, 0.0f});
-                    }
-                    for (int k = 0; k < 4; k++) {
-                        int j = (k + 1) % 4;
-                        r4::Vec2 e = c[j] - c[k];
-                        r4::Vec3 n = outward(k, j);
-                        const r4::Vec3 p[4] = {foot[k], foot[j], roof[j], roof[k]};
-                        float len = r4::length(e) / 8;
-                        float up = (top - bottomY) / 8;
-                        const r4::Vec2 uv[4] = {{0.0f, -up}, {len, -up}, {len, 0.0f}, {0.0f, 0.0f}};
-                        quad(meshes[wall], p, uv, n);
-                    }
-                    if (buildings) {
-                        ++*buildings;
-                    }
-                }
-            }
-            if (meshes.empty()) {
-                continue;
-            }
-            Node node;
-            node.name = "city " + std::to_string(x) + "," + std::to_string(y);
-            for (auto &[mat, m] : meshes) {
-                m.material = mat;
-                m.name = node.name + " " + model->materials[mat].name;
-                model->meshes.push_back(std::move(m));
-                node.meshes.push_back((int)model->meshes.size() - 1);
-            }
-            model->nodes.push_back(node);
-            model->nodes[0].children.push_back((int)model->nodes.size() - 1);
+    int addMaterial(const std::string &name, int image, r4::Vec3 tint);
+    void addWallMaterials();
+    r4::assets::Image roofImage(const RSImage &src, const std::string &name) const;
+    Built *builtOf(int id);
+    bool isFree(r4::Vec2 lo, r4::Vec2 hi) const;
+    void addCell(int x, int y);
+    void addTriangle(const MapVertex *a, const MapVertex *b, const MapVertex *c, int image, const float (*uv)[2], uint32_t seed);
+    void addBuilding(const Built &built, const Footprint &footprint, const TextureTriangle &triangle, uint32_t seed, uint32_t number);
+    float buildingHeight(float height, Facade facade, float pick) const;
+    float roofRise(const Building &building, Facade facade) const;
+    void addGableRoof(const Building &building);
+    void addWalls(const Building &building);
+    static void addQuad(r4::assets::Mesh &mesh, const r4::Vec3 (&p)[4], const r4::Vec2 (&uv)[4], r4::Vec3 normal);
+    static r4::Vec3 outward(const Building &building, int k, int j);
+    static r4::Vec3 upwardNormal(const r4::Vec3 (&p)[4]);
+
+    RSArea *area;
+    const VGAPalette &palette;
+    Lighting lighting;
+    const std::vector<r4::Vec3> &keepOut;
+    TileSet tiles;
+    bool forties;
+    std::shared_ptr<r4::assets::Model> model;
+    int walls[3][kWallTints];
+    std::map<int, Built> built;
+    size_t count{0};
+    // the cell being built: its meshes by material, and its footprints already built (image, number)
+    std::map<int, r4::assets::Mesh> meshes;
+    std::set<std::pair<int, size_t>> placed;
+};
+
+CityBuilder::CityBuilder(RSArea *area, const VGAPalette &palette, Lighting lighting, const std::vector<r4::Vec3> &keepOut, TileSet tiles) : area(area), palette(palette), lighting(lighting), keepOut(keepOut), tiles(tiles) {
+    this->forties = tiles == TileSet::PACIFIC_STRIKE;
+    this->model = std::make_shared<r4::assets::Model>();
+    this->model->source = "cities";
+    r4::assets::Node root;
+    root.name = "cities";
+    this->model->nodes.push_back(root);
+    this->addWallMaterials();
+}
+
+int CityBuilder::addMaterial(const std::string &name, int image, r4::Vec3 tint) {
+    r4::assets::Material m;
+    m.name = name;
+    m.shading = r4::assets::Shading::PALETTE_RAMP;
+    m.rampTextured = true;
+    m.rampAmbient = this->lighting.ambient;
+    m.rampLight = this->lighting.light;
+    m.diffuseImage = image;
+    m.diffuse = {tint, 1};
+    this->model->materials.push_back(m);
+    return (int)this->model->materials.size() - 1;
+}
+
+void CityBuilder::addWallMaterials() {
+    // the facades in a few tints, times their texture: concrete, stone, glass, plaster, ochre, brick, rust
+    const r4::Vec3 tints[3][kWallTints] = {
+        {{1.0f, 1.0f, 1.0f}, {1.3f, 1.22f, 1.08f}, {0.85f, 0.97f, 1.2f}, {1.35f, 1.32f, 1.28f}},
+        {{1.0f, 1.0f, 1.0f}, {1.4f, 1.22f, 0.95f}, {1.35f, 1.35f, 1.32f}, {1.25f, 0.98f, 0.85f}},
+        {{1.0f, 1.0f, 1.0f}, {1.15f, 1.1f, 1.0f}, {0.9f, 0.97f, 1.08f}, {1.22f, 0.98f, 0.8f}},
+    };
+    for (Facade f : {Facade::OFFICES, Facade::HOUSES, Facade::INDUSTRY}) {
+        this->model->images.push_back(this->forties ? fortiesFacadeImage(f) : facadeImage(f));
+        for (int t = 0; t < kWallTints; t++) {
+            this->walls[(int)f][t] = this->addMaterial(this->model->images.back().name + " " + std::to_string(t), (int)this->model->images.size() - 1, tints[(int)f][t]);
         }
     }
-    if (model->nodes[0].children.empty()) {
+}
+
+// an image of the map as the texture of the roofs, the rows of R4nkine from the bottom
+r4::assets::Image CityBuilder::roofImage(const RSImage &src, const std::string &name) const {
+    r4::assets::Image img;
+    img.name = name;
+    img.width = (int)src.width;
+    img.height = (int)src.height;
+    img.channels = 4;
+    img.pixels.resize((size_t)img.width * img.height * 4);
+    for (int y = 0; y < img.height; y++) {
+        for (int x = 0; x < img.width; x++) {
+            const uint32_t c = texelColor(this->palette, src.data[(size_t)y * img.width + x]) | 0xff000000u;
+            std::memcpy(&img.pixels[((size_t)(img.height - 1 - y) * img.width + x) * 4], &c, 4);
+        }
+    }
+    finishTexture(img);
+    return img;
+}
+
+// the buildings that an image shows, null without any
+CityBuilder::Built *CityBuilder::builtOf(int id) {
+    // the footprints of the image of Strike Commander that shows the same
+    const int sc = scImage(this->tiles, id);
+    if (id == TEXTURE_NONE || sc < 0 || (sc != TEXTURE_HOUSES && !kBuildings.count(sc))) {
         return nullptr;
+    }
+    auto it = this->built.find(id);
+    if (it != this->built.end()) {
+        return it->second.roofs >= 0 ? &it->second : nullptr;
+    }
+    Built &b = this->built[id];
+    RSImage *src = this->area->GetImageByID(id);
+    if (!src || !src->data || !src->width || !src->height) {
+        return nullptr;
+    }
+    const std::string name = "roofs " + std::to_string(id);
+    this->model->images.push_back(this->roofImage(*src, name));
+    b.roofs = this->addMaterial(name, (int)this->model->images.size() - 1, r4::Vec3(1.0f));
+    b.w = (float)src->width;
+    b.h = (float)src->height;
+    b.facade = facadeOf(sc);
+    b.footprints = sc == TEXTURE_HOUSES ? housesOf(src, this->palette) : kBuildings.at(sc);
+    return &b;
+}
+
+bool CityBuilder::isFree(r4::Vec2 lo, r4::Vec2 hi) const {
+    for (const r4::Vec3 &k : this->keepOut) {
+        float dx = std::max({lo.x - k.x, 0.0f, k.x - hi.x});
+        float dz = std::max({lo.y - k.y, 0.0f, k.y - hi.y});
+        if (dx * dx + dz * dz < k.z * k.z) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void CityBuilder::addQuad(r4::assets::Mesh &mesh, const r4::Vec3 (&p)[4], const r4::Vec2 (&uv)[4], r4::Vec3 normal) {
+    bool flip = r4::dot(r4::cross(p[1] - p[0], p[2] - p[0]), normal) < 0;
+    uint32_t base = (uint32_t)mesh.vertices.size();
+    for (int k = 0; k < 4; k++) {
+        r4::assets::Vertex v;
+        v.position = p[k];
+        v.normal = normal;
+        v.uv = uv[k];
+        v.color = 0xffffffffu;
+        mesh.vertices.push_back(v);
+    }
+    const uint32_t order[2][6] = {{0, 1, 2, 0, 2, 3}, {0, 2, 1, 0, 3, 2}};
+    for (uint32_t i : order[flip ? 1 : 0]) {
+        mesh.indices.push_back(base + i);
+    }
+}
+
+// the normal of the side from the corner k to the corner j, out of the building
+r4::Vec3 CityBuilder::outward(const Building &building, int k, int j) {
+    const r4::Vec2(&c)[4] = building.corner;
+    r4::Vec2 e = c[j] - c[k];
+    r4::Vec2 out{e.y, -e.x};
+    if (r4::dot(out, (c[k] + c[j]) * 0.5f - building.middle) < 0) {
+        out = -out;
+    }
+    return r4::normalize(r4::Vec3{out.x, 0, out.y});
+}
+
+r4::Vec3 CityBuilder::upwardNormal(const r4::Vec3 (&p)[4]) {
+    r4::Vec3 n = r4::normalize(r4::cross(p[1] - p[0], p[2] - p[0]));
+    return n.y < 0 ? -n : n;
+}
+
+// the height of a footprint, varied by pick (0..1); the 1940s: offices of 2 to 6 floors of 4 m, low sheds, houses of 1 or 2 floors
+// (the church of a village higher)
+float CityBuilder::buildingHeight(float height, Facade facade, float pick) const {
+    if (this->forties) {
+        if (facade == Facade::OFFICES) {
+            return std::clamp(std::round(height * (0.6f + 1.3f * pick) * 0.15f / 4.0f) * 4.0f, 8.0f, 24.0f);
+        }
+        if (facade == Facade::INDUSTRY) {
+            return height * (0.45f + 0.25f * pick);
+        }
+        return std::clamp(height * (0.35f + 0.2f * pick), 3.5f, height >= 25 ? 15.0f : 8.0f);
+    }
+    if (facade == Facade::OFFICES) {
+        // whole floors of 8
+        return std::max(8.0f, std::round(height * (0.6f + 1.3f * pick) / 8.0f) * 8.0f);
+    }
+    if (facade == Facade::INDUSTRY) {
+        return height * (0.75f + 0.6f * pick);
+    }
+    return height * (0.8f + 0.5f * pick);
+}
+
+// the 1940s: a roof of two slopes but the offices
+float CityBuilder::roofRise(const Building &building, Facade facade) const {
+    const r4::Vec2(&c)[4] = building.corner;
+    const float across = std::min(r4::length(c[1] - c[0]), r4::length(c[3] - c[0]));
+    if (this->forties && facade == Facade::HOUSES) {
+        return std::min(0.35f * across, 6.0f);
+    }
+    if (this->forties && facade == Facade::INDUSTRY) {
+        return std::min(0.18f * across, 5.0f);
+    }
+    return 0;
+}
+
+// the ridge along the longer side: i0 i1 and i3 i2 are the eaves, i3 i0 and i1 i2 the gables
+void CityBuilder::addGableRoof(const Building &building) {
+    const r4::Vec2(&c)[4] = building.corner;
+    const r4::Vec3(&roof)[4] = building.roof;
+    const r4::Vec2(&roofUV)[4] = building.roofUV;
+    const int i0 = r4::length(c[1] - c[0]) >= r4::length(c[3] - c[0]) ? 0 : 1;
+    const int i1 = (i0 + 1) % 4;
+    const int i2 = (i0 + 2) % 4;
+    const int i3 = (i0 + 3) % 4;
+    const r4::Vec3 lift{0.0f, building.rise, 0.0f};
+    const r4::Vec3 ra = (roof[i0] + roof[i3]) * 0.5f + lift;
+    const r4::Vec3 rb = (roof[i1] + roof[i2]) * 0.5f + lift;
+    const r4::Vec2 ua = (roofUV[i0] + roofUV[i3]) * 0.5f;
+    const r4::Vec2 ub = (roofUV[i1] + roofUV[i2]) * 0.5f;
+    r4::assets::Mesh &roofs = this->meshes[building.roofMaterial];
+    const r4::Vec3 slope0[4] = {roof[i0], roof[i1], rb, ra};
+    const r4::Vec2 slope0UV[4] = {roofUV[i0], roofUV[i1], ub, ua};
+    addQuad(roofs, slope0, slope0UV, upwardNormal(slope0));
+    const r4::Vec3 slope1[4] = {roof[i3], roof[i2], rb, ra};
+    const r4::Vec2 slope1UV[4] = {roofUV[i3], roofUV[i2], ub, ua};
+    addQuad(roofs, slope1, slope1UV, upwardNormal(slope1));
+    const int ends[2][2] = {{i3, i0}, {i1, i2}};
+    const r4::Vec3 apex[2] = {ra, rb};
+    for (int g = 0; g < 2; g++) {
+        const int k = ends[g][0];
+        const int j = ends[g][1];
+        const float len = r4::length(c[j] - c[k]) / 8;
+        const r4::Vec3 p[4] = {roof[k], roof[j], apex[g], apex[g]};
+        const r4::Vec2 uv[4] = {{0.0f, 0.0f}, {len, 0.0f}, {len * 0.5f, building.rise / 8}, {len * 0.5f, building.rise / 8}};
+        addQuad(this->meshes[building.wallMaterial], p, uv, outward(building, k, j));
+    }
+}
+
+void CityBuilder::addWalls(const Building &building) {
+    for (int k = 0; k < 4; k++) {
+        const int j = (k + 1) % 4;
+        const r4::Vec3 p[4] = {building.foot[k], building.foot[j], building.roof[j], building.roof[k]};
+        const float len = r4::length(building.corner[j] - building.corner[k]) / 8;
+        const float up = (building.roof[k].y - building.foot[k].y) / 8;
+        const r4::Vec2 uv[4] = {{0.0f, -up}, {len, -up}, {len, 0.0f}, {0.0f, 0.0f}};
+        addQuad(this->meshes[building.wallMaterial], p, uv, outward(building, k, j));
+    }
+}
+
+// seed, number: the same footprint varies from a cell to another, the same at each load: its height and the tint of its walls
+void CityBuilder::addBuilding(const Built &built, const Footprint &footprint, const TextureTriangle &triangle, uint32_t seed, uint32_t number) {
+    const float u[4] = {(float)footprint.x0, (float)footprint.x1 + 1.0f, (float)footprint.x1 + 1.0f, (float)footprint.x0};
+    const float v[4] = {(float)footprint.y0, (float)footprint.y0, (float)footprint.y1 + 1.0f, (float)footprint.y1 + 1.0f};
+    Building building;
+    r4::Vec2(&c)[4] = building.corner;
+    r4::Vec2 lo{1e30f, 1e30f};
+    r4::Vec2 hi{-1e30f, -1e30f};
+    for (int k = 0; k < 4; k++) {
+        const r4::Vec3 p = triangle.ground(triangle.shares({u[k], v[k]}));
+        c[k] = {p.x, p.z};
+        lo = r4::Vec2{std::min(lo.x, c[k].x), std::min(lo.y, c[k].y)};
+        hi = r4::Vec2{std::max(hi.x, c[k].x), std::max(hi.y, c[k].y)};
+    }
+    if (!this->isFree(lo, hi)) {
+        return;
+    }
+    float low = 1e30f;
+    float high = -1e30f;
+    for (int k = 0; k < 4; k++) {
+        float g = this->area->getY(c[k].x, c[k].y) - 5;
+        low = std::min(low, g);
+        high = std::max(high, g);
+    }
+    const float pick = hash01(seed, number, 11);
+    const float top = high + this->buildingHeight(footprint.height, built.facade, pick);
+    const float bottom = low - 10;
+    for (int k = 0; k < 4; k++) {
+        building.roof[k] = {c[k].x, top, c[k].y};
+        building.foot[k] = {c[k].x, bottom, c[k].y};
+        building.roofUV[k] = {u[k] / built.w, 1 - v[k] / built.h};
+    }
+    building.middle = (c[0] + c[1] + c[2] + c[3]) * 0.25f;
+    building.rise = this->roofRise(building, built.facade);
+    building.roofMaterial = built.roofs;
+    building.wallMaterial = this->walls[(int)built.facade][std::min(kWallTints - 1, (int)(hash01(seed, number, 12) * kWallTints))];
+    if (building.rise > 0) {
+        this->addGableRoof(building);
+    } else {
+        addQuad(this->meshes[building.roofMaterial], building.roof, building.roofUV, {0.0f, 1.0f, 0.0f});
+    }
+    this->addWalls(building);
+    this->count++;
+}
+
+// the buildings whose center is on a triangle of the map
+void CityBuilder::addTriangle(const MapVertex *a, const MapVertex *b, const MapVertex *c, int image, const float (*uv)[2], uint32_t seed) {
+    const Built *built = this->builtOf(image);
+    if (!built) {
+        return;
+    }
+    const TextureTriangle triangle(a, b, c, uv, built->w, built->h);
+    if (triangle.isFlat()) {
+        return;
+    }
+    for (size_t i = 0; i < built->footprints.size(); i++) {
+        const Footprint &f = built->footprints[i];
+        const r4::Vec2 center{(f.x0 + f.x1 + 1) * 0.5f, (f.y0 + f.y1 + 1) * 0.5f};
+        if (!TextureTriangle::contains(triangle.shares(center), 1e-4f) || this->placed.count({image, i})) {
+            continue;
+        }
+        this->placed.insert({image, i});
+        this->addBuilding(*built, f, triangle, seed, (uint32_t)(image * 64 + i));
+    }
+}
+
+void CityBuilder::addCell(int x, int y) {
+    const MapVertex *cur = mapVertex(this->area, x, y);
+    const MapVertex *right = mapVertex(this->area, x + 1, y);
+    const MapVertex *bottomRight = mapVertex(this->area, x + 1, y + 1);
+    const MapVertex *bottom = mapVertex(this->area, x, y + 1);
+    if (!cur || !right || !bottomRight || !bottom) {
+        return;
+    }
+    this->meshes.clear();
+    this->placed.clear();
+    const uint32_t seed = (uint32_t)(y * kMapSide + x);
+    this->addTriangle(cur, bottomRight, bottom, cur->lowerImageID, cur->lowerUV, seed);
+    this->addTriangle(cur, right, bottomRight, cur->upperImageID, cur->upperUV, seed);
+    if (this->meshes.empty()) {
+        return;
+    }
+    r4::assets::Node node;
+    node.name = "city " + std::to_string(x) + "," + std::to_string(y);
+    for (auto &[material, mesh] : this->meshes) {
+        mesh.material = material;
+        mesh.name = node.name + " " + this->model->materials[material].name;
+        this->model->meshes.push_back(std::move(mesh));
+        node.meshes.push_back((int)this->model->meshes.size() - 1);
+    }
+    this->model->nodes.push_back(node);
+    this->model->nodes[0].children.push_back((int)this->model->nodes.size() - 1);
+}
+
+std::shared_ptr<r4::assets::Model> CityBuilder::build() {
+    for (int y = 0; y + 1 < kMapSide; y++) {
+        for (int x = 0; x + 1 < kMapSide; x++) {
+            this->addCell(x, y);
+        }
+    }
+    if (this->model->nodes[0].children.empty()) {
+        return nullptr;
+    }
+    return this->model;
+}
+
+} // namespace
+
+std::shared_ptr<r4::assets::Model> cityModel(RSArea *area, const VGAPalette &palette, Lighting lighting, const std::vector<r4::Vec3> &keepOut, size_t *buildings, TileSet tiles) {
+    if (buildings) {
+        *buildings = 0;
+    }
+    if (!area) {
+        return nullptr;
+    }
+    CityBuilder builder(area, palette, lighting, keepOut, tiles);
+    std::shared_ptr<r4::assets::Model> model = builder.build();
+    if (buildings) {
+        *buildings = builder.buildingCount();
     }
     return model;
 }
