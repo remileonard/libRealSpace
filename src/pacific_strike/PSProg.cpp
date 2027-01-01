@@ -1,6 +1,7 @@
 #include "PSProg.h"
 #include "PSMission.h"
 #include "PSEntity.h"
+#include "PSBrain.h"
 #include "PSPlane.h"
 #include "../engine/gametimer.h"
 #include <set>
@@ -611,31 +612,29 @@ void PSProg::opSetObjDestroyTargetB(const PROG &instruction) {
     this->task_state = this->actor->setObjective(OP_SET_OBJ_DESTROY_TARGET, (uint8_t)instruction.arg) ? 1 : 0;
 }
 
-void PSProg::opAttackRandomEnemyOfType(const PROG &instruction) {
+void PSProg::attackRandomEnemy(PSKind kind, bool suicide) {
     if (!this->exec) {
         return;
     }
-    SCMissionActors *enemy = this->randomEnemyOfKind((PSKind)instruction.arg);
+    SCMissionActors *enemy = this->randomEnemyOfKind(kind);
     if (enemy == nullptr) {
         this->task_state = 0;
         return;
     }
+    PSBrain *brain = dynamic_cast<PSBrain *>(this->actor->brain);
+    if (brain != nullptr) {
+        brain->dive_target = suicide ? enemy : nullptr;
+    }
     this->task_state = this->actor->setObjective(OP_SET_OBJ_DESTROY_TARGET, (uint8_t)enemy->actor_id) ? 1 : 0;
+}
+
+void PSProg::opAttackRandomEnemyOfType(const PROG &instruction) {
+    this->attackRandomEnemy((PSKind)instruction.arg, false);
 }
 
 void PSProg::opDiveOnRandomEnemyOfType(const PROG &instruction) {
-    if (!this->exec) {
-        return;
-    }
-    SCMissionActors *enemy = this->randomEnemyOfKind((PSKind)instruction.arg);
-    if (enemy == nullptr) {
-        this->task_state = 0;
-        return;
-    }
-    this->traceOnce("OP_DIVE_ON_RANDOM_ENEMY_OF_TYPE : attaque en pique sans arme pas encore portee, joue comme OP_SET_OBJ_DESTROY_TARGET");
-    this->task_state = this->actor->setObjective(OP_SET_OBJ_DESTROY_TARGET, (uint8_t)enemy->actor_id) ? 1 : 0;
+    this->attackRandomEnemy((PSKind)instruction.arg, true);
 }
-
 
 void PSProg::opOrderObjAndSpot(const PROG &instruction) {
     if (!this->exec) {

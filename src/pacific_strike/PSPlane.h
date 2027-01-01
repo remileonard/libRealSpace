@@ -92,6 +92,7 @@ public:
     void RenderSmoke() override;
     void attachCarried(RSEntity *entity, Vector3D offset);
     bool detachCarried();
+    void strikeCarrier();
     void computeThrust() override;
     void InitLoadout() override;
     int isOnRunWay() override;

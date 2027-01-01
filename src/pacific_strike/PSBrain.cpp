@@ -524,6 +524,26 @@ SCMissionActors *PSBrain::chooseTarget() {
     return best;
 }
 
+// Bomb::start (STR1379.CPP) : classe kamikaze, ou ordre qui demande l'attaque suicide
+bool PSBrain::suicideAttack(SCMissionActors *target) {
+    return (PSCombatClass)owner->object->entity->combat_class == PS_COMBAT_CLASS_KAMIKAZE || (this->dive_target != nullptr && this->dive_target == target);
+}
+
+bool PSBrain::inFinalDive() {
+    if (!this->behaviorRunning() || this->maneuverId() != 19) {
+        return false;
+    }
+    return this->maneuverFor(19)->phase == 7;
+}
+
+bool PSPilot::limitElevation(float &e, float p) {
+    PSBrain *brain = this->actor != nullptr ? dynamic_cast<PSBrain *>(this->actor->brain) : nullptr;
+    if (brain != nullptr && brain->inFinalDive()) {
+        return false;
+    }
+    return SCPilot::limitElevation(e, p);
+}
+
 bool PSBrain::groundOrderHolds() {
     if (owner->current_command != OP_SET_OBJ_DESTROY_TARGET || reaction_level == REACT_ENGAGED || (just_hit && this->canTargetAircraft())) {
         return false;
@@ -533,7 +553,7 @@ bool PSBrain::groundOrderHolds() {
         return false;
     }
     PSPlane *plane = static_cast<PSPlane *>(owner->plane);
-    return plane->hardpointForMask(119) >= 0 || (PSCombatClass)owner->object->entity->combat_class == PS_COMBAT_CLASS_KAMIKAZE;
+    return plane->hardpointForMask(119) >= 0 || this->suicideAttack(target);
 }
 
 void PSBrain::setCombatTarget(SCMissionActors *target) {

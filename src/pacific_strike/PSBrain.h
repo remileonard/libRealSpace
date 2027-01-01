@@ -37,6 +37,12 @@ enum PSSpeedState : uint8_t {
     PS_SPEED_ON_TARGET = 6
 };
 
+// le guidage de Pacific Strike (steer, STR0955.CPP) n'a ni plancher ni limite d'assiette : levés dans le piqué final d'un suicide
+class PSPilot : public SCPilot {
+protected:
+    bool limitElevation(float &e, float p) override;
+};
+
 class PSBrain : public SCAIBrain {
     friend class PSManeuver;
     friend class PSManeuverFollow;
@@ -72,6 +78,10 @@ public:
     void joinFormation();
     void leaveFormation();
     SCMissionActors *designated_target{ nullptr };
+    // cible de OP_DIVE_ON_RANDOM_ENEMY_OF_TYPE, attaquée en suicide
+    SCMissionActors *dive_target{ nullptr };
+    bool suicideAttack(SCMissionActors *target);
+    bool inFinalDive();
 
 protected:
     bool formation_targeting{ false };

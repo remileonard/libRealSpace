@@ -124,7 +124,11 @@ void PSArea::ParseTriFile(PakEntry *entry) {
 // PART, modèle : x = longueur, z = largeur) et comparé à la boîte du modèle ; hauteur = navire + surface du pont dans le
 // modèle à cet endroit (PSEntity::deckSurface).
 bool PSArea::carrierDeckAt(float x, float z, float &deck) {
-    bool found = false;
+    return this->carrierUnder(x, z, deck) != nullptr;
+}
+
+SCMissionActors *PSArea::carrierUnder(float x, float z, float &deck) {
+    SCMissionActors *found = nullptr;
     for (auto carrier : this->carriers) {
         if (!carrier->is_active || carrier->is_destroyed) {
             continue;
@@ -144,10 +148,10 @@ bool PSArea::carrierDeckAt(float x, float z, float &deck) {
             continue;
         }
         float height = carrier->object->position.y + surface;
-        if (!found || height > deck) {
+        if (found == nullptr || height > deck) {
             deck = height;
+            found = carrier;
         }
-        found = true;
     }
     return found;
 }

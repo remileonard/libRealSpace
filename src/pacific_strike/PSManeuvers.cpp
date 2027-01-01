@@ -528,7 +528,7 @@ int PSManeuverGroundAttack::check(SCMissionActors *air_target) {
         return 0;
     }
     PSPlane *plane = static_cast<PSPlane *>(owner->plane);
-    bool kamikaze = (PSCombatClass)owner->object->entity->combat_class == PS_COMBAT_CLASS_KAMIKAZE;
+    bool kamikaze = this->ps->suicideAttack(target);
     bool ship = target->object->entity->entity_type == EntityType::ship || target->object->entity->entity_type == EntityType::carr;
     if (ship) {
         if (plane->hardpointForMask(31) >= 0) {
@@ -578,8 +578,9 @@ void PSManeuverGroundAttack::start(SCMissionActors *air_target, uint8_t level) {
         this->ground_hardpoint = plane->hardpointForMask(64);
     }
     uint8_t mask = plane->hardpointMask(this->ground_hardpoint);
-    if (role == PS_COMBAT_CLASS_KAMIKAZE || this->ground_hardpoint < 0) {
-        this->setGroundPhase(role == PS_COMBAT_CLASS_KAMIKAZE ? 6 : 9, 4.0f);
+    bool kamikaze = this->ps->suicideAttack(target);
+    if (kamikaze || this->ground_hardpoint < 0) {
+        this->setGroundPhase(kamikaze ? 6 : 9, 4.0f);
     } else if (mask == 64) {
         this->approach_altitude = target_y + 500.0f;
         this->setGroundPhase(0, 2.0f);

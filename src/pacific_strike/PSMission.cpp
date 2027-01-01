@@ -187,6 +187,31 @@ bool PSMission::detonate(SCSimulatedObject *weapon, SCMissionActors *touched) {
     return true;
 }
 
+PSEntity *PSMission::impactEntity(RSEntity *plane) {
+    std::unique_ptr<PSEntity> &impact = this->impact_entities[plane];
+    if (impact == nullptr) {
+        impact = std::make_unique<PSEntity>();
+        impact->initImpact(plane, CONTACT_POINTS);
+    }
+    return impact.get();
+}
+
+void PSMission::planeStrikesShip(SCMissionActors *pilot, SCMissionActors *ship) {
+    printf("IMPACT: %s#%d percute %s#%d\n", pilot->actor_name.c_str(), pilot->actor_id, ship->actor_name.c_str(), ship->actor_id);
+    SCSimulatedObject impact;
+    impact.obj = this->impactEntity(pilot->object->entity);
+    impact.shooter = pilot;
+    impact.mission = this;
+    impact.x = pilot->plane->x;
+    impact.y = pilot->plane->y;
+    impact.z = pilot->plane->z;
+    Vector3D velocity = pilot->plane->worldVelocity();
+    impact.vx = velocity.x;
+    impact.vy = velocity.y;
+    impact.vz = velocity.z;
+    this->detonate(&impact, ship);
+}
+
 bool PSMission::damageByZone(SCMissionActors *victim, SCSimulatedObject *weapon, int points) {
     PSMissionActorsShip *ship = dynamic_cast<PSMissionActorsShip *>(victim);
     if (ship != nullptr) {
@@ -290,8 +315,7 @@ bool PSMission::collisionZones(SCMissionActors *first, SCMissionActors *second, 
 
 void PSMission::collidePlane(SCMissionActors *victim, SCMissionActors *other, const std::string &zone) {
     const int player_side = 1;
-    const int contact_points = 100;
-    int points = contact_points;
+    int points = CONTACT_POINTS;
     if (victim->team_id == player_side) {
         points = PSMission::blastPoints(points, PSState::getInstance().flightOption(PSState::OPTION_FLIGHT_MODEL, true));
     }
@@ -396,6 +420,10 @@ void PSMission::createTurrets(SCMissionActors *actor) {
 
 RSEntity *PSMission::createEntity() {
     return new PSEntity();
+}
+
+SCPilot *PSMission::createPilot() {
+    return new PSPilot();
 }
 
 SCPlane *PSMission::createPlane(MISN_PART *part) {

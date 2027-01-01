@@ -33,6 +33,19 @@ void PSEntity::parseREAL_OBJT(uint8_t *data, size_t size) {
     printf("PSEntity: %s, KIND %d, type libRealSpace %d, vie %d\n", this->name.c_str(), this->kind, (int)this->entity_type, this->health);
 }
 
+// avion qui percute un navire, vu comme une bombe : points du choc, puis souffle du chunk EXPL de l'avion
+void PSEntity::initImpact(RSEntity *plane, int contact_points) {
+    this->name = plane->name;
+    this->entity_type = EntityType::bomb;
+    this->contact_damage = (uint16_t)contact_points;
+    this->wdat = new WDAT();
+    this->explos = new EXPL();
+    if (plane->explos != nullptr) {
+        this->explos->x = plane->explos->x;
+        this->explos->y = plane->explos->y;
+    }
+}
+
 void PSEntity::parseREAL_OBJT_KIND(uint8_t *data, size_t size) {
     if (size >= 1) {
         this->kind = (PSKind)data[0];

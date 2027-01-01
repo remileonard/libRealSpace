@@ -529,13 +529,7 @@ void SCPilot::runGuidance(float dt) {
     this->publishControls(true);
 }
 
-// AI_GuidanceSolution_Major : reference = mon nez (AI_GuidanceCmd_FromOwnPos ; AI_Sensor_WeaponVelocityCache
-// renvoie aussi le nez pour le canon et les missiles, loc_42E80 donnant un vecteur nul)
-bool SCPilot::guidanceSolution(Vector3D direction, float dt) {
-    Vector3D reference = this->plane->forward;
-    float h = signed180(reference.Azimuth() - direction.Azimuth());
-    float p = this->nosePitch();
-    float e = std::fabs(h) >= 90.0f ? 0.0f : direction.Elevation();
+bool SCPilot::limitElevation(float &e, float p) {
     float deck = 200.0f;
     float floor = this->plane->groundlevel + deck;
     float altitude = this->plane->y;
@@ -563,6 +557,17 @@ bool SCPilot::guidanceSolution(Vector3D direction, float dt) {
             corrected = true;
         }
     }
+    return corrected;
+}
+
+// AI_GuidanceSolution_Major : reference = mon nez (AI_GuidanceCmd_FromOwnPos ; AI_Sensor_WeaponVelocityCache
+// renvoie aussi le nez pour le canon et les missiles, loc_42E80 donnant un vecteur nul)
+bool SCPilot::guidanceSolution(Vector3D direction, float dt) {
+    Vector3D reference = this->plane->forward;
+    float h = signed180(reference.Azimuth() - direction.Azimuth());
+    float p = this->nosePitch();
+    float e = std::fabs(h) >= 90.0f ? 0.0f : direction.Elevation();
+    bool corrected = this->limitElevation(e, p);
     if (corrected) {
         float horizontal = sqrtf(direction.x * direction.x + direction.z * direction.z);
         direction.y = sinf(degreeToRad(e)) * horizontal;

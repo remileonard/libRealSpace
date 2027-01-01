@@ -1,4 +1,5 @@
 #pragma once
+#include "PSEntity.h"
 #include "PSMissionParser.h"
 #include "../strike_commander/precomp.h"
 #include "PSState.h"
@@ -22,6 +23,7 @@ public:
     void setGameFlag(uint16_t number, int16_t value);
     void playerEjected(int wound);
     RSEntity *createEntity() override;
+    SCPilot *createPilot() override;
     bool applyFlightOptions();
     void addSmoke(Vector3D position, uint16_t azymuth);
     static bool isRunwayName(const std::string &name);
@@ -36,6 +38,7 @@ public:
     void stopInactiveEngines();
     RSEntity *loadListEntity(uint16_t rank);
     RSEntity *scriptEntity(const std::string &name);
+    void planeStrikesShip(SCMissionActors *pilot, SCMissionActors *ship);
 
 protected:
     void createTurrets(SCMissionActors *actor);
@@ -83,6 +86,9 @@ private:
     static const uint8_t SMOKE_ACTOR_ID = 254;
     RSEntity *smoke_entity{ nullptr };
     std::unordered_map<std::string, RSEntity *> script_entities;
+    std::unordered_map<RSEntity *, std::unique_ptr<PSEntity>> impact_entities;
+    PSEntity *impactEntity(RSEntity *plane);
+    static constexpr int CONTACT_POINTS = 100;
     void createSmokes();
     bool musicTuneLocked();
     bool musicTargetWithinRange();

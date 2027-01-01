@@ -15,6 +15,7 @@ public:
     int craterTexture(int type, int weapon_id) override;
     void craterCorners(int type, float corner_u[3], float corner_v[3]) override;
     bool carrierDeckAt(float x, float z, float &deck);
+    SCMissionActors *carrierUnder(float x, float z, float &deck);
     SCMissionActors *carrierWireAt(const Vector3D &point, int team_id);
     static constexpr float WIRE_REACH = 20.0f;
     // Render_WaterOrSkyPlane_2CDA0 : water1 revient tous les 2048 m

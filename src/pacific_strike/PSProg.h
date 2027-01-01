@@ -94,6 +94,7 @@ protected:
     void opDetachCarried(const PROG &instruction);
     void opLaunchFromObj(const PROG &instruction);
     void opSetObjDestroyTargetB(const PROG &instruction);
+    void attackRandomEnemy(PSKind kind, bool suicide);
     void opAttackRandomEnemyOfType(const PROG &instruction);
     void opDiveOnRandomEnemyOfType(const PROG &instruction);
     void opOrderObjAndSpot(const PROG &instruction);

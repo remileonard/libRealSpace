@@ -826,7 +826,8 @@ bool PSPlane::gearContactAllowed() {
         return false;
     }
     float deck = 0.0f;
-    if (!static_cast<PSArea *>(this->area)->carrierDeckAt(this->x, this->z, deck)) {
+    SCMissionActors *carrier = static_cast<PSArea *>(this->area)->carrierUnder(this->x, this->z, deck);
+    if (carrier == nullptr || (this->pilot != nullptr && carrier->team_id != this->pilot->team_id)) {
         return SCJetpPlane::gearContactAllowed();
     }
     if (!this->isPlayerPlane() || this->easy_landing) {
@@ -842,8 +843,25 @@ bool PSPlane::gearContactAllowed() {
     return nose < this->ground_max_nose_up_deg && nose > -(this->ground_max_nose_down_deg + WIRE_NOSE_DOWN_MARGIN);
 }
 
+// TypeCarrier::step (STR4395.CPP) : seul un avion du camp adverse abîme le porte-avions qu'il percute
+void PSPlane::strikeCarrier() {
+    if (this->pilot == nullptr || this->pilot->mission == nullptr) {
+        return;
+    }
+    float deck = 0.0f;
+    SCMissionActors *carrier = static_cast<PSArea *>(this->area)->carrierUnder(this->x, this->z, deck);
+    if (carrier == nullptr || carrier->team_id == this->pilot->team_id) {
+        return;
+    }
+    dynamic_cast<PSMission *>(this->pilot->mission)->planeStrikesShip(this->pilot, carrier);
+}
+
 void PSPlane::checkStatus() {
+    bool was_crashed = this->crached;
     SCJetpPlane::checkStatus();
+    if (this->crached && !was_crashed) {
+        this->strikeCarrier();
+    }
     if (!this->isPlayerPlane()) {
         return;
     }

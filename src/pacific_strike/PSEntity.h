@@ -134,6 +134,7 @@ public:
     static bool faceHeight(const Point3D &a, const Point3D &b, const Point3D &c, float x, float z, float &height);
     static PSWeaponId weaponId(RSEntity *weapon);
     void loadWeaponLoad(uint8_t *data, size_t size) override;
+    void initImpact(RSEntity *plane, int contact_points);
     // Chunk THRS de Pacific Strike (19 octets, AircraftDynamics_ReadThrustChunk_B81AC) : puissance du moteur (ch),
     // plafond (m), un u32 non employé par la poussée, vitesse de décrochage (m/s, sa moitié = vitesse plancher de la poussée).
     float engine_power_hp{ 0.0f };
