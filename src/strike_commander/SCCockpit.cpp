@@ -1271,6 +1271,66 @@ void SCCockpit::RenderMFDSRadarSingleTargetImplementation(Point2D pmfd_left, flo
     fb->drawShapeWithBox(icon, pmfd_left.x, bottom_right.x, pmfd_left.y, bottom_right.y);
 }
 
+void SCCockpit::RenderRadarContact(SCMissionActors *contact, bool friendly, bool air_mode, Point2D pmfd_center, float range, Point2D top_left, Point2D bottom_right, FrameBuffer *fb) {
+    // Vérifier si l'entité correspond au mode actuel
+    bool valid_entity;
+    if (!contact->is_active) {
+        return;
+    }
+    if (air_mode) {
+        valid_entity = (contact->object->entity->entity_type == EntityType::jet);
+    } else {
+        valid_entity = (contact->object->entity->entity_type == EntityType::ground ||
+                        contact->object->entity->entity_type == EntityType::ornt ||
+                        contact->object->entity->entity_type == EntityType::swpn ||
+                        contact->object->entity->entity_type == EntityType::ship ||
+                        contact->object->entity->entity_type == EntityType::carr ||
+                        contact->object->entity->entity_type == EntityType::lson);
+    }
+
+    if (!valid_entity) {
+        return;
+    }
+
+    Point2D screenPos;
+    if (!this->radarContactPosition(contact->object, pmfd_center, range, air_mode, screenPos)) {
+        return;
+    }
+
+    // Vérifie si le contact est dans les limites du MFD
+    if (screenPos.x <= top_left.x || screenPos.x >= top_left.x + this->cockpit->MONI.SHAP.GetWidth() ||
+        screenPos.y <= top_left.y || screenPos.y >= top_left.y + this->cockpit->MONI.SHAP.GetHeight()) {
+        return;
+    }
+
+    if (air_mode) {
+        int iconIndex = 0;
+        if (this->smart_radar) {
+            if (friendly) {
+                iconIndex = contact->is_destroyed ? 8 : 9;
+            } else {
+                iconIndex = contact->is_destroyed ? 5 : 0;
+            }
+        }
+        RLEShape *icon = this->cockpit->MONI.MFDS.AARD.ARTS.GetShape(iconIndex);
+        Point2D iconPos = {screenPos.x - icon->leftDist, screenPos.y - icon->topDist};
+        icon->SetPosition(&iconPos);
+        fb->drawShapeWithBox(icon, top_left.x, bottom_right.x, top_left.y, bottom_right.y);
+    } else {
+        bool hostile = !friendly && contact->team_id != this->current_mission->player->team_id;
+        this->RenderGroundContact(contact, hostile, screenPos, top_left, bottom_right, fb);
+    }
+
+    // Si c'est la cible actuelle, dessine le marqueur de cible
+    if (contact->object == this->current_target) {
+        RLEShape *marker = this->cockpit->MONI.MFDS.AARD.ARTS.GetShape(2);
+        Point2D targetPos = {screenPos.x - marker->leftDist, screenPos.y - marker->topDist};
+        marker->SetPosition(&targetPos);
+        fb->drawShapeWithBox(this->cockpit->MONI.MFDS.AARD.ARTS.GetShape(2), top_left.x, bottom_right.x,
+                             top_left.y, bottom_right.y);
+    }
+}
+
 void SCCockpit::RenderMFDSRadarImplementation(Point2D pmfd_left, float range, const char *mode_name, bool air_mode,
                                               FrameBuffer *fb = nullptr) {
     if (!fb) {
@@ -1354,73 +1414,15 @@ void SCCockpit::RenderMFDSRadarImplementation(Point2D pmfd_left, float range, co
         this->RenderRadarRunways(pmfd_center, range, fb);
     }
 
-    // Fonction pour dessiner un contact sur le radar
-    auto drawContact = [&](SCMissionActors *object, bool isFriendly, bool isDestroyed) {
-        // Vérifier si l'entité correspond au mode actuel
-        bool valid_entity;
-        if (!object->is_active)
-            return;
-        if (air_mode) {
-            valid_entity = (object->object->entity->entity_type == EntityType::jet);
-        } else {
-            valid_entity = (object->object->entity->entity_type == EntityType::ground ||
-                            object->object->entity->entity_type == EntityType::ornt ||
-                            object->object->entity->entity_type == EntityType::swpn ||
-                            object->object->entity->entity_type == EntityType::ship ||
-                            object->object->entity->entity_type == EntityType::carr ||
-                            object->object->entity->entity_type == EntityType::lson);
-        }
-
-        if (!valid_entity)
-            return;
-
-        Point2D screenPos;
-        if (!this->radarContactPosition(object->object, pmfd_center, range, air_mode, screenPos)) {
-            return;
-        }
-
-        // Vérifie si le contact est dans les limites du MFD
-        if (screenPos.x <= pmfd_left.x || screenPos.x >= pmfd_left.x + this->cockpit->MONI.SHAP.GetWidth() ||
-            screenPos.y <= pmfd_left.y || screenPos.y >= pmfd_left.y + this->cockpit->MONI.SHAP.GetHeight())
-            return;
-
-        if (air_mode) {
-            int iconIndex = 0;
-            if (this->smart_radar) {
-                if (isFriendly) {
-                    iconIndex = isDestroyed ? 8 : 9;
-                } else {
-                    iconIndex = isDestroyed ? 5 : 0;
-                }
-            }
-            RLEShape *icon = radar_arts.GetShape(iconIndex);
-            Point2D iconPos = {screenPos.x - icon->leftDist, screenPos.y - icon->topDist};
-            icon->SetPosition(&iconPos);
-            fb->drawShapeWithBox(icon, pmfd_left.x, bottom_right.x, pmfd_left.y, bottom_right.y);
-        } else {
-            bool hostile = !isFriendly && object->team_id != this->current_mission->player->team_id;
-            this->RenderGroundContact(object, hostile, screenPos, pmfd_left, bottom_right, fb);
-        }
-
-        // Si c'est la cible actuelle, dessine le marqueur de cible
-        if (object->object == this->current_target) {
-            RLEShape *marker = this->cockpit->MONI.MFDS.AARD.ARTS.GetShape(2);
-            Point2D targetPos = {screenPos.x - marker->leftDist, screenPos.y - marker->topDist};
-            marker->SetPosition(&targetPos);
-            fb->drawShapeWithBox(this->cockpit->MONI.MFDS.AARD.ARTS.GetShape(2), pmfd_left.x, bottom_right.x,
-                                 pmfd_left.y, bottom_right.y);
-        }
-    };
-
     // Dessine les ennemis 
     for (auto actor : this->current_mission->enemies) {
-        drawContact(actor, false, actor->is_destroyed);
+        this->RenderRadarContact(actor, false, air_mode, pmfd_center, range, pmfd_left, bottom_right, fb);
     }
 
     // Dessine les alliés (sauf le joueur)
     for (auto actor : this->current_mission->friendlies) {
         if (actor != this->current_mission->player) {
-            drawContact(actor, true, actor->is_destroyed);
+            this->RenderRadarContact(actor, true, air_mode, pmfd_center, range, pmfd_left, bottom_right, fb);
         }
     }
 }

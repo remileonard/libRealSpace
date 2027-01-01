@@ -86,6 +86,8 @@ public:
         float newy = x * sin(angle) + y * cos(angle) + center.y;
         return {newx, newy};
     };
+    // vrai si les segments p1 p2 et p3 p4 se coupent, en point ; faux s'ils sont parallèles
+    static bool segmentIntersection(const Vector2D &p1, const Vector2D &p2, const Vector2D &p3, const Vector2D &p4, Vector2D &point);
 };
 
 // Long life to however came up with this. You rule man.

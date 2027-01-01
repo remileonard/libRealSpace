@@ -200,6 +200,11 @@ void SCSmokeSet::update(float dt) {
     particles.resize(kept);
 }
 
+// Ordre de dessin : du plus loin au plus proche.
+static bool isFarther(const SCSmokeSprite &a, const SCSmokeSprite &b) {
+    return a.distance > b.distance;
+}
+
 // Côté du carré : la texture fait « côté » pixels d'image ; un pixel d'image = taille ÷ demi-taille de la forme
 // mètres (échelle des sprites du jeu, SMOKE_SYSTEM.md § 5.3).
 void SCSmokeSet::sprites(Vector3D camera, std::vector<SCSmokeSprite> &out) const {
@@ -225,10 +230,7 @@ void SCSmokeSet::sprites(Vector3D camera, std::vector<SCSmokeSprite> &out) const
         s.distance = (p.position - camera).Length();
         out.push_back(s);
     }
-    std::stable_sort(out.begin() + static_cast<long>(first), out.end(),
-                     [](const SCSmokeSprite &a, const SCSmokeSprite &b) {
-                         return a.distance > b.distance;
-                     });
+    std::stable_sort(out.begin() + static_cast<long>(first), out.end(), isFarther);
 }
 
 void SCSmokeSet::render(Vector3D camera) {

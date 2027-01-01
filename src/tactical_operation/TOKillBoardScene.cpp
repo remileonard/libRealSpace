@@ -56,11 +56,6 @@ std::vector<SCZone *> * TOKillBoardScene::init(GAMEFLOW_SCEN *gf, SCEN *sc_opts,
     to_pilot_names[0] = GameState.player_callsign;
     return (&this->zones);    
 }
-bool TOKillBoardScene::moreKills(const std::pair<uint8_t, std::unordered_map<uint8_t, int16_t>> &a, const std::pair<uint8_t, std::unordered_map<uint8_t, int16_t>> &b) {
-    int scoreA = a.second.at(KillBoardType::AIR_KILL) + a.second.at(KillBoardType::GROUND_KILL);
-    int scoreB = b.second.at(KillBoardType::AIR_KILL) + b.second.at(KillBoardType::GROUND_KILL);
-    return scoreA > scoreB;
-}
 
 // Copie de KillBoardScene::Render avec les indicatifs de Tactical Operations.
 void TOKillBoardScene::Render() {
@@ -76,7 +71,7 @@ void TOKillBoardScene::Render() {
 
     // trier par score total (air + ground) décroissant pour affichage
     std::vector<std::pair<uint8_t, std::unordered_map<uint8_t, int16_t>>> sorted_board(GameState.kill_board.begin(), GameState.kill_board.end());
-    std::sort(sorted_board.begin(), sorted_board.end(), TOKillBoardScene::moreKills);
+    std::sort(sorted_board.begin(), sorted_board.end(), KillBoardScene::moreKills);
 
     Point2D ground_title = {
         152,

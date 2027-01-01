@@ -91,6 +91,25 @@ std::vector<Point2Df> Point2Df::convexHull(std::vector<Point2Df> points) {
     return hull;
 }
 
+bool Vector2D::segmentIntersection(const Vector2D &p1, const Vector2D &p2, const Vector2D &p3, const Vector2D &p4, Vector2D &point) {
+    const float r_px = p2.x - p1.x;
+    const float r_py = p2.y - p1.y;
+    const float s_px = p4.x - p3.x;
+    const float s_py = p4.y - p3.y;
+    const float denominator = r_px * s_py - r_py * s_px;
+    if (fabs(denominator) < 1e-6f) {
+        return false;
+    }
+    const float t = ((p3.x - p1.x) * s_py - (p3.y - p1.y) * s_px) / denominator;
+    const float u = ((p3.x - p1.x) * r_py - (p3.y - p1.y) * r_px) / denominator;
+    if (t < 0.0f || t > 1.0f || u < 0.0f || u > 1.0f) {
+        return false;
+    }
+    point.x = p1.x + t * r_px;
+    point.y = p1.y + t * r_py;
+    return true;
+}
+
 float latticeHash(int x, int y, int seed) {
     uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u + (uint32_t)seed * 2147483647u;
     h = (h ^ (h >> 13)) * 1274126177u;

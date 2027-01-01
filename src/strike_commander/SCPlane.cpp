@@ -1005,6 +1005,21 @@ void SCPlane::spawnDebris() {
     printf("DEBRIS: %s touche, %d debris (%zu modeles, %d demandes)\n", this->pilot->actor_name.c_str(), spawned, entity->debris.size(), entity->debris_count);
 }
 
+void SCPlane::updateWeapons() {
+    for (auto weapon : this->weaps_object) {
+        weapon->Simulate(this->tps);
+    }
+    std::vector<SCSimulatedObject *> in_flight;
+    for (auto weapon : this->weaps_object) {
+        if (weapon->alive) {
+            in_flight.push_back(weapon);
+        } else {
+            this->pilot->mission->keepRemovedWeapon(weapon);
+        }
+    }
+    this->weaps_object = in_flight;
+}
+
 void SCPlane::updateWreck() {
     float dt = GameTimer::getInstance().getDeltaTime();
     if (dt <= 0.0f) {

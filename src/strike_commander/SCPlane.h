@@ -273,6 +273,8 @@ public:
     int damagePercent();
     void makeCrashCrater();
     void updateWreck();
+    // fait avancer les tirs en vol ; ceux qui sont terminés passent à la mission et quittent la liste
+    void updateWeapons();
     void spawnDebris();
     bool isPilotKilled();
     void playMissileLaunch(int weapon_id);
