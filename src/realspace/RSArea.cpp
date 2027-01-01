@@ -341,8 +341,8 @@ int RSArea::terrainTone(uint8_t base, uint8_t light) {
     return tone;
 }
 
-MapVertex *RSArea::highestVertex(MapVertex *tri0, MapVertex *tri1, MapVertex *tri2) {
-    MapVertex *highest = tri0;
+const MapVertex *RSArea::highestVertex(const MapVertex *tri0, const MapVertex *tri1, const MapVertex *tri2) {
+    const MapVertex *highest = tri0;
     if ((uint16_t)tri1->height >= (uint16_t)highest->height) {
         highest = tri1;
     }

@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -99,9 +100,7 @@ r4::assets::Image indexTexture(const RSImage &src, const VGAPalette &palette) {
     }
     const uint64_t paletteKey = imageKey(palette.colors, sizeof palette.colors, 0);
     const uint64_t salt = paletteKey ^ (uint64_t)src.width << 40 ^ (uint64_t)src.height << 20 ^ (uint64_t)upscale ^ 0x1du << 4;
-    r4::assets::Image img = cachedImage(imageKey(src.data, src.width * src.height, salt), [&]() {
-        return makeIndexTexture(src, palette);
-    });
+    r4::assets::Image img = cachedImage(imageKey(src.data, src.width * src.height, salt), std::bind(makeIndexTexture, std::cref(src), std::cref(palette)));
     img.name = std::string(src.name);
     return img;
 }
@@ -112,6 +111,21 @@ constexpr float kCollarEdge = kMapHalf + BLOCK_WIDTH;
 constexpr float kInnerRingEdge = kMapHalf * 2.0f;
 constexpr float kWorldEdge = kMapHalf * 4.0f;
 constexpr float kFade = kMapHalf * 5.0f / 6.0f;
+
+constexpr int kMapSide = BLOCK_PER_MAP_SIDE * BLOCK_SIDE_LVL0;
+constexpr float kCell = BLOCK_WIDTH / (float)BLOCK_SIDE_LVL0;
+
+// a vertex of the LVL0 grid of the map, null out of it
+const MapVertex *mapVertex(RSArea *area, int x, int y) {
+    if (x < 0 || y < 0 || x >= kMapSide || y >= kMapSide) {
+        return nullptr;
+    }
+    AreaBlock *b = area->GetAreaBlockByCoo(0, x / BLOCK_SIDE_LVL0, y / BLOCK_SIDE_LVL0);
+    if (!b || b->sideSize != BLOCK_SIDE_LVL0) {
+        return nullptr;
+    }
+    return b->GetVertice(x % BLOCK_SIDE_LVL0, y % BLOCK_SIDE_LVL0);
+}
 
 // the LVL0 border of the map, its heights and colors smoothed along it as RSArea::BuildSkirts does
 struct Border {
@@ -133,23 +147,18 @@ struct Outside {
 
 Border mapBorder(RSArea *area) {
     Border border;
-    const int side = BLOCK_PER_MAP_SIDE * BLOCK_SIDE_LVL0;
     std::vector<const MapVertex *> ring;
-    auto vertexAt = [&](int gx, int gz) {
-        AreaBlock *b = area->GetAreaBlockByID(0, (gz / BLOCK_SIDE_LVL0) * BLOCK_PER_MAP_SIDE + gx / BLOCK_SIDE_LVL0);
-        return b ? b->GetVertice(gx % BLOCK_SIDE_LVL0, gz % BLOCK_SIDE_LVL0) : nullptr;
-    };
-    for (int gx = 0; gx < side; gx++) {
-        ring.push_back(vertexAt(gx, 0));
+    for (int gx = 0; gx < kMapSide; gx++) {
+        ring.push_back(mapVertex(area, gx, 0));
     }
-    for (int gz = 1; gz < side; gz++) {
-        ring.push_back(vertexAt(side - 1, gz));
+    for (int gz = 1; gz < kMapSide; gz++) {
+        ring.push_back(mapVertex(area, kMapSide - 1, gz));
     }
-    for (int gx = side - 2; gx >= 0; gx--) {
-        ring.push_back(vertexAt(gx, side - 1));
+    for (int gx = kMapSide - 2; gx >= 0; gx--) {
+        ring.push_back(mapVertex(area, gx, kMapSide - 1));
     }
-    for (int gz = side - 2; gz > 0; gz--) {
-        ring.push_back(vertexAt(0, gz));
+    for (int gz = kMapSide - 2; gz > 0; gz--) {
+        ring.push_back(mapVertex(area, 0, gz));
     }
     for (const MapVertex *v : ring) {
         if (!v) {
@@ -183,7 +192,7 @@ Border mapBorder(RSArea *area) {
         }
     }
     border.min = {ring[0]->v.x, ring[0]->v.z};
-    border.max = {vertexAt(side - 1, side - 1)->v.x, vertexAt(side - 1, side - 1)->v.z};
+    border.max = {mapVertex(area, kMapSide - 1, kMapSide - 1)->v.x, mapVertex(area, kMapSide - 1, kMapSide - 1)->v.z};
     return border;
 }
 
@@ -1522,20 +1531,14 @@ bool groundHeight(RSArea *area, float x, float z, float &height) {
     if (!area || std::abs(x) >= kMapHalf || std::abs(z) >= kMapHalf) {
         return false;
     }
-    const int side = BLOCK_PER_MAP_SIDE * BLOCK_SIDE_LVL0;
-    const float cell = BLOCK_WIDTH / (float)BLOCK_SIDE_LVL0;
-    auto vertexAt = [&](int gx, int gz) -> const MapVertex * {
-        AreaBlock *b = area->GetAreaBlockByID(0, (gz / BLOCK_SIDE_LVL0) * BLOCK_PER_MAP_SIDE + gx / BLOCK_SIDE_LVL0);
-        return b ? b->GetVertice(gx % BLOCK_SIDE_LVL0, gz % BLOCK_SIDE_LVL0) : nullptr;
-    };
-    const float u = (x + kMapHalf) / cell;
-    const float v = (z + kMapHalf) / cell;
-    const int gx = std::clamp((int)std::floor(u), 0, side - 2);
-    const int gz = std::clamp((int)std::floor(v), 0, side - 2);
-    const MapVertex *current = vertexAt(gx, gz);
-    const MapVertex *right = vertexAt(gx + 1, gz);
-    const MapVertex *bottomRight = vertexAt(gx + 1, gz + 1);
-    const MapVertex *bottom = vertexAt(gx, gz + 1);
+    const float u = (x + kMapHalf) / kCell;
+    const float v = (z + kMapHalf) / kCell;
+    const int gx = std::clamp((int)std::floor(u), 0, kMapSide - 2);
+    const int gz = std::clamp((int)std::floor(v), 0, kMapSide - 2);
+    const MapVertex *current = mapVertex(area, gx, gz);
+    const MapVertex *right = mapVertex(area, gx + 1, gz);
+    const MapVertex *bottomRight = mapVertex(area, gx + 1, gz + 1);
+    const MapVertex *bottom = mapVertex(area, gx, gz + 1);
     if (!current || !right || !bottomRight || !bottom) {
         return false;
     }
@@ -1592,11 +1595,12 @@ float valueNoise(float x, float z, float scale, uint32_t seed) {
     float tz = fz - iz;
     tx = tx * tx * (3 - 2 * tx);
     tz = tz * tz * (3 - 2 * tz);
-    auto at = [&](int i, int j) {
-        return hash01((uint32_t)i, (uint32_t)j, seed);
-    };
-    float a = at(ix, iz) + (at(ix + 1, iz) - at(ix, iz)) * tx;
-    float b = at(ix, iz + 1) + (at(ix + 1, iz + 1) - at(ix, iz + 1)) * tx;
+    const float h00 = hash01((uint32_t)ix, (uint32_t)iz, seed);
+    const float h10 = hash01((uint32_t)(ix + 1), (uint32_t)iz, seed);
+    const float h01 = hash01((uint32_t)ix, (uint32_t)(iz + 1), seed);
+    const float h11 = hash01((uint32_t)(ix + 1), (uint32_t)(iz + 1), seed);
+    const float a = h00 + (h10 - h00) * tx;
+    const float b = h01 + (h11 - h01) * tx;
     return a + (b - a) * tz;
 }
 
@@ -1615,37 +1619,12 @@ struct Random {
 
 namespace {
 
-constexpr int kMapSide = BLOCK_PER_MAP_SIDE * BLOCK_SIDE_LVL0;
-constexpr float kCell = BLOCK_WIDTH / (float)BLOCK_SIDE_LVL0;
 // x perKm2 at the heart of a wood and between the woods
 constexpr float kWoodCore = 25;
 constexpr float kScattered = 0.1f;
 
-const MapVertex *mapVertex(RSArea *area, int x, int y) {
-    if (x < 0 || y < 0 || x >= kMapSide || y >= kMapSide) {
-        return nullptr;
-    }
-    AreaBlock *b = area->GetAreaBlockByCoo(0, x / BLOCK_SIDE_LVL0, y / BLOCK_SIDE_LVL0);
-    if (!b || b->sideSize != BLOCK_SIDE_LVL0) {
-        return nullptr;
-    }
-    return b->GetVertice(x % BLOCK_SIDE_LVL0, y % BLOCK_SIDE_LVL0);
-}
-
-// as RSArea::highestVertex
-const MapVertex *highest(const MapVertex *a, const MapVertex *b, const MapVertex *c) {
-    const MapVertex *h = a;
-    if ((uint16_t)b->height >= (uint16_t)h->height) {
-        h = b;
-    }
-    if ((uint16_t)c->height >= (uint16_t)h->height) {
-        h = c;
-    }
-    return h;
-}
-
 bool green(const MapVertex *a, const MapVertex *b, const MapVertex *c) {
-    int type = highest(a, b, c)->type;
+    int type = RSArea::highestVertex(a, b, c)->type;
     return (type == TERRAIN_GREEN || type == TERRAIN_JUNGLE) && a->type != TERRAIN_WATER && b->type != TERRAIN_WATER && c->type != TERRAIN_WATER;
 }
 
@@ -1690,10 +1669,6 @@ const std::vector<uint32_t> &treeTexelsOf(RSArea *area, const ForestSettings &st
     }
     const int w = (int)img->width;
     const int h = (int)img->height;
-    auto lum = [&](int x, int y) {
-        const Texel &t = st.palette->colors[img->data[(size_t)y * w + x]];
-        return (t.r + t.g + t.b) / 3;
-    };
     size_t visible = 0;
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++) {
@@ -1703,7 +1678,7 @@ const std::vector<uint32_t> &treeTexelsOf(RSArea *area, const ForestSettings &st
             }
             visible++;
             const Texel &t = st.palette->colors[k];
-            if (t.g < t.r + 6 || t.g < t.b + 6 || (t.r + t.g + t.b) / 3 > 78) {
+            if (t.g < t.r + 6 || t.g < t.b + 6 || t.luminance() > 78) {
                 continue;
             }
             int lo = 255;
@@ -1711,7 +1686,7 @@ const std::vector<uint32_t> &treeTexelsOf(RSArea *area, const ForestSettings &st
             for (int yy = std::max(0, y - 1); yy <= std::min(h - 1, y + 1); yy++) {
                 for (int xx = std::max(0, x - 1); xx <= std::min(w - 1, x + 1); xx++) {
                     if (img->data[(size_t)yy * w + xx] != PALETTE_CLEAR) {
-                        int l = lum(xx, yy);
+                        const int l = st.palette->colors[img->data[(size_t)yy * w + xx]].luminance();
                         lo = std::min(lo, l);
                         hi = std::max(hi, l);
                     }
@@ -1840,7 +1815,7 @@ void plantForest(RSArea *area, const ForestSettings &st, ForestChunk &chunk) {
             r4::Vec3 pa{a->v.x, a->v.y, a->v.z};
             r4::Vec3 pb{b->v.x, b->v.y, b->v.z};
             r4::Vec3 pc{c->v.x, c->v.y, c->v.z};
-            const bool jungle = highest(a, b, c)->type == TERRAIN_JUNGLE;
+            const bool jungle = RSArea::highestVertex(a, b, c)->type == TERRAIN_JUNGLE;
             const float chance = (kCell / w) * (kCell / h) / st.areaPerTree * st.density;
             Random rnd{key * 2654435761u + st.seed * 97u + 1};
             for (uint32_t texel : texels) {
@@ -1868,7 +1843,7 @@ void plantForest(RSArea *area, const ForestSettings &st, ForestChunk &chunk) {
         if (!green(a, b, c) || st.bare.count(sc)) {
             return;
         }
-        const bool jungle = highest(a, b, c)->type == TERRAIN_JUNGLE;
+        const bool jungle = RSArea::highestVertex(a, b, c)->type == TERRAIN_JUNGLE;
         auto it = st.images.find(sc);
         bool woodImage = image != TEXTURE_NONE && it != st.images.end();
         r4::Vec3 pa{a->v.x, a->v.y, a->v.z};
@@ -1905,6 +1880,66 @@ void plantForest(RSArea *area, const ForestSettings &st, ForestChunk &chunk) {
     });
 }
 
+namespace {
+
+// the mesh of a tree: solids of rings (radius, height) about the vertical axis, each face with its normal and its palette color
+class TreeBuilder {
+public:
+    // no face under a solid: a tree is seen from above, the faces turned to the ground are not drawn
+    void addSolid(const std::vector<std::pair<float, float>> &rings, int sides, uint32_t color, float turn = 0);
+
+    r4::assets::Mesh mesh;
+
+private:
+    static std::vector<r4::Vec3> ring(int sides, float radius, float y, float turn);
+    void addTriangle(r4::Vec3 a, r4::Vec3 b, r4::Vec3 c, r4::Vec3 center, uint32_t color);
+};
+
+std::vector<r4::Vec3> TreeBuilder::ring(int sides, float radius, float y, float turn) {
+    std::vector<r4::Vec3> points;
+    for (int i = 0; i < sides; i++) {
+        float a = (i + turn) * 6.2831853f / sides;
+        points.push_back({radius * std::cos(a), y, radius * std::sin(a)});
+    }
+    return points;
+}
+
+void TreeBuilder::addTriangle(r4::Vec3 a, r4::Vec3 b, r4::Vec3 c, r4::Vec3 center, uint32_t color) {
+    r4::Vec3 n = r4::cross(b - a, c - a);
+    if (r4::dot(n, (a + b + c) / 3.0f - center) < 0) {
+        std::swap(b, c);
+        n = -n;
+    }
+    n = r4::normalize(n);
+    for (r4::Vec3 p : {a, b, c}) {
+        r4::assets::Vertex v;
+        v.position = p;
+        v.normal = n;
+        v.color = (color & 0xff) | 0xff000000u;
+        this->mesh.vertices.push_back(v);
+        this->mesh.indices.push_back((uint32_t)this->mesh.vertices.size() - 1);
+    }
+}
+
+void TreeBuilder::addSolid(const std::vector<std::pair<float, float>> &rings, int sides, uint32_t color, float turn) {
+    r4::Vec3 center{0.0f, (rings.front().second + rings.back().second) / 2.0f, 0.0f};
+    for (size_t k = 0; k + 1 < rings.size(); k++) {
+        std::vector<r4::Vec3> lo = ring(sides, rings[k].first, rings[k].second, turn);
+        std::vector<r4::Vec3> hi = ring(sides, rings[k + 1].first, rings[k + 1].second, turn);
+        for (int i = 0; i < sides; i++) {
+            int j = (i + 1) % sides;
+            if (rings[k].first > 0) {
+                this->addTriangle(lo[i], lo[j], hi[j], center, color);
+            }
+            if (rings[k + 1].first > 0) {
+                this->addTriangle(lo[i], hi[j], hi[i], center, color);
+            }
+        }
+    }
+}
+
+} // namespace
+
 std::shared_ptr<r4::assets::Model> treeModel(int species, bool simple, const VGAPalette &palette, const std::vector<PaletteRange> &ranges, Lighting lighting) {
     using namespace r4::assets;
     auto model = std::make_shared<Model>();
@@ -1917,73 +1952,32 @@ std::shared_ptr<r4::assets::Model> treeModel(int species, bool simple, const VGA
     m.rampAmbient = lighting.ambient;
     m.rampLight = lighting.light;
     model->materials.push_back(m);
-    Mesh mesh;
-    mesh.name = name;
-    mesh.material = 0;
+    TreeBuilder builder;
+    builder.mesh.name = name;
+    builder.mesh.material = 0;
     const uint32_t green = isJungleTree(species) ? PALETTE_JUNGLE_RAMP : PALETTE_GREEN_RAMP;
     const uint32_t conifer = green + 13;
     const uint32_t leaves = green + 18;
     const uint32_t trunk = PALETTE_BROWN_RAMP + 10;
-    auto tri = [&](r4::Vec3 a, r4::Vec3 b, r4::Vec3 c, r4::Vec3 center, uint32_t color) {
-        r4::Vec3 n = r4::cross(b - a, c - a);
-        if (r4::dot(n, (a + b + c) / 3.0f - center) < 0) {
-            std::swap(b, c);
-            n = -n;
-        }
-        n = r4::normalize(n);
-        for (r4::Vec3 p : {a, b, c}) {
-            Vertex v;
-            v.position = p;
-            v.normal = n;
-            v.color = (color & 0xff) | 0xff000000u;
-            mesh.vertices.push_back(v);
-            mesh.indices.push_back((uint32_t)mesh.vertices.size() - 1);
-        }
-    };
-    auto ring = [](int sides, float r, float y, float turn) {
-        std::vector<r4::Vec3> p;
-        for (int i = 0; i < sides; i++) {
-            float a = (i + turn) * 6.2831853f / sides;
-            p.push_back({r * std::cos(a), y, r * std::sin(a)});
-        }
-        return p;
-    };
-    // no face under a solid: a tree is seen from above, the faces turned to the ground are not drawn
-    auto solid = [&](const std::vector<std::pair<float, float>> &rings, int sides, uint32_t color, float turn = 0) {
-        r4::Vec3 center{0.0f, (rings.front().second + rings.back().second) / 2.0f, 0.0f};
-        for (size_t k = 0; k + 1 < rings.size(); k++) {
-            auto lo = ring(sides, rings[k].first, rings[k].second, turn);
-            auto hi = ring(sides, rings[k + 1].first, rings[k + 1].second, turn);
-            for (int i = 0; i < sides; i++) {
-                int j = (i + 1) % sides;
-                if (rings[k].first > 0) {
-                    tri(lo[i], lo[j], hi[j], center, color);
-                }
-                if (rings[k + 1].first > 0) {
-                    tri(lo[i], hi[j], hi[i], center, color);
-                }
-            }
-        }
-    };
     // detailed: 6 + 5 + 5 triangles for a conifer (37 before), 6 + 20 for a broadleaf (55); simple: 3 (6) and 6 (8)
     if (isConifer(species)) {
         if (simple) {
-            solid({{5.5f, 2.0f}, {0.0f, 25.0f}}, 3, conifer, 0.5f);
+            builder.addSolid({{5.5f, 2.0f}, {0.0f, 25.0f}}, 3, conifer, 0.5f);
         } else {
-            solid({{0.8f, 0.0f}, {0.6f, 5.0f}}, 3, trunk);
-            solid({{6.0f, 4.0f}, {0.0f, 17.0f}}, 5, conifer);
-            solid({{4.5f, 11.0f}, {0.0f, 25.0f}}, 5, conifer, 0.5f);
+            builder.addSolid({{0.8f, 0.0f}, {0.6f, 5.0f}}, 3, trunk);
+            builder.addSolid({{6.0f, 4.0f}, {0.0f, 17.0f}}, 5, conifer);
+            builder.addSolid({{4.5f, 11.0f}, {0.0f, 25.0f}}, 5, conifer, 0.5f);
         }
     } else {
         if (simple) {
-            solid({{7.0f, 11.0f}, {0.0f, 21.0f}}, 3, leaves);
-            solid({{0.0f, 5.0f}, {7.0f, 11.0f}}, 3, leaves);
+            builder.addSolid({{7.0f, 11.0f}, {0.0f, 21.0f}}, 3, leaves);
+            builder.addSolid({{0.0f, 5.0f}, {7.0f, 11.0f}}, 3, leaves);
         } else {
-            solid({{0.9f, 0.0f}, {0.7f, 6.0f}}, 3, trunk);
-            solid({{0.0f, 5.5f}, {6.5f, 10.0f}, {5.5f, 16.0f}, {0.0f, 21.0f}}, 5, leaves);
+            builder.addSolid({{0.9f, 0.0f}, {0.7f, 6.0f}}, 3, trunk);
+            builder.addSolid({{0.0f, 5.5f}, {6.5f, 10.0f}, {5.5f, 16.0f}, {0.0f, 21.0f}}, 5, leaves);
         }
     }
-    model->meshes.push_back(std::move(mesh));
+    model->meshes.push_back(std::move(builder.mesh));
     Node root;
     root.name = name;
     root.meshes = {0};
@@ -2055,7 +2049,7 @@ std::vector<Footprint> housesOf(const RSImage *img, const VGAPalette &palette) {
         const Texel &t = palette.colors[k];
         int lo = std::min({t.r, t.g, t.b});
         int hi = std::max({t.r, t.g, t.b});
-        light[i] = k != PALETTE_CLEAR && hi - lo <= 12 && (t.r + t.g + t.b) / 3 >= 0x8c;
+        light[i] = k != PALETTE_CLEAR && hi - lo <= 12 && t.luminance() >= 0x8c;
     }
     std::vector<int> stack;
     for (int start = 0; start < w * h; start++) {

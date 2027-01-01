@@ -28,6 +28,11 @@ typedef struct Texel{
     uint8_t g{0};
     uint8_t b{0};
     uint8_t a{0};
+
+    // moyenne des trois composantes, de 0 à 255
+    int luminance() const {
+        return (this->r + this->g + this->b) / 3;
+    }
 } Texel;
 
 struct PaletteRange {
