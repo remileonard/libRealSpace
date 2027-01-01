@@ -17,6 +17,7 @@ public:
 
 private:
     void addBillboard(Batch &batch, Vector3D center, float size, float rotation, Color c) const;
+    bool isFarther(const std::vector<Vector3D> &points, size_t a, size_t b) const;
     void addSmoke(const std::vector<Vector3D> &points, float intensity);
     void addFire(const std::vector<Vector3D> &points, float intensity);
 

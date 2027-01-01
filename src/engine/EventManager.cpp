@@ -427,11 +427,14 @@ int EventManager::addEventCallback(SDL_EventType type, EventCallback callback) {
     return callbackId;
 }
 
+bool EventManager::CallbackData::hasId(int callbackId) const {
+    return this->id == callbackId;
+}
+
 void EventManager::removeEventCallback(SDL_EventType type, int callbackId) {
     auto& callbacks = m_eventCallbacks[type];
     callbacks.erase(
-        std::remove_if(callbacks.begin(), callbacks.end(),
-                      [callbackId](const CallbackData& data) { return data.id == callbackId; }),
+        std::remove_if(callbacks.begin(), callbacks.end(), std::bind(&CallbackData::hasId, std::placeholders::_1, callbackId)),
         callbacks.end());
 }
 

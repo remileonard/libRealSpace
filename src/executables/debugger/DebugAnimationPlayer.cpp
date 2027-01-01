@@ -939,50 +939,40 @@ void DebugAnimationPlayer::showEditor() {
         auto bgElements = buildBackgroundElements(shot);
         drawShotSection(
             "Backgrounds:", "Aucun background", IM_COL32(60, 120, 180, 255), 0, shotIndex, shotPos, yOffset, bgElements,
-            [&]() { addNewBackground(shot); },
-            [&](void *ptr) {
-                selectEditorElement(static_cast<MIDGAME_SHOT_BG *>(ptr), nullptr, nullptr, nullptr, nullptr, nullptr);
-            },
+            std::bind(&DebugAnimationPlayer::addNewBackground, this, shot),
+            std::bind(&DebugAnimationPlayer::selectBackground, this, std::placeholders::_1),
             shotWidth, textPadding, sectionHeaderHeight, emptyMessageHeight, elementHeight, elementSpacing);
 
         // Characters
         auto characterElements = buildCharacterElements(shot);
         drawShotSection(
             "Characters:", "Aucun character", IM_COL32(180, 60, 120, 255), 1, shotIndex, shotPos, yOffset,
-            characterElements, [&]() { addNewCharacter(shot); },
-            [&](void *ptr) {
-                selectEditorElement(nullptr, nullptr, nullptr, static_cast<MIDGAME_SHOT_CHARACTER *>(ptr), nullptr, nullptr);
-            },
+            characterElements, std::bind(&DebugAnimationPlayer::addNewCharacter, this, shot),
+            std::bind(&DebugAnimationPlayer::selectCharacter, this, std::placeholders::_1),
             shotWidth, textPadding, sectionHeaderHeight, emptyMessageHeight, elementHeight, elementSpacing);
 
         // Sprites
         auto spriteElements = buildSpriteElements(shot);
         drawShotSection(
             "Sprites:", "Aucun sprite", IM_COL32(180, 120, 60, 255), 2, shotIndex, shotPos, yOffset, spriteElements,
-            [&]() { addNewSprite(shot); },
-            [&](void *ptr) {
-                selectEditorElement(nullptr, static_cast<MIDGAME_SHOT_SPRITE *>(ptr), nullptr, nullptr, nullptr, nullptr);
-            },
+            std::bind(&DebugAnimationPlayer::addNewSprite, this, shot),
+            std::bind(&DebugAnimationPlayer::selectSprite, this, std::placeholders::_1),
             shotWidth, textPadding, sectionHeaderHeight, emptyMessageHeight, elementHeight, elementSpacing);
 
         // Foregrounds
         auto foregroundElements = buildForegroundElements(shot);
         drawShotSection(
             "Foregrounds:", "Pas de foreground", IM_COL32(220, 120, 180, 255), 3, shotIndex, shotPos, yOffset,
-            foregroundElements, [&]() { addNewForeground(shot); },
-            [&](void *ptr) {
-                selectEditorElement(nullptr, nullptr, static_cast<MIDGAME_SHOT_BG *>(ptr), nullptr, nullptr, nullptr);
-            },
+            foregroundElements, std::bind(&DebugAnimationPlayer::addNewForeground, this, shot),
+            std::bind(&DebugAnimationPlayer::selectForeground, this, std::placeholders::_1),
             shotWidth, textPadding, sectionHeaderHeight, emptyMessageHeight, elementHeight, elementSpacing);
 
         auto texteLineElements = buildTextLineElements(shot);
         //TexteLines
         drawShotSection(
             "TextLines:", "Pas de textline", IM_COL32(120, 220, 180, 255), 4, shotIndex, shotPos, yOffset, texteLineElements,
-            [&]() { addNewTextLine(shot); },
-            [&](void *ptr) {
-                selectEditorElement(nullptr, nullptr, nullptr, nullptr,nullptr, static_cast<MIDGAME_TEXT_LINE *>(ptr));
-            },
+            std::bind(&DebugAnimationPlayer::addNewTextLine, this, shot),
+            std::bind(&DebugAnimationPlayer::selectTextLine, this, std::placeholders::_1),
             shotWidth, textPadding, sectionHeaderHeight, emptyMessageHeight, elementHeight, elementSpacing);
         ImGui::SetCursorScreenPos(ImVec2(shotPos.x + textPadding, shotPos.y + shotHeight - buttonAreaHeight + 5.0f));
         ImGui::PushID(static_cast<int>(shotIndex));
@@ -1028,6 +1018,26 @@ void DebugAnimationPlayer::showEditor() {
         ImGui::Text("Sélectionnez un élément à éditer");
     }
 }
+void DebugAnimationPlayer::selectBackground(void *element) {
+    selectEditorElement(static_cast<MIDGAME_SHOT_BG *>(element), nullptr, nullptr, nullptr, nullptr, nullptr);
+}
+
+void DebugAnimationPlayer::selectCharacter(void *element) {
+    selectEditorElement(nullptr, nullptr, nullptr, static_cast<MIDGAME_SHOT_CHARACTER *>(element), nullptr, nullptr);
+}
+
+void DebugAnimationPlayer::selectSprite(void *element) {
+    selectEditorElement(nullptr, static_cast<MIDGAME_SHOT_SPRITE *>(element), nullptr, nullptr, nullptr, nullptr);
+}
+
+void DebugAnimationPlayer::selectForeground(void *element) {
+    selectEditorElement(nullptr, nullptr, static_cast<MIDGAME_SHOT_BG *>(element), nullptr, nullptr, nullptr);
+}
+
+void DebugAnimationPlayer::selectTextLine(void *element) {
+    selectEditorElement(nullptr, nullptr, nullptr, nullptr, nullptr, static_cast<MIDGAME_TEXT_LINE *>(element));
+}
+
 void DebugAnimationPlayer::addNewTextLine(MIDGAME_SHOT *shot) {
     MIDGAME_TEXT_LINE *newFg;
     newFg = new MIDGAME_TEXT_LINE();

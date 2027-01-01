@@ -1,6 +1,7 @@
 #include "WaterSplashEffect.h"
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <cstdint>
 #include <iterator>
 #include <cstdio>
@@ -200,14 +201,16 @@ void WaterSplashEffect::addDroplets(Batch &batch, const Splash &splash, float ag
     }
 }
 
+bool WaterSplashEffect::isFinished(const Splash &splash, float now) {
+    return now - splash.start > LIFE;
+}
+
 void WaterSplashEffect::draw(const float *view) {
     if (this->splashes.empty()) {
         return;
     }
     const float now = effectTime();
-    this->splashes.erase(std::remove_if(this->splashes.begin(), this->splashes.end(),
-                                        [now](const Splash &s) { return now - s.start > LIFE; }),
-                         this->splashes.end());
+    this->splashes.erase(std::remove_if(this->splashes.begin(), this->splashes.end(), std::bind(&WaterSplashEffect::isFinished, std::placeholders::_1, now)), this->splashes.end());
     if (this->splashes.empty()) {
         return;
     }

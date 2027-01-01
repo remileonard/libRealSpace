@@ -45,13 +45,15 @@ void Loader::startLoading(std::function<void(Loader*)> loadingCallback) {
         logMessages.clear();
     }
     
-    loadingThread = std::thread([this, loadingCallback]() {
-        loadingComplete = false;
-        loadingCallback(this);
+    loadingThread = std::thread(&Loader::load, this, loadingCallback);
+}
 
-        loadingComplete = true;
-        log("Finished loading.");
-    });
+void Loader::load(std::function<void(Loader*)> loadingCallback) {
+    loadingComplete = false;
+    loadingCallback(this);
+
+    loadingComplete = true;
+    log("Finished loading.");
 }
 
 bool Loader::isLoadingComplete() const {

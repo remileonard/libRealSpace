@@ -35,4 +35,14 @@ public:
     void testMidGames();
     void setupMapping();
     void loadWingsOfGlory();
+
+private:
+    static void loadSCData(Loader* loader);
+    static void loadSCCDData(Loader* loader);
+    static void loadMissionData(Loader* loader);
+    static void loadTOData(Loader* loader);
+    static void loadObjectsData(Loader* loader);
+    static void loadMidGamesData(Loader* loader);
+    // l'état du jeu remis à zéro, avec le joueur « Debug »
+    static void resetDebugPlayer();
 };

@@ -1,5 +1,6 @@
 #include "keyboard.h"
 #include "EventManager.h"
+#include <functional>
 
 Keyboard::Keyboard() {
     m_inputSystem = &InputActionSystem::getInstance();
@@ -125,13 +126,9 @@ void Keyboard::TextEditor::setActive(bool active, const SDL_Rect* inputRect) {
     
     if (active) {
         // Configuration des callbacks pour la saisie de texte
-        m_keyboard->m_inputSystem->setTextInputCallback([this](const char* text) {
-            this->handleTextInput(text);
-        });
+        m_keyboard->m_inputSystem->setTextInputCallback(std::bind(&TextEditor::handleTextInput, this, std::placeholders::_1));
         
-        m_keyboard->m_inputSystem->setSpecialKeyCallback([this](SDL_Keycode key) {
-            this->handleSpecialKey(key);
-        });
+        m_keyboard->m_inputSystem->setSpecialKeyCallback(std::bind(&TextEditor::handleSpecialKey, this, std::placeholders::_1));
         
         // Activer la saisie de texte
         m_keyboard->startTextInput(inputRect);

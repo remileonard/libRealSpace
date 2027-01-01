@@ -61,6 +61,9 @@ public:
     SCGameFlow();
     ~SCGameFlow();
 
+    // Archives, chemins et données de Strike Commander, lus pendant l'écran de chargement
+    static void loadData(Loader *loader, bool floppy);
+
     virtual void init();
     void InitFromGameState();
     inline static std::string gensave_filename{"scgsave.tmp"};

@@ -108,20 +108,8 @@ constexpr float kInnerRingEdge = kMapHalf * 2.0f;
 constexpr float kWorldEdge = kMapHalf * 4.0f;
 constexpr float kFade = kMapHalf * 5.0f / 6.0f;
 
-constexpr int kMapSide = BLOCK_PER_MAP_SIDE * BLOCK_SIDE_LVL0;
-constexpr float kCell = BLOCK_WIDTH / (float)BLOCK_SIDE_LVL0;
-
-// a vertex of the LVL0 grid of the map, null out of it
-const MapVertex *mapVertex(RSArea *area, int x, int y) {
-    if (x < 0 || y < 0 || x >= kMapSide || y >= kMapSide) {
-        return nullptr;
-    }
-    AreaBlock *b = area->GetAreaBlockByCoo(0, x / BLOCK_SIDE_LVL0, y / BLOCK_SIDE_LVL0);
-    if (!b || b->sideSize != BLOCK_SIDE_LVL0) {
-        return nullptr;
-    }
-    return b->GetVertice(x % BLOCK_SIDE_LVL0, y % BLOCK_SIDE_LVL0);
-}
+constexpr int kMapSide = BLOCK_PER_MAP_SIDE * RSArea::BLOCK_SIDE_LVL0;
+constexpr float kCell = BLOCK_WIDTH / (float)RSArea::BLOCK_SIDE_LVL0;
 
 // the LVL0 border of the map, its heights and colors smoothed along it as RSArea::BuildSkirts does
 struct Border {
@@ -145,16 +133,16 @@ Border mapBorder(RSArea *area) {
     Border border;
     std::vector<const MapVertex *> ring;
     for (int gx = 0; gx < kMapSide; gx++) {
-        ring.push_back(mapVertex(area, gx, 0));
+        ring.push_back(area->mapVertex(gx, 0));
     }
     for (int gz = 1; gz < kMapSide; gz++) {
-        ring.push_back(mapVertex(area, kMapSide - 1, gz));
+        ring.push_back(area->mapVertex(kMapSide - 1, gz));
     }
     for (int gx = kMapSide - 2; gx >= 0; gx--) {
-        ring.push_back(mapVertex(area, gx, kMapSide - 1));
+        ring.push_back(area->mapVertex(gx, kMapSide - 1));
     }
     for (int gz = kMapSide - 2; gz > 0; gz--) {
-        ring.push_back(mapVertex(area, 0, gz));
+        ring.push_back(area->mapVertex(0, gz));
     }
     for (const MapVertex *v : ring) {
         if (!v) {
@@ -188,7 +176,7 @@ Border mapBorder(RSArea *area) {
         }
     }
     border.min = {ring[0]->v.x, ring[0]->v.z};
-    border.max = {mapVertex(area, kMapSide - 1, kMapSide - 1)->v.x, mapVertex(area, kMapSide - 1, kMapSide - 1)->v.z};
+    border.max = {area->mapVertex(kMapSide - 1, kMapSide - 1)->v.x, area->mapVertex(kMapSide - 1, kMapSide - 1)->v.z};
     return border;
 }
 
@@ -1689,10 +1677,10 @@ bool groundHeight(RSArea *area, float x, float z, float &height) {
     const float v = (z + kMapHalf) / kCell;
     const int gx = std::clamp((int)std::floor(u), 0, kMapSide - 2);
     const int gz = std::clamp((int)std::floor(v), 0, kMapSide - 2);
-    const MapVertex *current = mapVertex(area, gx, gz);
-    const MapVertex *right = mapVertex(area, gx + 1, gz);
-    const MapVertex *bottomRight = mapVertex(area, gx + 1, gz + 1);
-    const MapVertex *bottom = mapVertex(area, gx, gz + 1);
+    const MapVertex *current = area->mapVertex(gx, gz);
+    const MapVertex *right = area->mapVertex(gx + 1, gz);
+    const MapVertex *bottomRight = area->mapVertex(gx + 1, gz + 1);
+    const MapVertex *bottom = area->mapVertex(gx, gz + 1);
     if (!current || !right || !bottomRight || !bottom) {
         return false;
     }
@@ -1877,10 +1865,10 @@ std::vector<ForestPlanter::Triangle> ForestPlanter::chunkTriangles(int cx, int c
     std::vector<Triangle> triangles;
     for (int y = cz * this->cells; y < (cz + 1) * this->cells; y++) {
         for (int x = cx * this->cells; x < (cx + 1) * this->cells; x++) {
-            const MapVertex *cur = mapVertex(this->area, x, y);
-            const MapVertex *right = mapVertex(this->area, x + 1, y);
-            const MapVertex *bottomRight = mapVertex(this->area, x + 1, y + 1);
-            const MapVertex *bottom = mapVertex(this->area, x, y + 1);
+            const MapVertex *cur = this->area->mapVertex(x, y);
+            const MapVertex *right = this->area->mapVertex(x + 1, y);
+            const MapVertex *bottomRight = this->area->mapVertex(x + 1, y + 1);
+            const MapVertex *bottom = this->area->mapVertex(x, y + 1);
             if (!cur || !right || !bottomRight || !bottom) {
                 continue;
             }
@@ -2799,10 +2787,10 @@ void CityBuilder::addTriangle(const MapVertex *a, const MapVertex *b, const MapV
 }
 
 void CityBuilder::addCell(int x, int y) {
-    const MapVertex *cur = mapVertex(this->area, x, y);
-    const MapVertex *right = mapVertex(this->area, x + 1, y);
-    const MapVertex *bottomRight = mapVertex(this->area, x + 1, y + 1);
-    const MapVertex *bottom = mapVertex(this->area, x, y + 1);
+    const MapVertex *cur = this->area->mapVertex(x, y);
+    const MapVertex *right = this->area->mapVertex(x + 1, y);
+    const MapVertex *bottomRight = this->area->mapVertex(x + 1, y + 1);
+    const MapVertex *bottom = this->area->mapVertex(x, y + 1);
     if (!cur || !right || !bottomRight || !bottom) {
         return;
     }

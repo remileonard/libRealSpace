@@ -54,8 +54,7 @@ void DebugControllerActivity::runFrame(void) {
     }
     for (auto& k : m_recentKeys) k.ttl -= dt;
     m_recentKeys.erase(
-        std::remove_if(m_recentKeys.begin(), m_recentKeys.end(),
-                       [](const KeyHit& k) { return k.ttl <= 0.0f; }),
+        std::remove_if(m_recentKeys.begin(), m_recentKeys.end(), std::bind(&KeyHit::isExpired, std::placeholders::_1)),
         m_recentKeys.end());
 
     // Mise à jour des axes/boutons manette via actions

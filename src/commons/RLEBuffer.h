@@ -15,6 +15,10 @@ public:
     uint8_t *Decompress6Bit(uint8_t *compressedBuffer, size_t size, size_t &decompressed_size);
     uint8_t *DecompressPacketBit6(uint8_t *compressedBuffer, size_t size, size_t &decompressed_size);
     uint8_t *DecompressPacketBit(uint8_t *compressedBuffer, size_t size, size_t &decompressed_size);
+
+private:
+    // valeur de 6 bits qui commence au bit bitPosition
+    static uint8_t readSixBits(const uint8_t *buffer, size_t size, size_t bitPosition);
 };
 
 #endif // RLE_BUFFER_H

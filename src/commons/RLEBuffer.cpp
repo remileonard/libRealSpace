@@ -22,27 +22,27 @@ uint8_t * RLEBuffer::Decompress(uint8_t * compressedBuffer, size_t size, size_t 
 }
 /**/
 
+uint8_t RLEBuffer::readSixBits(const uint8_t *buffer, size_t size, size_t bitPosition) {
+    const size_t byteIndex = bitPosition / 8;
+    const int bitOffset = bitPosition % 8;
+    uint16_t twoBytes = buffer[byteIndex] << 8;
+    if (byteIndex + 1 < size) {
+        twoBytes |= buffer[byteIndex + 1];
+    }
+    const int shift = 16 - bitOffset - 6;
+    return (twoBytes >> shift) & 0x3F;
+}
+
 uint8_t * RLEBuffer::Decompress6Bit(uint8_t * compressedBuffer, size_t size, size_t &decompressed_size) {
     std::vector<std::pair<uint8_t, uint8_t>> runs;
     decompressed_size = 0;
     size_t totalBits = size * 8;
     size_t bitPos = 0;
 
-    auto extract6 = [compressedBuffer, size](size_t pos) -> uint8_t {
-        size_t byteIndex = pos / 8;
-        int bitOffset = pos % 8;
-        uint16_t twoBytes = compressedBuffer[byteIndex] << 8;
-        if (byteIndex + 1 < size) {
-            twoBytes |= compressedBuffer[byteIndex + 1];
-        }
-        int shift = 16 - bitOffset - 6;
-        return (twoBytes >> shift) & 0x3F;
-    };
-
     while (bitPos + 12 <= totalBits) {
-        uint8_t count = extract6(bitPos);
+        uint8_t count = readSixBits(compressedBuffer, size, bitPos);
         bitPos += 6;
-        uint8_t value = extract6(bitPos);
+        uint8_t value = readSixBits(compressedBuffer, size, bitPos);
         bitPos += 6;
         runs.push_back({count, value});
         decompressed_size += count;
@@ -63,20 +63,9 @@ uint8_t * RLEBuffer::DecompressPacketBit6(uint8_t * compressedBuffer, size_t siz
     size_t totalBits = size * 8;
     size_t bitPos = 0;
 
-    auto extract6 = [compressedBuffer, size](size_t pos) -> uint8_t {
-        size_t byteIndex = pos / 8;
-        int bitOffset = pos % 8;
-        uint16_t twoBytes = compressedBuffer[byteIndex] << 8;
-        if (byteIndex + 1 < size) {
-            twoBytes |= compressedBuffer[byteIndex + 1];
-        }
-        int shift = 16 - bitOffset - 6;
-        return (twoBytes >> shift) & 0x3F;
-    };
-
     while (bitPos + 6 <= totalBits) {
         // Lire le mot d'en-tête en 6 bits et l'interpréter en entier signé (-32..31).
-        uint8_t rawHeader = extract6(bitPos);
+        uint8_t rawHeader = readSixBits(compressedBuffer, size, bitPos);
         bitPos += 6;
         int8_t header = (rawHeader & 0x20) ? (rawHeader | 0xC0) : rawHeader; // Extension du signe sur 6 bits
 
@@ -86,7 +75,7 @@ uint8_t * RLEBuffer::DecompressPacketBit6(uint8_t * compressedBuffer, size_t siz
             if (bitPos + literalCount * 6 > totalBits)
                 break; // Erreur de format ou données incomplètes
             for (size_t i = 0; i < literalCount; i++) {
-                uint8_t literal = extract6(bitPos);
+                uint8_t literal = readSixBits(compressedBuffer, size, bitPos);
                 bitPos += 6;
                 output.push_back(literal);
             }
@@ -96,7 +85,7 @@ uint8_t * RLEBuffer::DecompressPacketBit6(uint8_t * compressedBuffer, size_t siz
             size_t runCount = -header + 1;
             if (bitPos + 6 > totalBits)
                 break; // Erreur de format
-            uint8_t value = extract6(bitPos);
+            uint8_t value = readSixBits(compressedBuffer, size, bitPos);
             bitPos += 6;
             output.insert(output.end(), runCount, value);
         }

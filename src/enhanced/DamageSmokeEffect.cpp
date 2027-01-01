@@ -1,5 +1,6 @@
 #include "DamageSmokeEffect.h"
 #include <cstdint>
+#include <functional>
 
 namespace enhanced {
 
@@ -36,15 +37,17 @@ void DamageSmokeEffect::addBillboard(Batch &batch, Vector3D center, float size, 
                vert(center + rx + ux, 1.0f, 1.0f, c), vert(center - rx + ux, 0.0f, 1.0f, c));
 }
 
+bool DamageSmokeEffect::isFarther(const std::vector<Vector3D> &points, size_t a, size_t b) const {
+    return (points[a] - eye).Length() > (points[b] - eye).Length();
+}
+
 void DamageSmokeEffect::addSmoke(const std::vector<Vector3D> &points, float intensity) {
     const size_t n = points.size();
     std::vector<size_t> order(n);
     for (size_t i = 0; i < n; i++) {
         order[i] = i;
     }
-    std::sort(order.begin(), order.end(), [this, &points](size_t a, size_t b) {
-        return (points[a] - eye).Length() > (points[b] - eye).Length();
-    });
+    std::sort(order.begin(), order.end(), std::bind(&DamageSmokeEffect::isFarther, this, std::cref(points), std::placeholders::_1, std::placeholders::_2));
 
     Batch batch;
     for (size_t i : order) {

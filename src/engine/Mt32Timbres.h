@@ -2,6 +2,7 @@
 #include "MidiOut.h"
 #include "Mt32Rhythm.h"
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <set>
 #include <vector>
@@ -16,7 +17,7 @@ public:
     void setLibrary(const SCTimbreLibrary *l) {
         lib = l;
         if (out && Mt32Rhythm::enabled()) {
-            rhythm.programAll(lib, [this](const std::vector<uint8_t> &m) { out->sysex(m); });
+            rhythm.programAll(lib, std::bind(&MidiOut::sysex, out, std::placeholders::_1));
         }
     }
 

@@ -22,6 +22,7 @@ private:
     std::vector<std::string> logMessages;
     std::mutex progressMutex;
     inline static std::unique_ptr<Loader> s_instance{};
+    void load(std::function<void(Loader*)> loadingCallback);
 public:
 
     static Loader& getInstance() {

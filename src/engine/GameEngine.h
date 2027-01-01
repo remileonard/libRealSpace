@@ -159,6 +159,7 @@ public:
     void initKeyboard();
     // Les axes de vol sans liaison prennent ceux de la manette ; les liaisons des anciens sticks (55 a 58) sont effacees.
     void bindFlightAxes();
+    bool isButtonDown(InputAction action) const;
     virtual void pumpEvents(void);
 
 };

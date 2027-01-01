@@ -67,6 +67,28 @@ void AssetManager::SetBase(const char* newBase){
     this->basePath = new std::string(newBase);
 }
 
+void AssetManager::setPaths(const std::string &gameflow, const std::string &options, const std::string &conv_data, const std::string &convpak, const std::string &navmap) {
+    this->intel_root_path = "..\\..\\DATA\\INTEL\\";
+    this->mission_root_path = "..\\..\\DATA\\MISSIONS\\";
+    this->object_root_path = "..\\..\\DATA\\OBJECTS\\";
+    this->sound_root_path = "..\\..\\DATA\\SOUND\\";
+    this->texture_root_path = "..\\..\\DATA\\TXM\\";
+    this->gameflow_root_path = "..\\..\\DATA\\GAMEFLOW\\";
+    this->gameflow_filename = this->gameflow_root_path + gameflow;
+    this->optshps_filename = this->gameflow_root_path + "OPTSHPS.PAK";
+    this->optpals_filename = this->gameflow_root_path + "OPTPALS.PAK";
+    this->optfont_filename = this->gameflow_root_path + "OPTFONT.IFF";
+    this->navmap_filename = navmap;
+    this->navmap_add_filename = "";
+    this->conv_pak_filename = this->gameflow_root_path + "CONVSHPS.PAK";
+    this->option_filename = this->gameflow_root_path + options;
+    this->conv_data_filename = this->gameflow_root_path + conv_data;
+    this->conv_pal_filename = this->gameflow_root_path + "CONVPALS.PAK";
+    this->txm_filename = this->texture_root_path + "TXMPACK.PAK";
+    this->acc_filename = this->texture_root_path + "ACCPACK.PAK";
+    this->convpak_filename = this->gameflow_root_path + convpak;
+}
+
 void AssetManager::init(void){
     
 }

@@ -7,6 +7,7 @@
 //
 #pragma once
 #include <cstdio>
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -25,7 +26,7 @@ public:
     void setLibrary(const SCTimbreLibrary *l) {
         lib = l;
         if (synth != nullptr && Mt32Rhythm::enabled()) {
-            rhythm.programAll(lib, [this](const std::vector<uint8_t> &m) { synth->sysex(m); });
+            rhythm.programAll(lib, std::bind(static_cast<void (Mt32Synth::*)(const std::vector<uint8_t> &)>(&Mt32Synth::sysex), synth, std::placeholders::_1));
         }
     }
 
@@ -107,7 +108,7 @@ public:
         if (debugLog && (status & 0xF0) == 0xC0) {
             std::printf("MT-32 emu ch%d program %d\n", (status & 0x0F) + 1, d1);
         }
-        if (Mt32Rhythm::reverbControl(status, d1, d2, [this](const std::vector<uint8_t> &m) { synth.sysex(m); })) {
+        if (Mt32Rhythm::reverbControl(status, d1, d2, std::bind(static_cast<void (Mt32Synth::*)(const std::vector<uint8_t> &)>(&Mt32Synth::sysex), &synth, std::placeholders::_1))) {
             return;
         }
         synth.send(status, d1, d2);

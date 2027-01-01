@@ -6,6 +6,7 @@
 //
 #pragma once
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include "MusicOutput.h"
 #include "MidiOut.h"
@@ -24,7 +25,7 @@ public:
         if (debugLog && (status & 0xF0) == 0xC0) {
             std::printf("MIDI ch%d program %d\n", (status & 0x0F) + 1, d1);
         }
-        if (Mt32Rhythm::reverbControl(status, d1, d2, [this](const std::vector<uint8_t> &m) { midi.sysex(m); })) {
+        if (Mt32Rhythm::reverbControl(status, d1, d2, std::bind(&MidiOut::sysex, &midi, std::placeholders::_1))) {
             return;
         }
         midi.send(status, d1, d2);

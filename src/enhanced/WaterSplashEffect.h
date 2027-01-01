@@ -32,6 +32,7 @@ private:
     void addRing(Batch &batch, const Splash &splash, float age) const;
     void addSpray(Batch &batch, const Splash &splash, float age) const;
     void addDroplets(Batch &batch, const Splash &splash, float age) const;
+    static bool isFinished(const Splash &splash, float now);
     unsigned int ringTexture();
     unsigned int puffTexture();
 

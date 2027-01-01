@@ -161,29 +161,6 @@ void R4DebugGame::closeActivities() {
 
 namespace {
 
-void setPaths(const std::string &gameflow, const std::string &options, const std::string &conv_data, const std::string &convpak, const std::string &navmap) {
-    AssetManager &assets = AssetManager::getInstance();
-    assets.intel_root_path = "..\\..\\DATA\\INTEL\\";
-    assets.mission_root_path = "..\\..\\DATA\\MISSIONS\\";
-    assets.object_root_path = "..\\..\\DATA\\OBJECTS\\";
-    assets.sound_root_path = "..\\..\\DATA\\SOUND\\";
-    assets.texture_root_path = "..\\..\\DATA\\TXM\\";
-    assets.gameflow_root_path = "..\\..\\DATA\\GAMEFLOW\\";
-    assets.gameflow_filename = assets.gameflow_root_path + gameflow;
-    assets.optshps_filename = assets.gameflow_root_path + "OPTSHPS.PAK";
-    assets.optpals_filename = assets.gameflow_root_path + "OPTPALS.PAK";
-    assets.optfont_filename = assets.gameflow_root_path + "OPTFONT.IFF";
-    assets.navmap_filename = navmap;
-    assets.navmap_add_filename = "";
-    assets.conv_pak_filename = assets.gameflow_root_path + "CONVSHPS.PAK";
-    assets.option_filename = assets.gameflow_root_path + options;
-    assets.conv_data_filename = assets.gameflow_root_path + conv_data;
-    assets.conv_pal_filename = assets.gameflow_root_path + "CONVPALS.PAK";
-    assets.txm_filename = assets.texture_root_path + "TXMPACK.PAK";
-    assets.acc_filename = assets.texture_root_path + "ACCPACK.PAK";
-    assets.convpak_filename = assets.gameflow_root_path + convpak;
-}
-
 // the managers read from the archives, in the thread of the loader as the executables do: the mixer, the fonts, the
 // conversations and the sounds
 void loadManagers(Loader *loader, std::unique_ptr<ConvAssetManager> conv, std::unique_ptr<RSSound> sound) {
@@ -210,7 +187,7 @@ void loadStrikeCommander(Loader *loader) {
     assets.ReadISOImage("./SC.DAT");
     assets.init(archives);
     loader->setProgress(50.0f);
-    setPaths("GAMEFLOW.IFF", "OPTIONS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
+    assets.setPaths("GAMEFLOW.IFF", "OPTIONS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
     loadManagers(loader, std::make_unique<ConvAssetManager>(), std::make_unique<RSSound>());
 }
 
@@ -225,7 +202,7 @@ void loadTacticalOperations(Loader *loader) {
     assets.ReadISOImage("./SC.DAT");
     assets.init(archives);
     loader->setProgress(50.0f);
-    setPaths("GAMEFLO2.IFF", "OPTIONS2.IFF", "CONVDAT2.IFF", "CONV2.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP2.IFF");
+    assets.setPaths("GAMEFLO2.IFF", "OPTIONS2.IFF", "CONVDAT2.IFF", "CONV2.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP2.IFF");
     loadManagers(loader, std::make_unique<TOConvAssetManager>(), std::make_unique<RSSound>());
 }
 
@@ -237,7 +214,7 @@ void loadPacificStrike(Loader *loader) {
     archives.push_back("PACIFIC.DAT");
     assets.init(archives);
     loader->setProgress(50.0f);
-    setPaths("GAMEFLOW.IFF", "OPTIONS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
+    assets.setPaths("GAMEFLOW.IFF", "OPTIONS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
     loadManagers(loader, std::make_unique<PSConvAssetManager>(), std::make_unique<PSSound>());
 }
 
@@ -251,7 +228,7 @@ void loadWingsOfGlory(Loader *loader) {
     }
     assets.init(archives);
     loader->setProgress(50.0f);
-    setPaths("GAMEFLOW.IFF", "WWIOPTS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
+    assets.setPaths("GAMEFLOW.IFF", "WWIOPTS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
     assets.optshps_filename = assets.gameflow_root_path + "WWISHPS.PAK";
     assets.optpals_filename = assets.gameflow_root_path + "WWIPALS.PAK";
     assets.acc_filename = assets.txm_filename;

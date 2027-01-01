@@ -4,6 +4,8 @@
 //
 
 #include "PSGameFlow.h"
+#include "PSConvAssetManager.h"
+#include "PSSound.h"
 #include "PSFileRequester.h"
 #include "PSScene.h"
 #include "PSKillBoardScene.h"
@@ -16,6 +18,27 @@
 #include "PSMissionPlanShot.h"
 #include "PSStringParser.h"
 #include "PSTravelShot.h"
+
+void PSGameFlow::loadData(Loader *loader) {
+    AssetManager &assets = AssetManager::getInstance();
+    loader->setProgress(0.0f);
+    std::vector<std::string> cdTreFiles = {
+        "PACIFIC.DAT"
+    };
+    assets.init(cdTreFiles);
+    loader->setProgress(50.0f);
+    assets.setPaths("GAMEFLOW.IFF", "OPTIONS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
+    RSMixer::getInstance().init();
+    loader->setProgress(60.0f);
+    RSFontManager::getInstance().init();
+    loader->setProgress(70.0f);
+    ConvAssetManager::setInstance(std::make_unique<PSConvAssetManager>());
+    ConvAssetManager::getInstance().init();
+    loader->setProgress(90.0f);
+    RSSound::setInstance(std::make_unique<PSSound>());
+    RSSound::getInstance().init();
+    loader->setProgress(100.0f);
+}
 
 PSGameFlow::PSGameFlow() {
     this->initInstructions();

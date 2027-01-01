@@ -46,6 +46,8 @@ public:
 
     PSGameFlow();
     ~PSGameFlow();
+    // Archives, chemins et données de Pacific Strike, lus pendant l'écran de chargement
+    static void loadData(Loader *loader);
     void init() override;
     void initInstructions() override;
     void createScen() override;

@@ -1001,6 +1001,40 @@ void RSArea::generateClouds(int count, float altitude, float spread) {
         clouds.push_back(c);
     }
 }
+
+MapVertex *RSArea::mapVertex(int x, int y) {
+    const int map_side = BLOCK_PER_MAP_SIDE * BLOCK_SIDE_LVL0;
+    if (x < 0 || y < 0 || x >= map_side || y >= map_side) {
+        return nullptr;
+    }
+    AreaBlock *block = this->GetAreaBlockByCoo(BLOCK_LOD_MAX, x / BLOCK_SIDE_LVL0, y / BLOCK_SIDE_LVL0);
+    if (block->sideSize != BLOCK_SIDE_LVL0) {
+        return nullptr;
+    }
+    return block->GetVertice(x % BLOCK_SIDE_LVL0, y % BLOCK_SIDE_LVL0);
+}
+
+// un sommet du bord de la carte et le point du bord du monde qui lui fait face
+struct SkirtBorderVertex {
+    float ix, iy, iz;   // inner = sommet EXACT du terrain (aucun décalage)
+    float ox, oy, oz;   // outer = point du bord du monde, à l'altitude 0
+    float r, g, b;      // couleur EXACTE du sommet du terrain
+};
+
+static SkirtBorderVertex borderVertex(const MapVertex *vertex, float outer_x, float outer_z) {
+    SkirtBorderVertex border;
+    border.ix = vertex->v.x;
+    border.iy = vertex->v.y;
+    border.iz = vertex->v.z;
+    border.ox = outer_x;
+    border.oy = 0.0f;
+    border.oz = outer_z;
+    border.r = vertex->color[0];
+    border.g = vertex->color[1];
+    border.b = vertex->color[2];
+    return border;
+}
+
 void RSArea::BuildSkirts() {
     skirts_.tris.clear();
     if (BLOCKS_PER_MAP == 0) return;
@@ -1014,38 +1048,8 @@ void RSArea::BuildSkirts() {
     const float worldMinX = -worldHalf, worldMaxX = worldHalf;
     const float worldMinZ = -worldHalf, worldMaxZ = worldHalf;
 
-    enum class Side { Top, Right, Bottom, Left };
-
-    struct RingVert {
-        float ix, iy, iz;   // inner = sommet EXACT du terrain (aucun décalage)
-        float ox, oy, oz;   // outer = projection sur le bord du monde
-        float r, g, b;      // couleur EXACTE du sommet du terrain
-    };
-    std::vector<RingVert> ring;
+    std::vector<SkirtBorderVertex> ring;
     ring.reserve(N * s0 * 4);
-
-    // inner = sommet exact ; outer = même point projeté sur le bord du monde du côté donné
-    auto makeRing = [&](MapVertex* p, Side s) -> RingVert {
-        RingVert v;
-        v.ix = p->v.x; v.iy = p->v.y; v.iz = p->v.z;
-        v.ox = p->v.x; v.oy = 0; v.oz = p->v.z;   // oy = iy : jupe horizontale à la hauteur du bord
-        switch (s) {
-            case Side::Top:    v.oz = worldMinZ; break;
-            case Side::Bottom: v.oz = worldMaxZ; break;
-            case Side::Left:   v.ox = worldMinX; break;
-            case Side::Right:  v.ox = worldMaxX; break;
-        }
-        v.r = p->color[0]; v.g = p->color[1]; v.b = p->color[2];
-        return v;
-    };
-    // Coin : inner = sommet exact ; outer = coin du monde
-    auto makeCorner = [&](MapVertex* p, float ox, float oz) -> RingVert {
-        RingVert v;
-        v.ix = p->v.x; v.iy = p->v.y; v.iz = p->v.z;
-        v.ox = ox;     v.oy = 0; v.oz = oz;
-        v.r = p->color[0]; v.g = p->color[1]; v.b = p->color[2];
-        return v;
-    };
 
     // --- Parcours horaire du bord : chaque sommet UNE seule fois. ---
     // Les 4 coins sont insérés explicitement et donc exclus des boucles de bord.
@@ -1057,13 +1061,14 @@ void RSArea::BuildSkirts() {
         for (int x = 0; x < s; ++x) {
             if (bx == 0     && x == 0)     continue;   // coin TL (inséré en dernier)
             if (bx == N - 1 && x == s - 1) break;      // coin TR (inséré juste après)
-            ring.push_back(makeRing(blk->GetVertice(x, 0), Side::Top));
+            MapVertex *vertex = blk->GetVertice(x, 0);
+            ring.push_back(borderVertex(vertex, vertex->v.x, worldMinZ));
         }
     }
     // Coin TR
     {
         AreaBlock* blk = &blocks[lod][N - 1];
-        ring.push_back(makeCorner(blk->GetVertice(blk->sideSize - 1, 0), worldMaxX, worldMinZ));
+        ring.push_back(borderVertex(blk->GetVertice(blk->sideSize - 1, 0), worldMaxX, worldMinZ));
     }
     // RIGHT : blocs (col N-1), y = 0..s-1  (hors coins TR et BR)
     for (int by = 0; by < N; ++by) {
@@ -1072,14 +1077,15 @@ void RSArea::BuildSkirts() {
         for (int y = 0; y < s; ++y) {
             if (by == 0     && y == 0)     continue;   // = coin TR
             if (by == N - 1 && y == s - 1) break;      // coin BR (inséré juste après)
-            ring.push_back(makeRing(blk->GetVertice(s - 1, y), Side::Right));
+            MapVertex *vertex = blk->GetVertice(s - 1, y);
+            ring.push_back(borderVertex(vertex, worldMaxX, vertex->v.z));
         }
     }
     // Coin BR
     {
         AreaBlock* blk = &blocks[lod][(N - 1) * N + (N - 1)];
         const int s = blk->sideSize;
-        ring.push_back(makeCorner(blk->GetVertice(s - 1, s - 1), worldMaxX, worldMaxZ));
+        ring.push_back(borderVertex(blk->GetVertice(s - 1, s - 1), worldMaxX, worldMaxZ));
     }
     // BOTTOM : blocs (row N-1), x = s-1..0  (hors coins BR et BL)
     for (int bx = N - 1; bx >= 0; --bx) {
@@ -1088,13 +1094,14 @@ void RSArea::BuildSkirts() {
         for (int x = s - 1; x >= 0; --x) {
             if (bx == N - 1 && x == s - 1) continue;   // = coin BR
             if (bx == 0     && x == 0)     break;      // coin BL (inséré juste après)
-            ring.push_back(makeRing(blk->GetVertice(x, s - 1), Side::Bottom));
+            MapVertex *vertex = blk->GetVertice(x, s - 1);
+            ring.push_back(borderVertex(vertex, vertex->v.x, worldMaxZ));
         }
     }
     // Coin BL
     {
         AreaBlock* blk = &blocks[lod][(N - 1) * N + 0];
-        ring.push_back(makeCorner(blk->GetVertice(0, blk->sideSize - 1), worldMinX, worldMaxZ));
+        ring.push_back(borderVertex(blk->GetVertice(0, blk->sideSize - 1), worldMinX, worldMaxZ));
     }
     // LEFT : blocs (col 0), y = s-1..0  (hors coins BL et TL)
     for (int by = N - 1; by >= 0; --by) {
@@ -1103,13 +1110,14 @@ void RSArea::BuildSkirts() {
         for (int y = s - 1; y >= 0; --y) {
             if (by == N - 1 && y == s - 1) continue;   // = coin BL
             if (by == 0     && y == 0)     break;      // coin TL (inséré juste après)
-            ring.push_back(makeRing(blk->GetVertice(0, y), Side::Left));
+            MapVertex *vertex = blk->GetVertice(0, y);
+            ring.push_back(borderVertex(vertex, worldMinX, vertex->v.z));
         }
     }
     // Coin TL (ferme l'anneau)
     {
         AreaBlock* blk = &blocks[lod][0];
-        ring.push_back(makeCorner(blk->GetVertice(0, 0), worldMinX, worldMinZ));
+        ring.push_back(borderVertex(blk->GetVertice(0, 0), worldMinX, worldMinZ));
     }
 
     const size_t M = ring.size();
@@ -1131,7 +1139,7 @@ void RSArea::BuildSkirts() {
         float sumG = 0;
         float sumB = 0;
         for (int k = -W; k <= W; ++k) {
-            const RingVert& nb = ring[(i + k + M) % M];
+            const SkirtBorderVertex& nb = ring[(i + k + M) % M];
             sumR += nb.r;
             sumG += nb.g;
             sumB += nb.b;
@@ -1146,8 +1154,8 @@ void RSArea::BuildSkirts() {
     // Inner = sommets EXACTS du terrain => arête interne confondue avec le bord => étanche.
     skirts_.tris.reserve(M * 2);
     for (size_t i = 0; i < M; ++i) {
-        const RingVert& A = ring[i];
-        const RingVert& B = ring[(i + 1) % M];
+        const SkirtBorderVertex& A = ring[i];
+        const SkirtBorderVertex& B = ring[(i + 1) % M];
         const size_t j = (i + 1) % M;
         skirts_.tris.push_back({{
             {A.ix, A.iy, A.iz, sr[i], sg[i], sb[i]},

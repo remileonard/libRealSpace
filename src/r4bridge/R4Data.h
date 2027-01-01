@@ -68,11 +68,6 @@ enum {
     FACE_TWO_SIDED = 1
 };
 
-// the side of a block of LVL0 in vertices
-enum {
-    BLOCK_SIDE_LVL0 = 20
-};
-
 // a part of a mission (MISN_PART): no area, and where it appears
 enum {
     AREA_NONE = 255

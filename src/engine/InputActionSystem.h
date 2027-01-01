@@ -96,6 +96,8 @@ struct InputBinding {
     InputBinding(InputType t, int dev, int c, float s = 1.0f, int m = KEY_MOD_NONE)
         : type(t), deviceId(dev), code(c), scale(s), modifiers(m) {
     }
+    // meme touche, bouton ou axe du meme appareil ; l'echelle, la zone morte et la courbe ne comptent pas
+    bool isSameInput(const InputBinding &other) const;
 };
 
 // Classe principale du système d'actions
@@ -169,6 +171,8 @@ public:
     bool loadBindings(const std::string &filename);
     
     // Introspection des bindings (pour UI de debug)
+    // vrai si l'action n'a aucune liaison
+    bool isUnbound(const InputAction actionId) const;
     const std::vector<InputBinding>* getBindings(InputAction actionId) const {
         auto it = m_actions.find(actionId);
         if (it == m_actions.end()) return nullptr;
@@ -199,6 +203,8 @@ private:
     
     // Traitement des touches spéciales en mode texte
     void handleSpecialKeys(SDL_Keycode keycode);
+    void onTextInput(const char* text);
+    void onTextEditing(const char* text, int start, int length);
     // Référence à l'EventManager
     class EventManager* m_eventManager = nullptr;
     

@@ -69,6 +69,18 @@ struct RSSmokeGeneratorInfo {
     uint8_t removeAtEnd{ 0 };
 };
 
+// PALETTE\PALFADE.IFF : le chunk FADE de FORM FTBL.
+class RSFadeTables {
+    void parseFTBL(uint8_t *data, size_t size);
+    void parseFTBL_FADE(uint8_t *data, size_t size);
+
+public:
+    static constexpr size_t TABLE_SIZE = 256;
+    // les tables à la suite : la couleur de la palette qui remplace chaque couleur
+    std::vector<uint8_t> tables;
+    void InitFromRam(uint8_t *data, size_t size);
+};
+
 class RSSmokeSet {
     void parseSMOK(uint8_t *data, size_t size);
     void parseSMOK_INFO(uint8_t *data, size_t size);
@@ -112,6 +124,5 @@ public:
 RSObjectSmoke readObjectSmoke(uint8_t *data, size_t size);
 uint8_t readJinfFallSmoke(uint8_t *data, size_t size);
 RSSmokeGeneratorInfo readSmokeGeneratorInfo(uint8_t *data, size_t size);
-std::vector<uint8_t> loadFadeTables(uint8_t *data, size_t size);
 FadeBlend fitFadeTable(const uint8_t *palette, const uint8_t *table);
 std::vector<FadeBlend> fitFadeTables(const uint8_t *palette, const uint8_t *fade, size_t fadeSize);

@@ -339,6 +339,7 @@ void WorldScene::clear() {
     releaseArea();
     mapLayer_->removeAllChildren();
     partsLayer_->removeAllChildren();
+    areaNodes_.clear();
     sceneLayers_.clear();
     scenes_.clear();
     partsWithoutScene = 0;
@@ -469,24 +470,42 @@ bool WorldScene::load(const WorldEntry &entry, std::string &error) {
     return true;
 }
 
+AREA *WorldScene::areaOf(int id) const {
+    const std::vector<AREA *> &areas = mission_->mission_data.areas;
+    return id >= 0 && id < (int)areas.size() ? areas[id] : nullptr;
+}
+
+bool WorldScene::isAircraft(const MISN_PART *part) const {
+    auto it = entities_.find(part->member_name);
+    return it != entities_.end() && it->second->entity_type == EntityType::jet;
+}
+
+void WorldScene::putOnGround(MISN_PART *part) {
+    const float ground = area_->getY(part->position.x, part->position.z);
+    const bool parked = isAircraft(part) && std::abs(ground - part->position.y) <= 10;
+    if (parked || part->position.y < ground) {
+        part->position.y = ground;
+    }
+}
+
+std::shared_ptr<r4::scene::Group> WorldScene::areaNode(int id) {
+    auto it = areaNodes_.find(id);
+    if (it != areaNodes_.end()) {
+        return it->second;
+    }
+    auto group = r4::scene::make<r4::scene::Group>();
+    AREA *area = areaOf(id);
+    group->setName(area ? "Area " + std::to_string(id) + ": " + area->AreaName : std::string("No area"));
+    partsLayer_->addChild(group);
+    areaNodes_[id] = group;
+    return group;
+}
+
 void WorldScene::placeParts() {
     MISN &data = mission_->mission_data;
     MISN_PART *player = mission_->getPlayerCoord();
-    auto areaOf = [&](int id) -> AREA * {
-        return id >= 0 && id < (int)data.areas.size() ? data.areas[id] : nullptr;
-    };
     const std::vector<PartInvocation> invocations = invocationsOf(data);
 
-    auto isAircraft = [&](MISN_PART *part) {
-        auto it = entities_.find(part->member_name);
-        return it != entities_.end() && it->second->entity_type == EntityType::jet;
-    };
-    auto onGround = [&](MISN_PART *part) {
-        float ground = area_->getY(part->position.x, part->position.z);
-        if (isAircraft(part) ? std::abs(ground - part->position.y) <= 10 || part->position.y < ground : part->position.y < ground) {
-            part->position.y = ground;
-        }
-    };
     for (size_t i = 0; i < data.parts.size(); i++) {
         MISN_PART *part = data.parts[i];
         object(part->member_name, nullptr);
@@ -516,7 +535,7 @@ void WorldScene::placeParts() {
                 part->position += a->position;
             }
         }
-        onGround(part);
+        putOnGround(part);
         if (invocations[i].by_script || part->placement != r4bridge::PLACEMENT_IN_AREA) {
             const int s = invocations[i].scene;
             printf("WorldScene: part %d %s, scene %d%s, %s, at (%.0f, %.0f, %.0f)\n", part->id, part->member_name.c_str(), s, invocations[i].by_script ? " by its scripts" : "", part->placement != r4bridge::PLACEMENT_IN_AREA ? "from the center of the area" : "in its area", part->position.x, part->position.y, part->position.z);
@@ -530,18 +549,6 @@ void WorldScene::placeParts() {
         areas_.push_back({"Area " + std::to_string(a) + ": " + ar->AreaName, at, radius, true});
         areaShapes_.push_back(shapeOf(*ar, areas_.back().name, at));
     }
-    std::map<int, std::shared_ptr<r4::scene::Group>> areaNodes;
-    auto areaNode = [&](int id) {
-        auto it = areaNodes.find(id);
-        if (it != areaNodes.end()) {
-            return it->second;
-        }
-        auto g = r4::scene::make<r4::scene::Group>();
-        AREA *a = areaOf(id);
-        g->setName(a ? "Area " + std::to_string(id) + ": " + a->AreaName : std::string("No area"));
-        partsLayer_->addChild(g);
-        return areaNodes[id] = g;
-    };
     for (size_t s = 0; s < data.scenes.size(); s++) {
         int id = data.scenes[s]->area_id;
         AREA *a = areaOf(id);

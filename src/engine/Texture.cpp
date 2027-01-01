@@ -231,18 +231,22 @@ uint32_t Texture::getTextureID(void){
     return id;
     
 }
+// Position du pixel (x, y) dans une image RGBA de largeur w
+static int texelOffset(int w, int x, int y) {
+    return (y * w + x) * 4;
+}
+
 // Anti-halo: propage la couleur des voisins opaques dans les pixels totalement transparents
 static void AlphaBleedRGBA8(uint8_t* data, int w, int h, int iterations = 8) {
     if (!data || w<=0 || h<=0) return;
     std::vector<uint8_t> src(data, data + (size_t)w*h*4);
     std::vector<uint8_t> dst = src;
-    auto idx = [w](int x, int y){ return (y*w + x)*4; };
 
     for (int it=0; it<iterations; ++it) {
         dst = src;
         for (int y=0; y<h; ++y) {
             for (int x=0; x<w; ++x) {
-                int i = idx(x,y);
+                int i = texelOffset(w, x, y);
                 if (src[i+3] != 0) continue; // ne traite que les pixels totalement transparents
                 int count=0; int r=0,g=0,b=0;
                 const int nx[8]={-1,0,1,-1,1,-1,0,1};
@@ -250,7 +254,7 @@ static void AlphaBleedRGBA8(uint8_t* data, int w, int h, int iterations = 8) {
                 for (int k=0;k<8;++k){
                     int xx = x+nx[k], yy = y+ny[k];
                     if (xx<0||yy<0||xx>=w||yy>=h) continue;
-                    int j = idx(xx,yy);
+                    int j = texelOffset(w, xx, yy);
                     if (src[j+3]==0) continue; // voisin transparent: ignore
                     r += src[j+0]; g += src[j+1]; b += src[j+2];
                     ++count;

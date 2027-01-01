@@ -15,12 +15,35 @@
 #define FLOPPY 0
 
 
+static void loadArchives(Loader* loader) {
+    AssetManager& assets = AssetManager::getInstance();
+    loader->setProgress(0.0f);
+    RSFontManager& FontManager = RSFontManager::getInstance();
+    // Load all TREs and PAKs
+    std::vector<std::string> cdTreFiles = {
+        "BIGTRE.TRE",
+        "LILTRE.TRE",
+    };
+    loader->setProgress(10.0f);
+    assets.ReadISOImage("./SC.DAT");
+    loader->setProgress(20.0f);
+    assets.init(cdTreFiles);
+    loader->setProgress(30.0f);
+
+    loader->setProgress(35.0f);
+    FontManager.init();
+    loader->setProgress(40.0f);
+    GameEngine *game = &GameEngine::instance();
+    game->let_mouse_escape = true;
+    loader->setProgress(100.0f);
+}
+
 int main(int argc, char* argv[]) {
     GameTimer::getInstance().setTimer(std::make_unique<DesktopTimer>());
     SCRenderer::setInstance(std::make_unique<SCRenderer>());
     RSScreen::setInstance(std::make_unique<DebugScreen>());
     GameEngine::setInstance(std::make_unique<DebugGame>());
-    RSScreen &screen = RSScreen::instance();  
+    RSScreen &screen = RSScreen::instance();
     Loader& loader = Loader::getInstance();
     AssetManager& assets = AssetManager::getInstance();
     Config &config = Config::getInstance();
@@ -36,29 +59,9 @@ int main(int argc, char* argv[]) {
         screen.refresh();
         SDL_PumpEvents();
     }
-    loader.startLoading([&assets](Loader* loader) {
-        loader->setProgress(0.0f);
-        RSFontManager& FontManager = RSFontManager::getInstance();
-        // Load all TREs and PAKs
-        std::vector<std::string> cdTreFiles = {
-            "BIGTRE.TRE",
-            "LILTRE.TRE",
-        };
-        loader->setProgress(10.0f);
-        assets.ReadISOImage("./SC.DAT");
-        loader->setProgress(20.0f);
-        assets.init(cdTreFiles);
-        loader->setProgress(30.0f);
-        
-        loader->setProgress(35.0f);
-        FontManager.init();
-        loader->setProgress(40.0f);
-        GameEngine *game = &GameEngine::instance();
-        game->let_mouse_escape = true;
-        loader->setProgress(100.0f);
-    });
-    
-     
+    loader.startLoading(loadArchives);
+
+
     // Boucle de chargement
     while (!loader.isLoadingComplete()) {
         loader.runFrame();
@@ -67,7 +70,7 @@ int main(int argc, char* argv[]) {
         SDL_PumpEvents();
     }
     loader.close();
-    
+
     GameEngine *game = &GameEngine::instance();
     DebugEmptyActivity *main = DebugEmptyActivity::create();
     game->init();

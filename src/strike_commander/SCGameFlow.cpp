@@ -19,6 +19,40 @@
 #define LOST_PLAYER_PLANE 252
 #define LOST_WINGMAN_PLANE 253
 
+void SCGameFlow::loadData(Loader *loader, bool floppy) {
+    AssetManager &assets = AssetManager::getInstance();
+    loader->setProgress(0.0f);
+    if (floppy) {
+        std::vector<std::string> treFiles = {
+            "GAMEFLOW.TRE",
+            "OBJECTS.TRE",
+            "MISC.TRE",
+            "SOUND.TRE",
+            "MISSIONS.TRE",
+            "TEXTURES.TRE"
+        };
+        assets.init(treFiles);
+    } else {
+        std::vector<std::string> cdTreFiles = {
+            "BIGTRE.TRE",
+            "LILTRE.TRE",
+            "VOCLIST.TRE"
+        };
+        assets.ReadISOImage("./SC.DAT");
+        assets.init(cdTreFiles);
+    }
+    loader->setProgress(50.0f);
+    assets.setPaths("GAMEFLOW.IFF", "OPTIONS.IFF", "CONVDATA.IFF", "CONV.PAK", "..\\..\\DATA\\COCKPITS\\NAVMAP.IFF");
+    RSMixer::getInstance().init();
+    loader->setProgress(60.0f);
+    RSFontManager::getInstance().init();
+    loader->setProgress(70.0f);
+    ConvAssetManager::getInstance().init();
+    loader->setProgress(90.0f);
+    RSSound::getInstance().init();
+    loader->setProgress(100.0f);
+}
+
 /**
  * SCGameFlow constructor.
  *
