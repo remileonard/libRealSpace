@@ -19,6 +19,8 @@ public:
     ~ScreenImage();
     // the width and the height of the window, in pixels
     static int screenWidth();
+    static int windowWidth();
+    static int screenX();
     static int screenHeight();
     // the image in the rectangle x, y, w, h (pixels of the window from its top left), sent again only when it changed
     void show(const r4::raster::Surface &image, int x, int y, int w, int h, float opacity = 1.0f, bool smooth = false);

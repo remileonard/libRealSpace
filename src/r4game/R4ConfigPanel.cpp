@@ -102,6 +102,7 @@ const std::vector<Group> &groups() {
              {"video", "fx_pixel_scale", "Pixel Scale", Kind::CHOICE, When::NOW, 0, 0, 0, {"1", "2", "3", "4"}, {"1x", "2x", "3x", "4x"}},
              {"Video", "super_eagle_2x", "Super Eagle 2x (320 x 200)", Kind::BOOL, When::RESTART, 0, 1, 0, {}, {}},
              {"Video", "widescreen_ambilight", "Widescreen Ambilight", Kind::BOOL, When::RESTART, 0, 1, 0, {}, {}},
+             {"R4nkine", "display_4_3", "4:3 Display (Black Bands)", Kind::BOOL, When::RESTART, 0, 1, 0, {}, {}},
              {"Video", "gl_compatibility", "OpenGL Compatibility (SCRenderer)", Kind::BOOL, When::RESTART, 0, 1, 0, {}, {}},
          }},
         {"Render (R4nkine)",

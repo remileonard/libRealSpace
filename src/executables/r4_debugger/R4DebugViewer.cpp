@@ -420,7 +420,10 @@ void R4DebugViewer::debugPanels(r4::ui::Context &gui, r4::ui::Rect windows, r4::
         return;
     }
     const float list_width = 230;
-    this->window_width_ = side.x + side.w;
+    const R4Screen *screen = R4Screen::current();
+    const float point = (side.x + side.w) / (float)screen->windowWidth();
+    this->image_x_ = (float)screen->gameX() * point;
+    this->image_width_ = (float)screen->width * point;
     this->window_height_ = side.y + side.h;
     this->listPanel(gui, rect(windows.x, windows.y, list_width, windows.h));
     this->viewControls(gui, rect(windows.x + list_width, windows.y, windows.w - list_width, windows.h));
@@ -432,7 +435,7 @@ r4::Vec4 R4DebugViewer::toClip(r4::Vec3 point) const {
 }
 
 r4::Vec2 R4DebugViewer::toWindow(r4::Vec4 clip) const {
-    return r4::Vec2((clip.x / clip.w * 0.5f + 0.5f) * this->window_width_, (0.5f - clip.y / clip.w * 0.5f) * this->window_height_);
+    return r4::Vec2(this->image_x_ + (clip.x / clip.w * 0.5f + 0.5f) * this->image_width_, (0.5f - clip.y / clip.w * 0.5f) * this->window_height_);
 }
 
 bool R4DebugViewer::onScreen(r4::Vec3 point, r4::Vec2 &at) const {
@@ -441,7 +444,7 @@ bool R4DebugViewer::onScreen(r4::Vec3 point, r4::Vec2 &at) const {
         return false;
     }
     at = this->toWindow(clip);
-    return at.x > -100.0f && at.y > -100.0f && at.x < this->window_width_ + 100.0f && at.y < this->window_height_ + 100.0f;
+    return at.x > this->image_x_ - 100.0f && at.y > -100.0f && at.x < this->image_x_ + this->image_width_ + 100.0f && at.y < this->window_height_ + 100.0f;
 }
 
 void R4DebugViewer::worldLine(r4::ui::Context &gui, r4::Vec3 from, r4::Vec3 to, r4::ui::Color color, float width) {

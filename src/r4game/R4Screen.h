@@ -115,6 +115,13 @@ public:
     // the target of the 3D views: the eye of the headset that SCStrike draws, else the frame
     r4::gpu::RenderTargetHandle sceneTarget() const;
     void sceneSize(int &width, int &height) const;
+    // the window; with display_4_3 of [R4nkine], width is the 4:3 image of the game, shown at gameX between two black bands
+    int windowWidth() const {
+        return windowWidth_;
+    }
+    int gameX() const {
+        return gameX_;
+    }
     // a pass in the frame that keeps what the game drew, in the state of the host
     void beginGamePass();
     void endGamePass();
@@ -133,6 +140,7 @@ protected:
     virtual void drawOverlay(SDL_Window *window, int pixelWidth, int pixelHeight);
 
 private:
+    void limitTo43();
     void beginFrame();
     void applyScreenEffect();
     void startVR();
@@ -146,6 +154,8 @@ private:
     r4::gpu::RenderTargetHandle frameTarget_;
     // the frame was begun in the target of the post process: its end goes through it, even if a setting turned it off since
     bool postBegun_ = false;
+    int windowWidth_ = 0;
+    int gameX_ = 0;
     float effectSaturation_ = 1;
     float effectFade_ = 0;
     r4::Vec3 effectColor_{0, 0, 0};
@@ -159,7 +169,7 @@ private:
     float tvTime_ = 0;
 
     std::unique_ptr<r4::xr::Session> xr_;
-    // the frame of the window when there is no post process: the source of the screen of the headset
+    // the frame of the game when there is no post process: the source of the screen of the headset, and the image of display_4_3
     r4::gpu::RenderTargetHandle vrFrame_;
     int vrFrameWidth_ = 0;
     int vrFrameHeight_ = 0;

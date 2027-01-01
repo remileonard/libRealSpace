@@ -112,7 +112,7 @@ void GameUI::begin(float mouseX, float mouseY, float logicalWidth, float logical
     this->scale = (std::max)(1.0f, this->viewH * SCREEN_FRACTION / (float)UI_H);
     this->originX = std::floor((this->viewW - (float)UI_W * this->scale) * 0.5f);
     this->originY = std::floor((this->viewH - (float)UI_H * this->scale) * 0.5f);
-    this->cursorX = mouseX * this->viewW / (std::max)(1.0f, logicalWidth);
+    this->cursorX = mouseX * (float)ScreenImage::windowWidth() / (std::max)(1.0f, logicalWidth) - (float)ScreenImage::screenX();
     this->cursorY = mouseY * this->viewH / (std::max)(1.0f, logicalHeight);
     this->mouseX = (int)std::floor((this->cursorX - this->originX) / this->scale);
     this->mouseY = (int)std::floor((this->cursorY - this->originY) / this->scale);

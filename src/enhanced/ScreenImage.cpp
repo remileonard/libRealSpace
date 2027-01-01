@@ -17,6 +17,16 @@ int ScreenImage::screenWidth() {
     return screen ? screen->width : 1;
 }
 
+int ScreenImage::windowWidth() {
+    R4Screen *screen = R4Screen::current();
+    return screen ? screen->windowWidth() : 1;
+}
+
+int ScreenImage::screenX() {
+    R4Screen *screen = R4Screen::current();
+    return screen ? screen->gameX() : 0;
+}
+
 int ScreenImage::screenHeight() {
     R4Screen *screen = R4Screen::current();
     return screen ? screen->height : 1;

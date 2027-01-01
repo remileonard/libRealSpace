@@ -81,7 +81,8 @@ protected:
     std::shared_ptr<r4::scene::Geode> selection_box_;
     std::shared_ptr<r4::scene::Group> selection_;
     std::shared_ptr<r4::scene::Group> top_;
-    float window_width_{ 1.0f };
+    float image_x_{ 0.0f };
+    float image_width_{ 1.0f };
     float window_height_{ 1.0f };
     std::vector<r4::ui::Rect> marker_labels_;
     GraphView graph_;
