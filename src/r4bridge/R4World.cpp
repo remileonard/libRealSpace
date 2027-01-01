@@ -309,772 +309,892 @@ r4::assets::Image noiseImage(const std::string &name, int strength, bool ridged)
 constexpr float kDetailTile = 2500.0f;
 constexpr float kWaveTile = 1500.0f;
 
-} // namespace
-
-std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &palette, const std::vector<float> &lodRanges, const TerrainLight &light, const TerrainSea &sea, const TerrainDetail &detail) {
-    using namespace r4::assets;
-    if (!area || !area->GetAreaBlockByID(0, 0)) {
-        return nullptr;
+// the sides of an image of the atlas as powers of 2, -1 for the others
+int exactLog2(int size) {
+    int bits = 0;
+    while ((1 << (bits + 1)) <= size) {
+        bits++;
     }
-    const bool dynamic = light.dynamic && light.ranges && !light.ranges->empty();
-    const bool plainTextures = area->tileSet() == TileSet::PACIFIC_STRIKE;
-    auto model = std::make_shared<Model>();
-    model->source = "terrain";
+    return (1 << bits) == size ? bits : -1;
+}
 
-    const std::vector<PaletteRange> noRanges;
-    const std::vector<PaletteRange> &ranges = light.ranges ? *light.ranges : noRanges;
-    int rampIndex = -1;
-    auto ramp = [&]() {
-        if (rampIndex < 0) {
-            model->images.push_back(rampImage(palette, ranges, RampFirst::ITSELF));
-            rampIndex = (int)model->images.size() - 1;
-        }
-        return rampIndex;
+// the terrain of an area: its materials, its blocks at each level with their seams and skirts, the quadtree of the blocks and the land outside the map
+class TerrainBuilder {
+public:
+    TerrainBuilder(RSArea *area, const VGAPalette &palette, const std::vector<float> &lodRanges, const TerrainLight &light, const TerrainSea &sea, const TerrainDetail &detail);
+    std::shared_ptr<r4::assets::Model> build();
+
+private:
+    static constexpr int BASE_MATERIAL = 0;
+    static constexpr int WAVE_LAYERS = 2;
+    static constexpr float SKIRT_DEPTH = 600.0f;
+    static constexpr float WAVE_SCALE[WAVE_LAYERS] = {
+        1.0f,
+        1.7f,
     };
 
-    Material colors;
+    struct Cell {
+        const MapVertex *current;
+        const MapVertex *right;
+        const MapVertex *bottomRight;
+        const MapVertex *bottom;
+    };
+
+    // the materials
+    int rampImageIndex();
+    int addMaterial(const r4::assets::Material &material);
+    r4::assets::Material groundMaterial(const std::string &name) const;
+    void addBaseMaterial();
+    void loadCell(size_t index);
+    void loadCells();
+    void addAtlas();
+    void addSea();
+    void addDetail();
+    void addWaveMaterials();
+
+    // the blocks
+    std::vector<Cell> blockCells(int level, int block) const;
+    const MapVertex *blockVertex(int level, int block, int x, int y) const;
+    uint32_t topTone(uint8_t type) const;
+    uint32_t vertexColor(const MapVertex *v) const;
+    void computeNormals();
+    static void addFaceNormal(std::unordered_map<const MapVertex *, r4::Vec3> &sums, float relief, const MapVertex *a, const MapVertex *b, const MapVertex *c);
+    void addVertex(int material, const MapVertex *v, uint32_t color, r4::Vec2 uv, const MapVertex *normalOf = nullptr);
+    void addTriangle(const MapVertex *a, const MapVertex *b, const MapVertex *c, const float (*colors)[4], uint16_t imageID, const float (*uv)[2]);
+    void addWaves(const MapVertex *a, const MapVertex *b, const MapVertex *c);
+    void addCell(const Cell &cell);
+    void addSkirt(const MapVertex *a, const MapVertex *b);
+    void addSkirts(int level, int block);
+    r4::assets::Node takeMeshes(const std::string &name);
+    void addBlock(int block);
+    int buildQuadTree(int x0, int y0, int size);
+    r4::assets::Node mergedBlocks(int x0, int y0, int x1, int y1);
+
+    // the land outside the map
+    static uint32_t outsideColor(const Outside &o);
+    MapVertex outsidePoint(float x, float z) const;
+    void addOutsideTriangle(const MapVertex *p0, uint32_t c0, const MapVertex *p1, uint32_t c1, const MapVertex *p2, uint32_t c2);
+    void addStrip(const std::vector<const MapVertex *> &chain, const MapVertex &o0, const MapVertex &o1);
+    void addCollar(int level, int block);
+    r4::assets::Node outsideTile(float xa, float za, float xb, float zb, float cell);
+    void addOutsideRing(const std::string &name, float inner, float outer, float cell);
+
+    RSArea *area;
+    const VGAPalette &palette;
+    const std::vector<float> &lodRanges;
+    const TerrainLight &light;
+    const TerrainSea &sea;
+    const TerrainDetail &detail;
+    std::vector<PaletteRange> ranges;
+    bool dynamic;
+    bool plainTextures;
+    std::shared_ptr<r4::assets::Model> model;
+    int rampIndex{-1};
+
+    // the images of the atlas: the cell of each image, and the log2 of its width and height in that cell
+    std::map<int, int> atlasCell;
+    std::vector<RSImage *> sources;
+    std::vector<r4::assets::Image> cells;
+    std::vector<uint32_t> cellSizeBits;
+    int atlasMaterial{-1};
+    int seaMaterial{-1};
+    int detailMaterial{-1};
+    int waveMaterial[WAVE_LAYERS];
+
+    // what is being built: the meshes of a node by material, at a level
+    std::vector<std::unordered_map<const MapVertex *, r4::Vec3>> normals;
+    int currentLevel{0};
+    std::map<int, r4::assets::Mesh> meshes;
+    std::vector<r4::Vec3> blockCenter;
+    std::vector<int> blockNode;
+    std::vector<int> coarsestNode;
+    Border border;
+};
+
+TerrainBuilder::TerrainBuilder(RSArea *area, const VGAPalette &palette, const std::vector<float> &lodRanges, const TerrainLight &light, const TerrainSea &sea, const TerrainDetail &detail) : area(area), palette(palette), lodRanges(lodRanges), light(light), sea(sea), detail(detail) {
+    if (light.ranges) {
+        this->ranges = *light.ranges;
+    }
+    this->dynamic = light.dynamic && !this->ranges.empty();
+    this->plainTextures = area->tileSet() == TileSet::PACIFIC_STRIKE;
+    this->model = std::make_shared<r4::assets::Model>();
+    this->model->source = "terrain";
+    std::fill(this->waveMaterial, this->waveMaterial + WAVE_LAYERS, -1);
+    this->normals.resize(NUM_LODS);
+    this->blockCenter.assign(BLOCKS_PER_MAP, r4::Vec3{0.0f, 0.0f, 0.0f});
+    this->blockNode.assign(BLOCKS_PER_MAP, -1);
+    this->coarsestNode.assign(BLOCKS_PER_MAP, -1);
+}
+
+int TerrainBuilder::rampImageIndex() {
+    if (this->rampIndex < 0) {
+        this->model->images.push_back(rampImage(this->palette, this->ranges, RampFirst::ITSELF));
+        this->rampIndex = (int)this->model->images.size() - 1;
+    }
+    return this->rampIndex;
+}
+
+int TerrainBuilder::addMaterial(const r4::assets::Material &material) {
+    this->model->materials.push_back(material);
+    return (int)this->model->materials.size() - 1;
+}
+
+// a layer over the colors of the ground, with the last image of the model
+r4::assets::Material TerrainBuilder::groundMaterial(const std::string &name) const {
+    r4::assets::Material m;
+    m.name = name;
+    m.shading = r4::assets::Shading::UNLIT;
+    m.diffuse = {1, 1, 1, 1};
+    m.diffuseImage = (int)this->model->images.size() - 1;
+    m.decal = true;
+    m.doubleSided = true;
+    return m;
+}
+
+void TerrainBuilder::addBaseMaterial() {
+    r4::assets::Material colors;
     colors.name = "terrain colors";
     colors.doubleSided = true;
-    if (dynamic) {
-        colors.shading = Shading::PALETTE_RAMP;
-        colors.diffuseImage = ramp();
-        colors.rampAmbient = light.lighting.ambient;
-        colors.rampLight = light.lighting.light;
+    if (this->dynamic) {
+        colors.shading = r4::assets::Shading::PALETTE_RAMP;
+        colors.diffuseImage = this->rampImageIndex();
+        colors.rampAmbient = this->light.lighting.ambient;
+        colors.rampLight = this->light.lighting.light;
     } else {
-        colors.shading = Shading::UNLIT;
+        colors.shading = r4::assets::Shading::UNLIT;
         colors.vertexColors = true;
         colors.diffuse = {1, 1, 1, 1};
     }
-    model->materials.push_back(colors);
-    auto topTone = [&](uint8_t type) -> uint32_t {
-        const std::vector<PaletteRange> &r = ranges;
-        const PaletteRange &range = type < r.size() ? r[type] : r[0];
-        return (uint32_t)std::min(255, range.first + range.shades) | 0xff000000u;
-    };
-    auto typeOf = [](const MapVertex *a, const MapVertex *b, const MapVertex *c) {
-        const MapVertex *h = a;
-        if ((uint16_t)b->height >= (uint16_t)h->height) {
-            h = b;
-        }
-        if ((uint16_t)c->height >= (uint16_t)h->height) {
-            h = c;
-        }
-        return h->type;
-    };
+    this->addMaterial(colors);
+}
 
-    std::map<int, int> atlasCell;
-    std::vector<uint32_t> cellSizeBits;
-    int atlasMaterial = -1;
-    std::vector<r4::assets::Image> cells;
-    int cellSize = 0;
-    std::vector<RSImage *> sources;
-    for (int imageID : terrainImages(area, sea.image)) {
-        RSImage *src = area->GetImageByID(imageID);
+void TerrainBuilder::loadCell(size_t index) {
+    this->cells[index] = indexTexture(*this->sources[index], this->palette);
+}
+
+// the textures of the terrain, upscaled on all the cores
+void TerrainBuilder::loadCells() {
+    for (int imageID : terrainImages(this->area, this->sea.image)) {
+        RSImage *src = this->area->GetImageByID(imageID);
         if (!src || !src->data || !src->width || !src->height) {
             continue;
         }
-        atlasCell[imageID] = (int)sources.size();
-        sources.push_back(src);
+        this->atlasCell[imageID] = (int)this->sources.size();
+        this->sources.push_back(src);
     }
-    // the textures of the terrain, upscaled on all the cores
-    cells.resize(sources.size());
-    parallelFor(sources.size(), [&](size_t i) {
-        cells[i] = indexTexture(*sources[i], palette);
-    });
-    for (const r4::assets::Image &cell : cells) {
-        cellSize = std::max({cellSize, cell.width, cell.height});
+    this->cells.resize(this->sources.size());
+    parallelFor(this->sources.size(), std::bind(&TerrainBuilder::loadCell, this, std::placeholders::_1));
+}
+
+void TerrainBuilder::addAtlas() {
+    this->loadCells();
+    if (this->cells.empty()) {
+        return;
     }
-    auto log2Of = [](int size) {
-        int bits = 0;
-        while ((1 << (bits + 1)) <= size) {
-            bits++;
-        }
-        return (1 << bits) == size ? bits : -1;
-    };
-    int cellBits = log2Of(cellSize);
-    if (cellBits < 0) {
-        cellBits = 0;
-        while ((1 << cellBits) < cellSize) {
-            cellBits++;
-        }
-        cellSize = 1 << cellBits;
+    int largest = 0;
+    for (const r4::assets::Image &cell : this->cells) {
+        largest = std::max({largest, cell.width, cell.height});
     }
-    for (const Image &cell : cells) {
-        int w = log2Of(cell.width);
-        int h = log2Of(cell.height);
+    int cellBits = 0;
+    while ((1 << cellBits) < largest) {
+        cellBits++;
+    }
+    const int cellSize = 1 << cellBits;
+    for (const r4::assets::Image &cell : this->cells) {
+        int w = exactLog2(cell.width);
+        int h = exactLog2(cell.height);
         if (w < 0 || h < 0) {
             w = cellBits;
             h = cellBits;
         }
-        cellSizeBits.push_back((uint32_t)(w | h << 4));
+        this->cellSizeBits.push_back((uint32_t)(w | h << 4));
     }
-    if (!cells.empty()) {
-        const int columns = (int)std::ceil(std::sqrt((double)cells.size()));
-        const int rows = ((int)cells.size() + columns - 1) / columns;
-        Image atlas;
-        atlas.name = "terrain textures";
-        atlas.width = columns * cellSize;
-        atlas.height = rows * cellSize;
-        atlas.channels = 2;
-        atlas.clampS = true;
-        atlas.clampT = true;
-        atlas.mipmaps = false;
-        atlas.pixels.assign((size_t)atlas.width * atlas.height * 2, 0);
-        for (size_t k = 0; k < cells.size(); k++) {
-            const Image &cell = cells[k];
-            const int x0 = (int)(k % columns) * cellSize;
-            const int y0 = (int)(k / columns) * cellSize;
-            const int w = 1 << (cellSizeBits[k] & 15);
-            const int h = 1 << (cellSizeBits[k] >> 4);
-            for (int y = 0; y < h; y++) {
-                for (int x = 0; x < w; x++) {
-                    const uint8_t *from = &cell.pixels[((size_t)(y * cell.height / h) * cell.width + x * cell.width / w) * 2];
-                    uint8_t *to = &atlas.pixels[((size_t)(y0 + y) * atlas.width + x0 + x) * 2];
-                    to[0] = from[0];
-                    to[1] = from[1];
-                }
+    const int columns = (int)std::ceil(std::sqrt((double)this->cells.size()));
+    const int rows = ((int)this->cells.size() + columns - 1) / columns;
+    r4::assets::Image atlas;
+    atlas.name = "terrain textures";
+    atlas.width = columns * cellSize;
+    atlas.height = rows * cellSize;
+    atlas.channels = 2;
+    atlas.clampS = true;
+    atlas.clampT = true;
+    atlas.mipmaps = false;
+    atlas.pixels.assign((size_t)atlas.width * atlas.height * 2, 0);
+    for (size_t k = 0; k < this->cells.size(); k++) {
+        const r4::assets::Image &cell = this->cells[k];
+        const int x0 = (int)(k % columns) * cellSize;
+        const int y0 = (int)(k / columns) * cellSize;
+        const int w = 1 << (this->cellSizeBits[k] & 15);
+        const int h = 1 << (this->cellSizeBits[k] >> 4);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                const uint8_t *from = &cell.pixels[((size_t)(y * cell.height / h) * cell.width + x * cell.width / w) * 2];
+                uint8_t *to = &atlas.pixels[((size_t)(y0 + y) * atlas.width + x0 + x) * 2];
+                to[0] = from[0];
+                to[1] = from[1];
             }
         }
-        Material m;
-        m.diffuseImage = ramp();
-        model->images.push_back(std::move(atlas));
-        m.name = "terrain textures";
-        m.shading = Shading::PALETTE_RAMP;
-        m.vertexColors = !dynamic || plainTextures;
-        m.rampAmbient = light.lighting.ambient;
-        m.rampLight = light.lighting.light;
-        m.indexImage = (int)model->images.size() - 1;
-        m.indexAtlasColumns = columns;
-        m.indexAtlasRows = rows;
-        m.alpha = AlphaMode::BLEND;
-        m.decal = true;
-        m.doubleSided = true;
-        model->materials.push_back(m);
-        atlasMaterial = (int)model->materials.size() - 1;
     }
+    r4::assets::Material m;
+    m.diffuseImage = this->rampImageIndex();
+    this->model->images.push_back(std::move(atlas));
+    m.name = "terrain textures";
+    m.shading = r4::assets::Shading::PALETTE_RAMP;
+    m.vertexColors = !this->dynamic || this->plainTextures;
+    m.rampAmbient = this->light.lighting.ambient;
+    m.rampLight = this->light.lighting.light;
+    m.indexImage = (int)this->model->images.size() - 1;
+    m.indexAtlasColumns = columns;
+    m.indexAtlasRows = rows;
+    m.alpha = r4::assets::AlphaMode::BLEND;
+    m.decal = true;
+    m.doubleSided = true;
+    this->atlasMaterial = this->addMaterial(m);
+}
 
-    // the sea of Pacific Strike: its tile repeated over the world, over the colors as the atlas, as the GL_DECAL of the game
-    int seaMaterial = -1;
-    if (sea.image >= 0 && sea.tile && sea.tile->data && sea.tile->width && sea.tile->height) {
-        Image tile;
+// the sea of Pacific Strike: its tile repeated over the world, over the colors as the atlas, as the GL_DECAL of the game
+void TerrainBuilder::addSea() {
+    const RSImage *src = this->sea.tile;
+    if (this->sea.image < 0 || !src || !src->data || !src->width || !src->height) {
+        return;
+    }
+    r4::assets::Image tile;
+    tile.name = "sea";
+    tile.width = (int)src->width;
+    tile.height = (int)src->height;
+    tile.channels = 4;
+    tile.pixels.resize((size_t)tile.width * tile.height * 4);
+    for (int y = 0; y < tile.height; y++) {
+        for (int x = 0; x < tile.width; x++) {
+            const uint32_t c = texelColor(this->palette, src->data[(size_t)y * tile.width + x]) | 0xff000000u;
+            std::memcpy(&tile.pixels[((size_t)(tile.height - 1 - y) * tile.width + x) * 4], &c, 4);
+        }
+    }
+    const TextureQuality &quality = textureQuality();
+    if (quality.upscale != r4::assets::Upscale::NONE) {
+        tile = upscaled(tile, quality.upscale);
         tile.name = "sea";
-        tile.width = (int)sea.tile->width;
-        tile.height = (int)sea.tile->height;
-        tile.channels = 4;
-        tile.pixels.resize((size_t)tile.width * tile.height * 4);
-        for (int y = 0; y < tile.height; y++) {
-            for (int x = 0; x < tile.width; x++) {
-                uint32_t c = texelColor(palette, sea.tile->data[(size_t)y * tile.width + x]) | 0xff000000u;
-                std::memcpy(&tile.pixels[((size_t)(tile.height - 1 - y) * tile.width + x) * 4], &c, 4);
-            }
-        }
-        const TextureQuality &quality = textureQuality();
-        if (quality.upscale != Upscale::NONE) {
-            tile = upscaled(tile, quality.upscale);
-            tile.name = "sea";
-        }
-        tile.clampS = false;
-        tile.clampT = false;
-        tile.mipmaps = quality.mipmaps;
-        model->images.push_back(std::move(tile));
-        Material m;
-        m.name = "sea";
-        m.shading = Shading::UNLIT;
-        m.diffuse = {1, 1, 1, 1};
-        m.diffuseImage = (int)model->images.size() - 1;
-        m.decal = true;
-        m.doubleSided = true;
-        model->materials.push_back(m);
-        seaMaterial = (int)model->materials.size() - 1;
     }
+    tile.clampS = false;
+    tile.clampT = false;
+    tile.mipmaps = quality.mipmaps;
+    this->model->images.push_back(std::move(tile));
+    this->seaMaterial = this->addMaterial(this->groundMaterial("sea"));
+}
 
-    // the detail and the waves, multiplied on the finest level
-    int detailMaterial = -1;
-    int waveMaterial[2] = {-1, -1};
-    const float waveScale[2] = {1.0f, 1.7f};
-    if (detail.detail > 0) {
-        model->images.push_back(noiseImage("terrain detail", std::min(detail.detail, 100), false));
-        Material m;
-        m.name = "terrain detail";
-        m.shading = Shading::UNLIT;
-        m.diffuse = {1, 1, 1, 1};
-        m.diffuseImage = (int)model->images.size() - 1;
-        m.alpha = AlphaMode::MULTIPLY;
-        m.decal = true;
-        m.doubleSided = true;
-        model->materials.push_back(m);
-        detailMaterial = (int)model->materials.size() - 1;
+// the detail, multiplied on the finest level
+void TerrainBuilder::addDetail() {
+    if (this->detail.detail <= 0) {
+        return;
     }
-    if (detail.waves > 0) {
-        model->images.push_back(noiseImage("water waves", std::min(detail.waves, 100), true));
-        // two layers that drift in different directions, in tiles per second
-        const r4::Vec2 drift[2] = {{0.010f, 0.006f}, {-0.007f, 0.012f}};
-        for (int layer = 0; layer < 2; layer++) {
-            Material m;
-            m.name = "water waves " + std::to_string(layer + 1);
-            m.shading = Shading::UNLIT;
-            m.diffuse = {1, 1, 1, 1};
-            m.diffuseImage = (int)model->images.size() - 1;
-            m.vertexColors = true;
-            m.alpha = AlphaMode::MULTIPLY;
-            m.decal = true;
-            m.doubleSided = true;
-            m.uvScroll = drift[layer];
-            m.fadeStart = 8000.0f;
-            m.fadeEnd = 30000.0f;
-            m.drawOrder = layer;
-            model->materials.push_back(m);
-            waveMaterial[layer] = (int)model->materials.size() - 1;
-        }
-    }
+    this->model->images.push_back(noiseImage("terrain detail", std::min(this->detail.detail, 100), false));
+    r4::assets::Material m = this->groundMaterial("terrain detail");
+    m.alpha = r4::assets::AlphaMode::MULTIPLY;
+    this->detailMaterial = this->addMaterial(m);
+}
 
-    const float kSkirt = 600;
+// the waves, multiplied on the finest level: two layers that drift in different directions, in tiles per second
+void TerrainBuilder::addWaveMaterials() {
+    if (this->detail.waves <= 0) {
+        return;
+    }
+    this->model->images.push_back(noiseImage("water waves", std::min(this->detail.waves, 100), true));
+    const r4::Vec2 drift[WAVE_LAYERS] = {
+        {0.010f, 0.006f},
+        {-0.007f, 0.012f},
+    };
+    for (int layer = 0; layer < WAVE_LAYERS; layer++) {
+        r4::assets::Material m = this->groundMaterial("water waves " + std::to_string(layer + 1));
+        m.vertexColors = true;
+        m.alpha = r4::assets::AlphaMode::MULTIPLY;
+        m.uvScroll = drift[layer];
+        m.fadeStart = 8000.0f;
+        m.fadeEnd = 30000.0f;
+        m.drawOrder = layer;
+        this->waveMaterial[layer] = this->addMaterial(m);
+    }
+}
+
+// the cells of a block, then those of its seams with the blocks on its right, below it and at its corner
+std::vector<TerrainBuilder::Cell> TerrainBuilder::blockCells(int level, int block) const {
+    std::vector<Cell> found;
+    AreaBlock *b = this->area->GetAreaBlockByID(level, block);
+    if (!b || b->sideSize < 2) {
+        return found;
+    }
+    const int side = b->sideSize;
     const int last = BLOCK_PER_MAP_SIDE - 1;
-    auto forEachCell = [&](int level, int i, const auto &fn) {
-        AreaBlock *b = area->GetAreaBlockByID(level, i);
-        if (!b || b->sideSize < 2) {
-            return;
+    for (int x = 0; x < side - 1; x++) {
+        for (int y = 0; y < side - 1; y++) {
+            found.push_back({b->GetVertice(x, y), b->GetVertice(x + 1, y), b->GetVertice(x + 1, y + 1), b->GetVertice(x, y + 1)});
         }
-        int side = b->sideSize;
+    }
+    AreaBlock *right = block % BLOCK_PER_MAP_SIDE != last ? this->area->GetAreaBlockByID(level, block + 1) : nullptr;
+    AreaBlock *below = block / BLOCK_PER_MAP_SIDE != last ? this->area->GetAreaBlockByID(level, block + BLOCK_PER_MAP_SIDE) : nullptr;
+    if (right) {
+        for (int y = 0; y < side - 1; y++) {
+            found.push_back({b->GetVertice(side - 1, y), right->GetVertice(0, y), right->GetVertice(0, y + 1), b->GetVertice(side - 1, y + 1)});
+        }
+    }
+    if (below) {
         for (int x = 0; x < side - 1; x++) {
-            for (int y = 0; y < side - 1; y++) {
-                fn(b->GetVertice(x, y), b->GetVertice(x + 1, y), b->GetVertice(x + 1, y + 1), b->GetVertice(x, y + 1));
-            }
-        }
-        AreaBlock *right = i % BLOCK_PER_MAP_SIDE != last ? area->GetAreaBlockByID(level, i + 1) : nullptr;
-        AreaBlock *below = i / BLOCK_PER_MAP_SIDE != last ? area->GetAreaBlockByID(level, i + BLOCK_PER_MAP_SIDE) : nullptr;
-        if (right) {
-            for (int y = 0; y < side - 1; y++) {
-                fn(b->GetVertice(side - 1, y), right->GetVertice(0, y), right->GetVertice(0, y + 1), b->GetVertice(side - 1, y + 1));
-            }
-        }
-        if (below) {
-            for (int x = 0; x < side - 1; x++) {
-                fn(b->GetVertice(x, side - 1), b->GetVertice(x + 1, side - 1), below->GetVertice(x + 1, 0), below->GetVertice(x, 0));
-            }
-        }
-        AreaBlock *corner = right && below ? area->GetAreaBlockByID(level, i + 1 + BLOCK_PER_MAP_SIDE) : nullptr;
-        if (corner) {
-            fn(b->GetVertice(side - 1, side - 1), right->GetVertice(0, side - 1), corner->GetVertice(0, 0), below->GetVertice(side - 1, 0));
-        }
-    };
-    std::vector<std::unordered_map<const MapVertex *, r4::Vec3>> normals(NUM_LODS);
-    if (dynamic) {
-        for (int level = 0; level < NUM_LODS; level++) {
-            auto &n = normals[level];
-            auto face = [&](const MapVertex *a, const MapVertex *b, const MapVertex *c) {
-                const float k = light.relief;
-                r4::Vec3 A{a->v.x, a->v.y * k, a->v.z};
-                r4::Vec3 B{b->v.x, b->v.y * k, b->v.z};
-                r4::Vec3 C{c->v.x, c->v.y * k, c->v.z};
-                r4::Vec3 f = r4::cross(B - A, C - A);
-                if (f.y < 0) {
-                    f = -f;
-                }
-                n[a] += f;
-                n[b] += f;
-                n[c] += f;
-            };
-            for (int i = 0; i < BLOCKS_PER_MAP; i++) {
-                forEachCell(level, i, [&](const MapVertex *cur, const MapVertex *right, const MapVertex *br, const MapVertex *bottom) {
-                    face(cur, br, bottom);
-                    face(cur, right, br);
-                });
-            }
-            for (auto &[v, nv] : n) {
-                nv = r4::length(nv) > 0 ? r4::normalize(nv) : r4::Vec3{0.0f, 1.0f, 0.0f};
-            }
+            found.push_back({b->GetVertice(x, side - 1), b->GetVertice(x + 1, side - 1), below->GetVertice(x + 1, 0), below->GetVertice(x, 0)});
         }
     }
-    int currentLevel = 0;
-    std::map<int, Mesh> meshes;
-    auto add = [&](int material, const MapVertex *v, uint32_t color, r4::Vec2 uv, const MapVertex *normalOf = nullptr) {
-        Mesh &m = meshes[material];
-        Vertex out;
-        out.position = {v->v.x, v->v.y, v->v.z};
-        out.normal = {0.0f, 1.0f, 0.0f};
-        if (dynamic) {
-            auto it = normals[currentLevel].find(normalOf ? normalOf : v);
-            if (it != normals[currentLevel].end()) {
-                out.normal = it->second;
-            }
-        }
-        out.uv = uv;
-        out.color = color;
-        m.vertices.push_back(out);
-        m.indices.push_back((uint32_t)m.vertices.size() - 1);
-    };
-    auto triangle = [&](const MapVertex *a, const MapVertex *b, const MapVertex *c, const float (*cols)[4], uint16_t imageID, const float (*uv)[2]) {
-        const MapVertex *corner[3] = {a, b, c};
-        if (dynamic) {
-            uint32_t tone = topTone(typeOf(a, b, c));
-            for (int k = 0; k < 3; k++) {
-                add(0, corner[k], tone, {0.0f, 0.0f});
-            }
-            if (area->isTerrainFlat()) {
-                std::vector<Vertex> &vertices = meshes[0].vertices;
-                const size_t first = vertices.size() - 3;
-                r4::Vec3 sum = vertices[first].normal + vertices[first + 1].normal + vertices[first + 2].normal;
-                for (int k = 0; k < 3; k++) {
-                    vertices[first + k].normal = r4::normalize(sum);
-                }
-            }
-        } else {
-            for (int k = 0; k < 3; k++) {
-                add(0, corner[k], VGAPalette::packColor(cols[k]), {0.0f, 0.0f});
-            }
-        }
-        if (imageID == TEXTURE_NONE) {
-            return;
-        }
-        if (seaMaterial >= 0 && imageID == sea.image) {
-            for (int k = 0; k < 3; k++) {
-                add(seaMaterial, corner[k], 0xffffffffu, {corner[k]->v.x / sea.tileMeters, corner[k]->v.z / sea.tileMeters});
-            }
-            return;
-        }
-        auto cell = atlasCell.find(imageID);
-        if (atlasMaterial < 0 || cell == atlasCell.end()) {
-            return;
-        }
-        const uint32_t cellBits = (uint32_t)(cell->second & 0xff) << 8 | (uint32_t)(cell->second >> 8 & 0xff) << 16 | cellSizeBits[cell->second] << 24;
-        float intensity[3];
-        for (int k = 0; k < 3; k++) {
-            intensity[k] = corner[k]->flag / 255.0f;
-        }
-        if (area->isTerrainFlat()) {
-            float average = (intensity[0] + intensity[1] + intensity[2]) / 3;
-            std::fill(intensity, intensity + 3, average);
-        }
-        if (plainTextures) {
-            std::fill(intensity, intensity + 3, 1.0f);
-        }
-        for (int k = 0; k < 3; k++) {
-            uint32_t level = (uint32_t)(intensity[k] * 255 + 0.5f);
-            add(atlasMaterial, corner[k], level | cellBits, {uv[k][0], 1 - uv[k][1]});
-        }
-    };
-    // the waves on water without a texture: weaker near the shore
-    auto waves = [&](const MapVertex *a, const MapVertex *b, const MapVertex *c) {
-        if (a->type != 0 || b->type != 0 || c->type != 0) {
-            return;
-        }
-        for (int layer = 0; layer < 2; layer++) {
-            for (const MapVertex *v : {a, b, c}) {
-                const float shore = std::clamp((v->waterShare - 0.4f) / 0.5f, 0.0f, 1.0f);
-                const float rgba[4] = {1, 1, 1, shore};
-                add(waveMaterial[layer], v, VGAPalette::packColor(rgba), {v->v.x / kWaveTile * waveScale[layer], v->v.z / kWaveTile * waveScale[layer]});
-            }
-        }
-    };
-    auto quad = [&](const MapVertex *current, const MapVertex *right, const MapVertex *bottomRight, const MapVertex *bottom) {
-        const uint16_t lowerImage = area->isTextureShown(current->lowerImageID) ? current->lowerImageID : (uint16_t)TEXTURE_NONE;
-        const uint16_t upperImage = area->isTextureShown(current->upperImageID) ? current->upperImageID : (uint16_t)TEXTURE_NONE;
-        triangle(current, bottomRight, bottom, current->lowerColors, lowerImage, current->lowerUV);
-        triangle(current, right, bottomRight, current->upperColors, upperImage, current->upperUV);
-        if (currentLevel != 0) {
-            return;
-        }
-        if (detailMaterial >= 0) {
-            for (const MapVertex *v : {current, bottomRight, bottom, current, right, bottomRight}) {
-                add(detailMaterial, v, 0xffffffffu, {v->v.x / kDetailTile, v->v.z / kDetailTile});
-            }
-        }
-        if (waveMaterial[0] >= 0) {
-            if (lowerImage == TEXTURE_NONE) {
-                waves(current, bottomRight, bottom);
-            }
-            if (upperImage == TEXTURE_NONE) {
-                waves(current, right, bottomRight);
-            }
-        }
-    };
-    auto takeMeshes = [&](const std::string &name) {
-        Node node;
-        node.name = name;
-        for (auto &[material, mesh] : meshes) {
-            mesh.material = material;
-            mesh.name = model->materials[material].name;
-            mesh.computeBounds();
-            node.meshes.push_back((int)model->meshes.size());
-            model->meshes.push_back(std::move(mesh));
-        }
-        meshes.clear();
-        return node;
-    };
+    AreaBlock *corner = right && below ? this->area->GetAreaBlockByID(level, block + 1 + BLOCK_PER_MAP_SIDE) : nullptr;
+    if (corner) {
+        found.push_back({b->GetVertice(side - 1, side - 1), right->GetVertice(0, side - 1), corner->GetVertice(0, 0), below->GetVertice(side - 1, 0)});
+    }
+    return found;
+}
 
-    model->nodes.push_back(Node{});
-    model->nodes[0].name = "terrain";
-    const Border border = mapBorder(area);
-    auto outsideColor = [&](const Outside &o) {
-        const float rgba[4] = {o.color.x, o.color.y, o.color.z, 1};
-        return VGAPalette::packColor(rgba);
-    };
-    auto outsidePoint = [&](float x, float z) {
-        MapVertex v{};
-        v.v.x = x;
-        v.v.y = outside(border, x, z).height;
-        v.v.z = z;
-        return v;
-    };
-    auto strip = [&](const std::vector<const MapVertex *> &chain, const MapVertex &o0, const MapVertex &o1) {
-        if (chain.size() < 2 || border.position.empty()) {
-            return;
-        }
-        const size_t count = chain.size();
-        const Outside a = outside(border, o0.v.x, o0.v.z);
-        const Outside b = outside(border, o1.v.x, o1.v.z);
-        std::vector<MapVertex> outer(count);
-        for (size_t k = 0; k < count; k++) {
-            float t = (float)k / (float)(count - 1);
-            outer[k].v.x = o0.v.x + (o1.v.x - o0.v.x) * t;
-            outer[k].v.y = o0.v.y + (o1.v.y - o0.v.y) * t;
-            outer[k].v.z = o0.v.z + (o1.v.z - o0.v.z) * t;
-        }
-        auto outerColor = [&](size_t k) {
-            float t = (float)k / (float)(count - 1);
-            Outside o;
-            o.color = a.color + (b.color - a.color) * t;
-            return outsideColor(o);
-        };
-        auto triangle = [&](const MapVertex *p0, uint32_t c0, const MapVertex *p1, uint32_t c1, const MapVertex *p2, uint32_t c2) {
-            if (dynamic) {
-                uint32_t tone = topTone(outside(border, (p0->v.x + p1->v.x + p2->v.x) / 3, (p0->v.z + p1->v.z + p2->v.z) / 3).type);
-                c0 = tone;
-                c1 = tone;
-                c2 = tone;
-            }
-            add(0, p0, c0, {0.0f, 0.0f});
-            add(0, p1, c1, {0.0f, 0.0f});
-            add(0, p2, c2, {0.0f, 0.0f});
-        };
-        for (size_t k = 0; k + 1 < count; k++) {
-            uint32_t inner0 = VGAPalette::packColor(chain[k]->color);
-            uint32_t inner1 = VGAPalette::packColor(chain[k + 1]->color);
-            triangle(chain[k], inner0, chain[k + 1], inner1, &outer[k + 1], outerColor(k + 1));
-            triangle(chain[k], inner0, &outer[k + 1], outerColor(k + 1), &outer[k], outerColor(k));
-        }
-    };
-    const int n = BLOCK_PER_MAP_SIDE;
-    auto addCollar = [&](int level, int i) {
-        const int bx = i % n;
-        const int by = i / n;
-        AreaBlock *b = area->GetAreaBlockByID(level, i);
-        if (!b || b->sideSize < 2) {
-            return;
-        }
-        const int side = b->sideSize;
-        const float x0 = -kMapHalf + bx * BLOCK_WIDTH;
-        const float z0 = -kMapHalf + by * BLOCK_WIDTH;
-        const float xs = bx == 0 ? -kCollarEdge : x0;
-        const float xe = bx == n - 1 ? kCollarEdge : x0 + BLOCK_WIDTH;
-        const float zs = by == 0 ? -kCollarEdge : z0;
-        const float ze = by == n - 1 ? kCollarEdge : z0 + BLOCK_WIDTH;
-        AreaBlock *next = bx < n - 1 ? area->GetAreaBlockByID(level, i + 1) : nullptr;
-        AreaBlock *below = by < n - 1 ? area->GetAreaBlockByID(level, i + n) : nullptr;
-        std::vector<const MapVertex *> chain;
-        if (by == 0) {
-            chain.clear();
-            for (int x = 0; x < side; x++) {
-                chain.push_back(b->GetVertice(x, 0));
-            }
-            if (next) {
-                chain.push_back(next->GetVertice(0, 0));
-            }
-            strip(chain, outsidePoint(xs, -kCollarEdge), outsidePoint(xe, -kCollarEdge));
-        }
-        if (by == n - 1) {
-            chain.clear();
-            for (int x = 0; x < side; x++) {
-                chain.push_back(b->GetVertice(x, side - 1));
-            }
-            if (next) {
-                chain.push_back(next->GetVertice(0, side - 1));
-            }
-            strip(chain, outsidePoint(xs, kCollarEdge), outsidePoint(xe, kCollarEdge));
-        }
-        if (bx == 0) {
-            chain.clear();
-            for (int y = 0; y < side; y++) {
-                chain.push_back(b->GetVertice(0, y));
-            }
-            if (below) {
-                chain.push_back(below->GetVertice(0, 0));
-            }
-            strip(chain, outsidePoint(-kCollarEdge, zs), outsidePoint(-kCollarEdge, ze));
-        }
-        if (bx == n - 1) {
-            chain.clear();
-            for (int y = 0; y < side; y++) {
-                chain.push_back(b->GetVertice(side - 1, y));
-            }
-            if (below) {
-                chain.push_back(below->GetVertice(side - 1, 0));
-            }
-            strip(chain, outsidePoint(kCollarEdge, zs), outsidePoint(kCollarEdge, ze));
-        }
-    };
-    std::vector<r4::Vec3> blockCenter(BLOCKS_PER_MAP, r4::Vec3{0.0f, 0.0f, 0.0f});
-    std::vector<int> blockNode(BLOCKS_PER_MAP, -1);
-    std::vector<int> coarsestNode(BLOCKS_PER_MAP, -1);
-    for (int i = 0; i < BLOCKS_PER_MAP; i++) {
-        Node block;
-        block.name = "block " + std::to_string(i % BLOCK_PER_MAP_SIDE) + "," + std::to_string(i / BLOCK_PER_MAP_SIDE);
-        Node lod;
-        lod.name = "levels of detail";
-        lod.kind = NodeKind::LOD;
-        lod.lodRanges = lodRanges;
-        AreaBlock *finest = area->GetAreaBlockByID(0, i);
-        if (finest && finest->sideSize >= 2) {
-            r4::Box box;
-            for (int v = 0; v < finest->sideSize * finest->sideSize; v++) {
-                const MapVertex *p = &finest->vertice[v];
-                box.extend({p->v.x, p->v.y, p->v.z});
-            }
-            blockCenter[i] = box.center();
-            lod.lodCenter = blockCenter[i];
-            lod.hasLodCenter = true;
-        }
-        std::vector<Node> levels;
-        for (int level = 0; level < NUM_LODS; level++) {
-            currentLevel = level;
-            AreaBlock *b = area->GetAreaBlockByID(level, i);
-            if (b && b->sideSize >= 2) {
-                int side = b->sideSize;
-                for (int x = 0; x < side - 1; x++) {
-                    for (int y = 0; y < side - 1; y++) {
-                        quad(b->GetVertice(x, y), b->GetVertice(x + 1, y), b->GetVertice(x + 1, y + 1), b->GetVertice(x, y + 1));
-                    }
-                }
-                AreaBlock *right = i % BLOCK_PER_MAP_SIDE != last ? area->GetAreaBlockByID(level, i + 1) : nullptr;
-                AreaBlock *below = i / BLOCK_PER_MAP_SIDE != last ? area->GetAreaBlockByID(level, i + BLOCK_PER_MAP_SIDE) : nullptr;
-                if (right) {
-                    for (int y = 0; y < side - 1; y++) {
-                        quad(b->GetVertice(side - 1, y), right->GetVertice(0, y), right->GetVertice(0, y + 1), b->GetVertice(side - 1, y + 1));
-                    }
-                }
-                if (below) {
-                    for (int x = 0; x < side - 1; x++) {
-                        quad(b->GetVertice(x, side - 1), b->GetVertice(x + 1, side - 1), below->GetVertice(x + 1, 0), below->GetVertice(x, 0));
-                    }
-                }
-                AreaBlock *corner = right && below ? area->GetAreaBlockByID(level, i + 1 + BLOCK_PER_MAP_SIDE) : nullptr;
-                if (corner) {
-                    quad(b->GetVertice(side - 1, side - 1), right->GetVertice(0, side - 1), corner->GetVertice(0, 0), below->GetVertice(side - 1, 0));
-                }
-                auto at = [&](int x, int y) -> const MapVertex * {
-                    AreaBlock *src = b;
-                    if (x == side && y == side) {
-                        src = corner;
-                        x = 0;
-                        y = 0;
-                    } else if (x == side) {
-                        src = right;
-                        x = 0;
-                    } else if (y == side) {
-                        src = below;
-                        y = 0;
-                    }
-                    return src ? src->GetVertice(x, y) : nullptr;
-                };
-                int endX = right ? side : side - 1;
-                int endY = below ? side : side - 1;
-                auto skirt = [&](const MapVertex *a, const MapVertex *c) {
-                    if (!a || !c) {
-                        return;
-                    }
-                    MapVertex da = *a;
-                    MapVertex dc = *c;
-                    da.v.y -= kSkirt;
-                    dc.v.y -= kSkirt;
-                    uint32_t ca = dynamic ? topTone(a->type) : VGAPalette::packColor(a->color);
-                    uint32_t cc = dynamic ? topTone(c->type) : VGAPalette::packColor(c->color);
-                    add(0, a, ca, {0.0f, 0.0f});
-                    add(0, c, cc, {0.0f, 0.0f});
-                    add(0, &dc, cc, {0.0f, 0.0f}, c);
-                    add(0, a, ca, {0.0f, 0.0f});
-                    add(0, &dc, cc, {0.0f, 0.0f}, c);
-                    add(0, &da, ca, {0.0f, 0.0f}, a);
-                };
-                for (int x = 0; x < endX; x++) {
-                    skirt(at(x, 0), at(x + 1, 0));
-                    skirt(at(x, endY), at(x + 1, endY));
-                }
-                for (int y = 0; y < endY; y++) {
-                    skirt(at(0, y), at(0, y + 1));
-                    skirt(at(endX, y), at(endX, y + 1));
-                }
-            }
-            addCollar(level, i);
-            levels.push_back(takeMeshes("LVL" + std::to_string(level) + " (" + std::to_string(b ? b->sideSize * b->sideSize : 0) + " vertices)"));
-        }
-        int blockIndex = (int)model->nodes.size();
-        model->nodes.push_back(block);
-        blockNode[i] = blockIndex;
-        int lodIndex = (int)model->nodes.size();
-        model->nodes.push_back(lod);
-        model->nodes[blockIndex].children.push_back(lodIndex);
-        for (Node &l : levels) {
-            model->nodes.push_back(l);
-            model->nodes[lodIndex].children.push_back((int)model->nodes.size() - 1);
-            coarsestNode[i] = (int)model->nodes.size() - 1;
-        }
+// a vertex of a block, or the first one of the next block when x or y is the side of the block; null out of the map
+const MapVertex *TerrainBuilder::blockVertex(int level, int block, int x, int y) const {
+    const int side = this->area->GetAreaBlockByID(level, block)->sideSize;
+    int bx = block % BLOCK_PER_MAP_SIDE;
+    int by = block / BLOCK_PER_MAP_SIDE;
+    if (x == side) {
+        bx++;
+        x = 0;
     }
-    const float coarsestFrom = lodRanges.size() >= NUM_LODS ? lodRanges[NUM_LODS - 1] : 0;
-    auto buildQuad = [&](auto &self, int x0, int y0, int size) -> int {
-        if (x0 >= n || y0 >= n) {
-            return -1;
-        }
-        if (size == 1) {
-            return blockNode[y0 * n + x0];
-        }
-        const int half = size / 2;
-        std::vector<int> children;
-        for (int dy = 0; dy < 2; dy++) {
-            for (int dx = 0; dx < 2; dx++) {
-                int child = self(self, x0 + dx * half, y0 + dy * half, half);
-                if (child >= 0) {
-                    children.push_back(child);
-                }
-            }
-        }
-        if (children.empty()) {
-            return -1;
-        }
-        const int x1 = std::min(n, x0 + size);
-        const int y1 = std::min(n, y0 + size);
-        r4::Vec3 center{0.0f, 0.0f, 0.0f};
-        int count = 0;
-        std::map<int, Mesh> merged;
-        for (int by = y0; by < y1; by++) {
-            for (int bx = x0; bx < x1; bx++) {
-                const int i = by * n + bx;
-                center += blockCenter[i];
-                count++;
-                if (coarsestNode[i] < 0) {
-                    continue;
-                }
-                for (int mi : model->nodes[coarsestNode[i]].meshes) {
-                    const Mesh &src = model->meshes[mi];
-                    Mesh &dst = merged[src.material];
-                    const uint32_t base = (uint32_t)dst.vertices.size();
-                    dst.vertices.insert(dst.vertices.end(), src.vertices.begin(), src.vertices.end());
-                    for (uint32_t index : src.indices) {
-                        dst.indices.push_back(base + index);
-                    }
-                }
-            }
-        }
-        center /= (float)count;
-        float reach = 0;
-        for (int by = y0; by < y1; by++) {
-            for (int bx = x0; bx < x1; bx++) {
-                reach = std::max(reach, r4::length(blockCenter[by * n + bx] - center));
-            }
-        }
-        Node nearNode;
-        nearNode.name = "blocks";
-        nearNode.children = children;
-        Node farNode;
-        farNode.name = "LVL" + std::to_string(NUM_LODS - 1) + " merged";
-        for (auto &[material, mesh] : merged) {
-            mesh.material = material;
-            mesh.name = model->materials[material].name;
-            mesh.computeBounds();
-            farNode.meshes.push_back((int)model->meshes.size());
-            model->meshes.push_back(std::move(mesh));
-        }
-        Node lod;
-        lod.name = "quad " + std::to_string(x0) + "," + std::to_string(y0) + " (" + std::to_string(x1 - x0) + " x " + std::to_string(y1 - y0) + " blocks)";
-        lod.kind = NodeKind::LOD;
-        lod.lodRanges = {0, coarsestFrom + reach, 1e30f};
-        lod.lodCenter = center;
-        lod.hasLodCenter = true;
-        model->nodes.push_back(nearNode);
-        lod.children.push_back((int)model->nodes.size() - 1);
-        model->nodes.push_back(farNode);
-        lod.children.push_back((int)model->nodes.size() - 1);
-        model->nodes.push_back(lod);
-        return (int)model->nodes.size() - 1;
-    };
-    int side = 1;
-    while (side < n) {
-        side *= 2;
+    if (y == side) {
+        by++;
+        y = 0;
     }
-    const int quadRoot = buildQuad(buildQuad, 0, 0, side);
-    if (quadRoot >= 0) {
-        model->nodes[0].children.push_back(quadRoot);
-    }
-    if (model->meshes.empty()) {
+    if (bx >= BLOCK_PER_MAP_SIDE || by >= BLOCK_PER_MAP_SIDE) {
         return nullptr;
     }
-    if (border.position.empty()) {
-        return model;
+    return this->area->GetAreaBlockByID(level, by * BLOCK_PER_MAP_SIDE + bx)->GetVertice(x, y);
+}
+
+// the brightest tone of the ramp of a terrain type, as a palette index
+uint32_t TerrainBuilder::topTone(uint8_t type) const {
+    const PaletteRange &range = type < this->ranges.size() ? this->ranges[type] : this->ranges[0];
+    return (uint32_t)std::min(255, range.first + range.shades) | 0xff000000u;
+}
+
+uint32_t TerrainBuilder::vertexColor(const MapVertex *v) const {
+    return this->dynamic ? this->topTone(v->type) : VGAPalette::packColor(v->color);
+}
+
+void TerrainBuilder::addFaceNormal(std::unordered_map<const MapVertex *, r4::Vec3> &sums, float relief, const MapVertex *a, const MapVertex *b, const MapVertex *c) {
+    r4::Vec3 pa{a->v.x, a->v.y * relief, a->v.z};
+    r4::Vec3 pb{b->v.x, b->v.y * relief, b->v.z};
+    r4::Vec3 pc{c->v.x, c->v.y * relief, c->v.z};
+    r4::Vec3 f = r4::cross(pb - pa, pc - pa);
+    if (f.y < 0) {
+        f = -f;
     }
-    auto tile = [&](float xa, float za, float xb, float zb, float cell) {
-        currentLevel = 0;
-        const int nx = std::max(1, (int)std::lround((xb - xa) / cell));
-        const int nz = std::max(1, (int)std::lround((zb - za) / cell));
-        std::vector<MapVertex> grid((size_t)(nx + 1) * (nz + 1));
-        for (int z = 0; z <= nz; z++) {
-            for (int x = 0; x <= nx; x++) {
-                grid[(size_t)z * (nx + 1) + x] = outsidePoint(xa + (xb - xa) * x / nx, za + (zb - za) * z / nz);
+    sums[a] += f;
+    sums[b] += f;
+    sums[c] += f;
+}
+
+void TerrainBuilder::computeNormals() {
+    for (int level = 0; level < NUM_LODS; level++) {
+        std::unordered_map<const MapVertex *, r4::Vec3> &sums = this->normals[level];
+        for (int i = 0; i < BLOCKS_PER_MAP; i++) {
+            for (const Cell &cell : this->blockCells(level, i)) {
+                addFaceNormal(sums, this->light.relief, cell.current, cell.bottomRight, cell.bottom);
+                addFaceNormal(sums, this->light.relief, cell.current, cell.right, cell.bottomRight);
             }
         }
-        auto at = [&](int x, int z) {
-            return &grid[(size_t)z * (nx + 1) + x];
-        };
-        auto triangle = [&](const MapVertex *a, const MapVertex *b, const MapVertex *c) {
-            const MapVertex *corner[3] = {a, b, c};
-            uint32_t tone = dynamic ? topTone(outside(border, (a->v.x + b->v.x + c->v.x) / 3, (a->v.z + b->v.z + c->v.z) / 3).type) : 0;
-            for (const MapVertex *v : corner) {
-                add(0, v, dynamic ? tone : outsideColor(outside(border, v->v.x, v->v.z)), {0.0f, 0.0f});
-            }
-        };
-        for (int z = 0; z < nz; z++) {
-            for (int x = 0; x < nx; x++) {
-                triangle(at(x, z), at(x + 1, z + 1), at(x, z + 1));
-                triangle(at(x, z), at(x + 1, z), at(x + 1, z + 1));
+        for (auto &[vertex, normal] : sums) {
+            normal = r4::length(normal) > 0 ? r4::normalize(normal) : r4::Vec3{0.0f, 1.0f, 0.0f};
+        }
+    }
+}
+
+// normalOf: the vertex of the map whose normal it takes, itself without it
+void TerrainBuilder::addVertex(int material, const MapVertex *v, uint32_t color, r4::Vec2 uv, const MapVertex *normalOf) {
+    r4::assets::Mesh &mesh = this->meshes[material];
+    r4::assets::Vertex out;
+    out.position = {v->v.x, v->v.y, v->v.z};
+    out.normal = {0.0f, 1.0f, 0.0f};
+    if (this->dynamic) {
+        auto it = this->normals[this->currentLevel].find(normalOf ? normalOf : v);
+        if (it != this->normals[this->currentLevel].end()) {
+            out.normal = it->second;
+        }
+    }
+    out.uv = uv;
+    out.color = color;
+    mesh.vertices.push_back(out);
+    mesh.indices.push_back((uint32_t)mesh.vertices.size() - 1);
+}
+
+void TerrainBuilder::addTriangle(const MapVertex *a, const MapVertex *b, const MapVertex *c, const float (*colors)[4], uint16_t imageID, const float (*uv)[2]) {
+    const MapVertex *corner[3] = {a, b, c};
+    if (this->dynamic) {
+        const uint32_t tone = this->topTone(RSArea::highestVertex(a, b, c)->type);
+        for (int k = 0; k < 3; k++) {
+            this->addVertex(BASE_MATERIAL, corner[k], tone, {0.0f, 0.0f});
+        }
+        if (this->area->isTerrainFlat()) {
+            std::vector<r4::assets::Vertex> &vertices = this->meshes[BASE_MATERIAL].vertices;
+            const size_t first = vertices.size() - 3;
+            r4::Vec3 sum = vertices[first].normal + vertices[first + 1].normal + vertices[first + 2].normal;
+            for (int k = 0; k < 3; k++) {
+                vertices[first + k].normal = r4::normalize(sum);
             }
         }
-        return takeMeshes("tile " + std::to_string((int)(xa / 1000)) + "," + std::to_string((int)(za / 1000)) + " km");
-    };
-    auto ring = [&](const std::string &name, float inner, float outer, float cell) {
-        Node group;
-        group.name = name;
-        int groupIndex = (int)model->nodes.size();
-        model->nodes.push_back(group);
-        model->nodes[0].children.push_back(groupIndex);
-        const float edges[4] = {-outer, -inner, inner, outer};
-        for (int zi = 0; zi < 3; zi++) {
-            for (int xi = 0; xi < 3; xi++) {
-                if (xi == 1 && zi == 1) {
-                    continue;
-                }
-                float xa = edges[xi];
-                float xb = edges[xi + 1];
-                float za = edges[zi];
-                float zb = edges[zi + 1];
-                std::vector<std::pair<float, float>> spans{{xa, xb}};
-                if (xi == 1) {
-                    spans = {{xa, 0.0f}, {0.0f, xb}};
-                }
-                std::vector<std::pair<float, float>> zspans{{za, zb}};
-                if (zi == 1) {
-                    zspans = {{za, 0.0f}, {0.0f, zb}};
-                }
-                for (const auto &[x0, x1] : spans) {
-                    for (const auto &[z0, z1] : zspans) {
-                        model->nodes.push_back(tile(x0, z0, x1, z1, cell));
-                        model->nodes[groupIndex].children.push_back((int)model->nodes.size() - 1);
-                    }
+    } else {
+        for (int k = 0; k < 3; k++) {
+            this->addVertex(BASE_MATERIAL, corner[k], VGAPalette::packColor(colors[k]), {0.0f, 0.0f});
+        }
+    }
+    if (imageID == TEXTURE_NONE) {
+        return;
+    }
+    if (this->seaMaterial >= 0 && imageID == this->sea.image) {
+        for (int k = 0; k < 3; k++) {
+            this->addVertex(this->seaMaterial, corner[k], 0xffffffffu, {corner[k]->v.x / this->sea.tileMeters, corner[k]->v.z / this->sea.tileMeters});
+        }
+        return;
+    }
+    auto cell = this->atlasCell.find(imageID);
+    if (this->atlasMaterial < 0 || cell == this->atlasCell.end()) {
+        return;
+    }
+    const uint32_t cellBits = (uint32_t)(cell->second & 0xff) << 8 | (uint32_t)(cell->second >> 8 & 0xff) << 16 | this->cellSizeBits[cell->second] << 24;
+    float intensity[3];
+    for (int k = 0; k < 3; k++) {
+        intensity[k] = corner[k]->flag / 255.0f;
+    }
+    if (this->area->isTerrainFlat()) {
+        float average = (intensity[0] + intensity[1] + intensity[2]) / 3;
+        std::fill(intensity, intensity + 3, average);
+    }
+    if (this->plainTextures) {
+        std::fill(intensity, intensity + 3, 1.0f);
+    }
+    for (int k = 0; k < 3; k++) {
+        const uint32_t level = (uint32_t)(intensity[k] * 255 + 0.5f);
+        this->addVertex(this->atlasMaterial, corner[k], level | cellBits, {uv[k][0], 1 - uv[k][1]});
+    }
+}
+
+// the waves on water without a texture: weaker near the shore
+void TerrainBuilder::addWaves(const MapVertex *a, const MapVertex *b, const MapVertex *c) {
+    if (a->type != TERRAIN_WATER || b->type != TERRAIN_WATER || c->type != TERRAIN_WATER) {
+        return;
+    }
+    for (int layer = 0; layer < WAVE_LAYERS; layer++) {
+        for (const MapVertex *v : {a, b, c}) {
+            const float shore = std::clamp((v->waterShare - 0.4f) / 0.5f, 0.0f, 1.0f);
+            this->addVertex(this->waveMaterial[layer], v, VGAPalette::packColor(1, 1, 1, shore), {v->v.x / kWaveTile * WAVE_SCALE[layer], v->v.z / kWaveTile * WAVE_SCALE[layer]});
+        }
+    }
+}
+
+void TerrainBuilder::addCell(const Cell &cell) {
+    const MapVertex *current = cell.current;
+    const uint16_t lowerImage = this->area->isTextureShown(current->lowerImageID) ? current->lowerImageID : (uint16_t)TEXTURE_NONE;
+    const uint16_t upperImage = this->area->isTextureShown(current->upperImageID) ? current->upperImageID : (uint16_t)TEXTURE_NONE;
+    this->addTriangle(current, cell.bottomRight, cell.bottom, current->lowerColors, lowerImage, current->lowerUV);
+    this->addTriangle(current, cell.right, cell.bottomRight, current->upperColors, upperImage, current->upperUV);
+    if (this->currentLevel != 0) {
+        return;
+    }
+    if (this->detailMaterial >= 0) {
+        for (const MapVertex *v : {current, cell.bottomRight, cell.bottom, current, cell.right, cell.bottomRight}) {
+            this->addVertex(this->detailMaterial, v, 0xffffffffu, {v->v.x / kDetailTile, v->v.z / kDetailTile});
+        }
+    }
+    if (this->waveMaterial[0] < 0) {
+        return;
+    }
+    if (lowerImage == TEXTURE_NONE) {
+        this->addWaves(current, cell.bottomRight, cell.bottom);
+    }
+    if (upperImage == TEXTURE_NONE) {
+        this->addWaves(current, cell.right, cell.bottomRight);
+    }
+}
+
+// a wall under a side of a block: it hides the cracks between two levels
+void TerrainBuilder::addSkirt(const MapVertex *a, const MapVertex *b) {
+    if (!a || !b) {
+        return;
+    }
+    MapVertex underA = *a;
+    MapVertex underB = *b;
+    underA.v.y -= SKIRT_DEPTH;
+    underB.v.y -= SKIRT_DEPTH;
+    const uint32_t colorA = this->vertexColor(a);
+    const uint32_t colorB = this->vertexColor(b);
+    this->addVertex(BASE_MATERIAL, a, colorA, {0.0f, 0.0f});
+    this->addVertex(BASE_MATERIAL, b, colorB, {0.0f, 0.0f});
+    this->addVertex(BASE_MATERIAL, &underB, colorB, {0.0f, 0.0f}, b);
+    this->addVertex(BASE_MATERIAL, a, colorA, {0.0f, 0.0f});
+    this->addVertex(BASE_MATERIAL, &underB, colorB, {0.0f, 0.0f}, b);
+    this->addVertex(BASE_MATERIAL, &underA, colorA, {0.0f, 0.0f}, a);
+}
+
+void TerrainBuilder::addSkirts(int level, int block) {
+    const int side = this->area->GetAreaBlockByID(level, block)->sideSize;
+    const int endX = block % BLOCK_PER_MAP_SIDE != BLOCK_PER_MAP_SIDE - 1 ? side : side - 1;
+    const int endY = block / BLOCK_PER_MAP_SIDE != BLOCK_PER_MAP_SIDE - 1 ? side : side - 1;
+    for (int x = 0; x < endX; x++) {
+        this->addSkirt(this->blockVertex(level, block, x, 0), this->blockVertex(level, block, x + 1, 0));
+        this->addSkirt(this->blockVertex(level, block, x, endY), this->blockVertex(level, block, x + 1, endY));
+    }
+    for (int y = 0; y < endY; y++) {
+        this->addSkirt(this->blockVertex(level, block, 0, y), this->blockVertex(level, block, 0, y + 1));
+        this->addSkirt(this->blockVertex(level, block, endX, y), this->blockVertex(level, block, endX, y + 1));
+    }
+}
+
+// the meshes built since the last call, in a node
+r4::assets::Node TerrainBuilder::takeMeshes(const std::string &name) {
+    r4::assets::Node node;
+    node.name = name;
+    for (auto &[material, mesh] : this->meshes) {
+        mesh.material = material;
+        mesh.name = this->model->materials[material].name;
+        mesh.computeBounds();
+        node.meshes.push_back((int)this->model->meshes.size());
+        this->model->meshes.push_back(std::move(mesh));
+    }
+    this->meshes.clear();
+    return node;
+}
+
+uint32_t TerrainBuilder::outsideColor(const Outside &o) {
+    return VGAPalette::packColor(o.color.x, o.color.y, o.color.z, 1);
+}
+
+MapVertex TerrainBuilder::outsidePoint(float x, float z) const {
+    MapVertex v{};
+    v.v.x = x;
+    v.v.y = outside(this->border, x, z).height;
+    v.v.z = z;
+    return v;
+}
+
+// with the dynamic light, the three corners take the tone of the land at the middle of the triangle
+void TerrainBuilder::addOutsideTriangle(const MapVertex *p0, uint32_t c0, const MapVertex *p1, uint32_t c1, const MapVertex *p2, uint32_t c2) {
+    if (this->dynamic) {
+        const uint32_t tone = this->topTone(outside(this->border, (p0->v.x + p1->v.x + p2->v.x) / 3, (p0->v.z + p1->v.z + p2->v.z) / 3).type);
+        c0 = tone;
+        c1 = tone;
+        c2 = tone;
+    }
+    this->addVertex(BASE_MATERIAL, p0, c0, {0.0f, 0.0f});
+    this->addVertex(BASE_MATERIAL, p1, c1, {0.0f, 0.0f});
+    this->addVertex(BASE_MATERIAL, p2, c2, {0.0f, 0.0f});
+}
+
+// the land between a side of the map (chain) and the segment o0 o1 of the edge of the collar
+void TerrainBuilder::addStrip(const std::vector<const MapVertex *> &chain, const MapVertex &o0, const MapVertex &o1) {
+    if (chain.size() < 2 || this->border.position.empty()) {
+        return;
+    }
+    const size_t count = chain.size();
+    const Outside a = outside(this->border, o0.v.x, o0.v.z);
+    const Outside b = outside(this->border, o1.v.x, o1.v.z);
+    std::vector<MapVertex> outer(count);
+    std::vector<uint32_t> outerColor(count);
+    for (size_t k = 0; k < count; k++) {
+        float t = (float)k / (float)(count - 1);
+        outer[k].v.x = o0.v.x + (o1.v.x - o0.v.x) * t;
+        outer[k].v.y = o0.v.y + (o1.v.y - o0.v.y) * t;
+        outer[k].v.z = o0.v.z + (o1.v.z - o0.v.z) * t;
+        Outside o;
+        o.color = a.color + (b.color - a.color) * t;
+        outerColor[k] = outsideColor(o);
+    }
+    for (size_t k = 0; k + 1 < count; k++) {
+        const uint32_t inner0 = VGAPalette::packColor(chain[k]->color);
+        const uint32_t inner1 = VGAPalette::packColor(chain[k + 1]->color);
+        this->addOutsideTriangle(chain[k], inner0, chain[k + 1], inner1, &outer[k + 1], outerColor[k + 1]);
+        this->addOutsideTriangle(chain[k], inner0, &outer[k + 1], outerColor[k + 1], &outer[k], outerColor[k]);
+    }
+}
+
+// the collar along the sides of a block that are on the edge of the map
+void TerrainBuilder::addCollar(int level, int block) {
+    const int last = BLOCK_PER_MAP_SIDE - 1;
+    const int bx = block % BLOCK_PER_MAP_SIDE;
+    const int by = block / BLOCK_PER_MAP_SIDE;
+    AreaBlock *b = this->area->GetAreaBlockByID(level, block);
+    if (!b || b->sideSize < 2) {
+        return;
+    }
+    const int side = b->sideSize;
+    const float x0 = -kMapHalf + bx * BLOCK_WIDTH;
+    const float z0 = -kMapHalf + by * BLOCK_WIDTH;
+    const float xs = bx == 0 ? -kCollarEdge : x0;
+    const float xe = bx == last ? kCollarEdge : x0 + BLOCK_WIDTH;
+    const float zs = by == 0 ? -kCollarEdge : z0;
+    const float ze = by == last ? kCollarEdge : z0 + BLOCK_WIDTH;
+    AreaBlock *next = bx < last ? this->area->GetAreaBlockByID(level, block + 1) : nullptr;
+    AreaBlock *below = by < last ? this->area->GetAreaBlockByID(level, block + BLOCK_PER_MAP_SIDE) : nullptr;
+    std::vector<const MapVertex *> chain;
+    if (by == 0) {
+        chain.clear();
+        for (int x = 0; x < side; x++) {
+            chain.push_back(b->GetVertice(x, 0));
+        }
+        if (next) {
+            chain.push_back(next->GetVertice(0, 0));
+        }
+        this->addStrip(chain, this->outsidePoint(xs, -kCollarEdge), this->outsidePoint(xe, -kCollarEdge));
+    }
+    if (by == last) {
+        chain.clear();
+        for (int x = 0; x < side; x++) {
+            chain.push_back(b->GetVertice(x, side - 1));
+        }
+        if (next) {
+            chain.push_back(next->GetVertice(0, side - 1));
+        }
+        this->addStrip(chain, this->outsidePoint(xs, kCollarEdge), this->outsidePoint(xe, kCollarEdge));
+    }
+    if (bx == 0) {
+        chain.clear();
+        for (int y = 0; y < side; y++) {
+            chain.push_back(b->GetVertice(0, y));
+        }
+        if (below) {
+            chain.push_back(below->GetVertice(0, 0));
+        }
+        this->addStrip(chain, this->outsidePoint(-kCollarEdge, zs), this->outsidePoint(-kCollarEdge, ze));
+    }
+    if (bx == last) {
+        chain.clear();
+        for (int y = 0; y < side; y++) {
+            chain.push_back(b->GetVertice(side - 1, y));
+        }
+        if (below) {
+            chain.push_back(below->GetVertice(side - 1, 0));
+        }
+        this->addStrip(chain, this->outsidePoint(kCollarEdge, zs), this->outsidePoint(kCollarEdge, ze));
+    }
+}
+
+// a block: a LOD node with a child for each level
+void TerrainBuilder::addBlock(int block) {
+    r4::assets::Node group;
+    group.name = "block " + std::to_string(block % BLOCK_PER_MAP_SIDE) + "," + std::to_string(block / BLOCK_PER_MAP_SIDE);
+    r4::assets::Node lod;
+    lod.name = "levels of detail";
+    lod.kind = r4::assets::NodeKind::LOD;
+    lod.lodRanges = this->lodRanges;
+    AreaBlock *finest = this->area->GetAreaBlockByID(0, block);
+    if (finest && finest->sideSize >= 2) {
+        r4::Box box;
+        for (int v = 0; v < finest->sideSize * finest->sideSize; v++) {
+            const MapVertex *p = &finest->vertice[v];
+            box.extend({p->v.x, p->v.y, p->v.z});
+        }
+        this->blockCenter[block] = box.center();
+        lod.lodCenter = this->blockCenter[block];
+        lod.hasLodCenter = true;
+    }
+    std::vector<r4::assets::Node> levels;
+    for (int level = 0; level < NUM_LODS; level++) {
+        this->currentLevel = level;
+        AreaBlock *b = this->area->GetAreaBlockByID(level, block);
+        if (b && b->sideSize >= 2) {
+            for (const Cell &cell : this->blockCells(level, block)) {
+                this->addCell(cell);
+            }
+            this->addSkirts(level, block);
+        }
+        this->addCollar(level, block);
+        levels.push_back(this->takeMeshes("LVL" + std::to_string(level) + " (" + std::to_string(b ? b->sideSize * b->sideSize : 0) + " vertices)"));
+    }
+    const int groupIndex = (int)this->model->nodes.size();
+    this->model->nodes.push_back(group);
+    this->blockNode[block] = groupIndex;
+    const int lodIndex = (int)this->model->nodes.size();
+    this->model->nodes.push_back(lod);
+    this->model->nodes[groupIndex].children.push_back(lodIndex);
+    for (const r4::assets::Node &level : levels) {
+        this->model->nodes.push_back(level);
+        this->model->nodes[lodIndex].children.push_back((int)this->model->nodes.size() - 1);
+        this->coarsestNode[block] = (int)this->model->nodes.size() - 1;
+    }
+}
+
+// the coarsest level of the blocks from x0, y0 to x1, y1 (not included), a mesh for each material
+r4::assets::Node TerrainBuilder::mergedBlocks(int x0, int y0, int x1, int y1) {
+    for (int by = y0; by < y1; by++) {
+        for (int bx = x0; bx < x1; bx++) {
+            const int coarsest = this->coarsestNode[by * BLOCK_PER_MAP_SIDE + bx];
+            if (coarsest < 0) {
+                continue;
+            }
+            for (int index : this->model->nodes[coarsest].meshes) {
+                const r4::assets::Mesh &from = this->model->meshes[index];
+                r4::assets::Mesh &to = this->meshes[from.material];
+                const uint32_t base = (uint32_t)to.vertices.size();
+                to.vertices.insert(to.vertices.end(), from.vertices.begin(), from.vertices.end());
+                for (uint32_t i : from.indices) {
+                    to.indices.push_back(base + i);
                 }
             }
         }
-    };
-    ring("outside, inner ring", kCollarEdge, kInnerRingEdge, BLOCK_WIDTH);
-    ring("outside, outer ring", kInnerRingEdge, kWorldEdge, kWorldEdge);
-    return model;
+    }
+    return this->takeMeshes("LVL" + std::to_string(NUM_LODS - 1) + " merged");
+}
+
+// the node of a square of size x size blocks: its four quarters near, its blocks merged far; -1 out of the map
+int TerrainBuilder::buildQuadTree(int x0, int y0, int size) {
+    const int n = BLOCK_PER_MAP_SIDE;
+    if (x0 >= n || y0 >= n) {
+        return -1;
+    }
+    if (size == 1) {
+        return this->blockNode[y0 * n + x0];
+    }
+    const int half = size / 2;
+    r4::assets::Node nearNode;
+    nearNode.name = "blocks";
+    for (int dy = 0; dy < 2; dy++) {
+        for (int dx = 0; dx < 2; dx++) {
+            const int child = this->buildQuadTree(x0 + dx * half, y0 + dy * half, half);
+            if (child >= 0) {
+                nearNode.children.push_back(child);
+            }
+        }
+    }
+    if (nearNode.children.empty()) {
+        return -1;
+    }
+    const int x1 = std::min(n, x0 + size);
+    const int y1 = std::min(n, y0 + size);
+    r4::Vec3 center{0.0f, 0.0f, 0.0f};
+    for (int by = y0; by < y1; by++) {
+        for (int bx = x0; bx < x1; bx++) {
+            center += this->blockCenter[by * n + bx];
+        }
+    }
+    center /= (float)((x1 - x0) * (y1 - y0));
+    float reach = 0;
+    for (int by = y0; by < y1; by++) {
+        for (int bx = x0; bx < x1; bx++) {
+            reach = std::max(reach, r4::length(this->blockCenter[by * n + bx] - center));
+        }
+    }
+    const float coarsestFrom = this->lodRanges.size() >= NUM_LODS ? this->lodRanges[NUM_LODS - 1] : 0;
+    const r4::assets::Node farNode = this->mergedBlocks(x0, y0, x1, y1);
+    r4::assets::Node lod;
+    lod.name = "quad " + std::to_string(x0) + "," + std::to_string(y0) + " (" + std::to_string(x1 - x0) + " x " + std::to_string(y1 - y0) + " blocks)";
+    lod.kind = r4::assets::NodeKind::LOD;
+    lod.lodRanges = {0, coarsestFrom + reach, 1e30f};
+    lod.lodCenter = center;
+    lod.hasLodCenter = true;
+    this->model->nodes.push_back(nearNode);
+    lod.children.push_back((int)this->model->nodes.size() - 1);
+    this->model->nodes.push_back(farNode);
+    lod.children.push_back((int)this->model->nodes.size() - 1);
+    this->model->nodes.push_back(lod);
+    return (int)this->model->nodes.size() - 1;
+}
+
+// a rectangle of land outside the map, in squares of about cell
+r4::assets::Node TerrainBuilder::outsideTile(float xa, float za, float xb, float zb, float cell) {
+    this->currentLevel = 0;
+    const int nx = std::max(1, (int)std::lround((xb - xa) / cell));
+    const int nz = std::max(1, (int)std::lround((zb - za) / cell));
+    const size_t row = (size_t)nx + 1;
+    std::vector<MapVertex> grid;
+    std::vector<uint32_t> colors;
+    for (int z = 0; z <= nz; z++) {
+        for (int x = 0; x <= nx; x++) {
+            const MapVertex v = this->outsidePoint(xa + (xb - xa) * x / nx, za + (zb - za) * z / nz);
+            grid.push_back(v);
+            colors.push_back(outsideColor(outside(this->border, v.v.x, v.v.z)));
+        }
+    }
+    for (int z = 0; z < nz; z++) {
+        for (int x = 0; x < nx; x++) {
+            const size_t current = z * row + x;
+            const size_t right = current + 1;
+            const size_t bottom = current + row;
+            const size_t bottomRight = bottom + 1;
+            this->addOutsideTriangle(&grid[current], colors[current], &grid[bottomRight], colors[bottomRight], &grid[bottom], colors[bottom]);
+            this->addOutsideTriangle(&grid[current], colors[current], &grid[right], colors[right], &grid[bottomRight], colors[bottomRight]);
+        }
+    }
+    return this->takeMeshes("tile " + std::to_string((int)(xa / 1000)) + "," + std::to_string((int)(za / 1000)) + " km");
+}
+
+// the land from inner to outer around the map: the eight rectangles around the middle, those of the middle sides in two
+void TerrainBuilder::addOutsideRing(const std::string &name, float inner, float outer, float cell) {
+    r4::assets::Node group;
+    group.name = name;
+    const int groupIndex = (int)this->model->nodes.size();
+    this->model->nodes.push_back(group);
+    this->model->nodes[0].children.push_back(groupIndex);
+    const float edges[4] = {-outer, -inner, inner, outer};
+    for (int zi = 0; zi < 3; zi++) {
+        for (int xi = 0; xi < 3; xi++) {
+            if (xi == 1 && zi == 1) {
+                continue;
+            }
+            std::vector<std::pair<float, float>> xspans{{edges[xi], edges[xi + 1]}};
+            if (xi == 1) {
+                xspans = {{edges[xi], 0.0f}, {0.0f, edges[xi + 1]}};
+            }
+            std::vector<std::pair<float, float>> zspans{{edges[zi], edges[zi + 1]}};
+            if (zi == 1) {
+                zspans = {{edges[zi], 0.0f}, {0.0f, edges[zi + 1]}};
+            }
+            for (const auto &[x0, x1] : xspans) {
+                for (const auto &[z0, z1] : zspans) {
+                    this->model->nodes.push_back(this->outsideTile(x0, z0, x1, z1, cell));
+                    this->model->nodes[groupIndex].children.push_back((int)this->model->nodes.size() - 1);
+                }
+            }
+        }
+    }
+}
+
+std::shared_ptr<r4::assets::Model> TerrainBuilder::build() {
+    this->addBaseMaterial();
+    this->addAtlas();
+    this->addSea();
+    this->addDetail();
+    this->addWaveMaterials();
+    if (this->dynamic) {
+        this->computeNormals();
+    }
+    r4::assets::Node root;
+    root.name = "terrain";
+    this->model->nodes.push_back(root);
+    this->border = mapBorder(this->area);
+    for (int i = 0; i < BLOCKS_PER_MAP; i++) {
+        this->addBlock(i);
+    }
+    int side = 1;
+    while (side < BLOCK_PER_MAP_SIDE) {
+        side *= 2;
+    }
+    const int quadRoot = this->buildQuadTree(0, 0, side);
+    if (quadRoot >= 0) {
+        this->model->nodes[0].children.push_back(quadRoot);
+    }
+    if (this->model->meshes.empty()) {
+        return nullptr;
+    }
+    if (this->border.position.empty()) {
+        return this->model;
+    }
+    this->addOutsideRing("outside, inner ring", kCollarEdge, kInnerRingEdge, BLOCK_WIDTH);
+    this->addOutsideRing("outside, outer ring", kInnerRingEdge, kWorldEdge, kWorldEdge);
+    return this->model;
+}
+
+} // namespace
+
+std::shared_ptr<r4::assets::Model> terrainModel(RSArea *area, const VGAPalette &palette, const std::vector<float> &lodRanges, const TerrainLight &light, const TerrainSea &sea, const TerrainDetail &detail) {
+    if (!area || !area->GetAreaBlockByID(0, 0)) {
+        return nullptr;
+    }
+    return TerrainBuilder(area, palette, lodRanges, light, sea, detail).build();
 }
 
 namespace {
