@@ -1236,264 +1236,302 @@ r4::assets::Image markingGrain() {
 // one meter of the ground for 1/128 of the grain
 constexpr float kGrainScale = 1.0f / 128.0f;
 
-} // namespace
+// the overlays of an area (runways or craters) as a model: a mesh for each overlay and material, drawn without depth after the terrain
+class OverlayBuilder {
+public:
+    OverlayBuilder(RSArea *area, const VGAPalette &palette, const std::vector<AreaOverlay> &overlays, int imageBase, float uvScale, bool clearHoles);
+    // high resolution: a material for each tile (too large together in an atlas), one for the flat markings with their grain
+    std::shared_ptr<r4::assets::Model> buildDetailed(int hdSize);
+    // all the tiles in one image
+    std::shared_ptr<r4::assets::Model> buildAtlas();
 
-std::shared_ptr<r4::assets::Model> overlayModel(RSArea *area, const VGAPalette &palette, const std::vector<AreaOverlay> &overlays, int imageBase, float uvScale, bool clearHoles, int hdSize) {
-    using namespace r4::assets;
-    if (!area || overlays.empty()) {
-        return nullptr;
-    }
-    auto model = std::make_shared<Model>();
-    model->source = "overlays";
-    const bool plain = !clearHoles && !area->areRunwaysDetailed();
+private:
+    static constexpr int MAX_TRIANGLES = 400;
+    static constexpr int MAX_IMAGE_SIDE = 128;
+    static constexpr int NOT_DRAWN = -1;
 
+    void collectImages(int imageBase);
+    int addMaterial(const std::string &name, int image, int order);
+    // the cell of a triangle, 0 for a flat color, NOT_DRAWN for a detail of a plain runway
+    int triangleCell(const AreaOverlayTriangles &tri) const;
+    void addTriangle(r4::assets::Mesh &mesh, const AreaOverlay &overlay, const AreaOverlayTriangles &tri, int cell, const r4::Vec2 uv[3]);
+    void addMesh(r4::assets::Mesh mesh, int material);
+    std::shared_ptr<r4::assets::Model> finish();
+    r4::assets::Image cellPicture(size_t cell) const;
+    r4::assets::Image atlasPicture(const std::vector<r4::assets::Image> &cells) const;
+    r4::Vec2 atlasUV(int cell, float u, float v) const;
+
+    RSArea *area;
+    const VGAPalette &palette;
+    const std::vector<AreaOverlay> &overlays;
+    float uvScale;
+    bool clearHoles;
+    bool plain;
+    std::shared_ptr<r4::assets::Model> model;
+    r4::assets::Node root;
     std::map<int, int> cellOf;
     std::vector<RSImage *> cellImage{nullptr};
     std::vector<int> cellColor{-1};
-    for (const AreaOverlay &ov : overlays) {
+    // the atlas: its grid of cells, each with a border that repeats the edges of its image
+    int columns{0};
+    int rows{0};
+    int cellSide{0};
+    int border{0};
+    int scale{1};
+};
+
+OverlayBuilder::OverlayBuilder(RSArea *area, const VGAPalette &palette, const std::vector<AreaOverlay> &overlays, int imageBase, float uvScale, bool clearHoles) : area(area), palette(palette), overlays(overlays), uvScale(uvScale), clearHoles(clearHoles) {
+    this->plain = !clearHoles && !area->areRunwaysDetailed();
+    this->model = std::make_shared<r4::assets::Model>();
+    this->model->source = "overlays";
+    this->root.name = "overlays";
+    this->collectImages(imageBase);
+}
+
+void OverlayBuilder::collectImages(int imageBase) {
+    for (const AreaOverlay &ov : this->overlays) {
         for (uint16_t j : ov.drawList) {
-            if (j >= 400 || !ov.vertices) {
+            if (j >= MAX_TRIANGLES || !ov.vertices) {
                 continue;
             }
             int c = ov.trianles[j].color;
-            if (c == PALETTE_CLEAR || cellOf.count(c)) {
+            if (c == PALETTE_CLEAR || this->cellOf.count(c)) {
                 continue;
             }
-            RSImage *src = area->GetImageByID(c + imageBase);
-            if (!src || !src->data || !src->width || !src->height || src->width > 128 || src->height > 128) {
+            RSImage *src = this->area->GetImageByID(c + imageBase);
+            if (!src || !src->data || !src->width || !src->height || src->width > MAX_IMAGE_SIDE || src->height > MAX_IMAGE_SIDE) {
                 continue;
             }
-            cellOf[c] = (int)cellImage.size();
-            cellImage.push_back(src);
-            cellColor.push_back(c);
+            this->cellOf[c] = (int)this->cellImage.size();
+            this->cellImage.push_back(src);
+            this->cellColor.push_back(c);
         }
     }
-    if (hdSize >= 128 && !clearHoles) {
-        // high resolution: a material for each tile (too large together in an atlas), one for the flat markings with their grain
-        auto overlayMaterial = [&](const std::string &name, int image, int order) {
-            Material m;
-            m.name = name;
-            m.shading = Shading::UNLIT;
-            m.vertexColors = true;
-            m.diffuse = {1, 1, 1, 1};
-            m.diffuseImage = image;
-            m.doubleSided = true;
-            m.decal = true;
-            m.alpha = AlphaMode::BLEND;
-            m.drawOrder = order;
-            model->materials.push_back(m);
-            return (int)model->materials.size() - 1;
-        };
-        model->images.push_back(markingGrain());
-        const int flat = overlayMaterial("runway markings", (int)model->images.size() - 1, 2);
-        std::vector<int> cellMaterial(cellImage.size(), flat);
-        for (size_t cell = 1; cell < cellImage.size(); cell++) {
-            model->images.push_back(runwayTile(*cellImage[cell], palette, palette.colors[cellColor[cell] & 0xff], std::min(hdSize, 4096)));
-            const int order = RSArea::isRunwayDetail((uint16_t)cellColor[cell]) ? 2 : 1;
-            cellMaterial[cell] = overlayMaterial(model->images.back().name, (int)model->images.size() - 1, order);
-        }
-        Node root;
-        root.name = "overlays";
-        for (const AreaOverlay &ov : overlays) {
-            if (!ov.vertices || ov.nbTriangles <= 0) {
-                continue;
-            }
-            std::map<int, Mesh> meshes;
-            for (uint16_t j : ov.drawList) {
-                if (j >= 400) {
-                    continue;
-                }
-                const AreaOverlayTriangles &tri = ov.trianles[j];
-                auto it = cellOf.find(tri.color);
-                int cell = tri.color != PALETTE_CLEAR && it != cellOf.end() ? it->second : 0;
-                if (plain) {
-                    if (cell == 0 || RSArea::isRunwayDetail(tri.color)) {
-                        continue;
-                    }
-                    cell = 0;
-                }
-                const Texel &t = palette.colors[tri.color & 0xff];
-                const uint32_t color = cell == 0 ? (uint32_t)t.r | (uint32_t)t.g << 8 | (uint32_t)t.b << 16 | 0xff000000u : 0xffffffffu;
-                Mesh &mesh = meshes[cellMaterial[cell]];
-                for (int k = 0; k < 3; k++) {
-                    const AoVPoints &p = ov.vertices[tri.verticesIdx[k]];
-                    Vertex v;
-                    v.position = {(float)p.x, (float)p.y, (float)p.z};
-                    v.normal = {0.0f, 1.0f, 0.0f};
-                    v.uv = cell == 0 ? r4::Vec2{(float)p.x * kGrainScale, (float)p.z * kGrainScale} : r4::Vec2{(tri.uv[k].u + 0.5f) / cellImage[cell]->width, 1.0f - (tri.uv[k].v + 0.5f) / cellImage[cell]->height};
-                    v.color = color;
-                    if (plain) {
-                        float tone[4] = {
-                            0.0f,
-                            0.0f,
-                            0.0f,
-                            1.0f,
-                        };
-                        area->plainRunwayColor(tri.type, p.pad, tone);
-                        tone[3] = 1.0f;
-                        v.color = VGAPalette::packColor(tone);
-                    }
-                    mesh.vertices.push_back(v);
-                    mesh.indices.push_back((uint32_t)mesh.vertices.size() - 1);
-                }
-            }
-            for (auto &[material, mesh] : meshes) {
-                mesh.name = "overlay";
-                mesh.material = material;
-                mesh.computeBounds();
-                root.meshes.push_back((int)model->meshes.size());
-                model->meshes.push_back(std::move(mesh));
-            }
-        }
-        if (model->meshes.empty()) {
-            return nullptr;
-        }
-        model->nodes.push_back(root);
-        return model;
-    }
-    const TextureQuality &quality = textureQuality();
-    const int scale = r4::assets::upscaleFactor(quality.upscale);
-    const int kBorder = quality.mipmaps ? 8 : 2;
-    const int kCell = 128 * scale + 2 * kBorder;
-    std::vector<Image> cells;
-    for (size_t cell = 0; cell < cellImage.size(); cell++) {
-        RSImage *src = cellImage[cell];
-        const Texel &under = palette.colors[cellColor[cell] & 0xff];
-        Image c;
-        c.width = src ? (int)src->width : 1;
-        c.height = src ? (int)src->height : 1;
-        c.channels = 4;
-        c.clampS = c.clampT = true;
-        c.pixels.assign((size_t)c.width * c.height * 4, 255);
-        for (int y = 0; src && y < c.height; y++) {
-            for (int x = 0; x < c.width; x++) {
-                const Texel &t = palette.colors[src->data[(size_t)y * c.width + x]];
-                const Texel &o = t.a ? t : under;
-                uint8_t *d = &c.pixels[((size_t)y * c.width + x) * 4];
-                d[0] = o.r;
-                d[1] = o.g;
-                d[2] = o.b;
-                d[3] = t.a ? 255 : 0;
-            }
-        }
-        if (src && scale > 1) {
-            c = upscaled(c, quality.upscale);
-        }
-        cells.push_back(std::move(c));
-    }
-    int columns = (int)std::ceil(std::sqrt((double)cellImage.size()));
-    int rows = ((int)cellImage.size() + columns - 1) / columns;
-    Image atlas;
-    atlas.name = "overlay atlas";
-    atlas.width = columns * kCell;
-    atlas.height = rows * kCell;
-    atlas.channels = 4;
-    atlas.mipmaps = quality.mipmaps;
-    atlas.clampS = atlas.clampT = true;
-    std::vector<uint8_t> top((size_t)atlas.width * atlas.height * 4, 255);
-    for (size_t cell = 0; cell < cells.size(); cell++) {
-        int x0 = (int)(cell % columns) * kCell;
-        int y0 = (int)(cell / columns) * kCell;
-        const Image &c = cells[cell];
-        for (int y = -kBorder; y < kCell - kBorder; y++) {
-            for (int x = -kBorder; x < kCell - kBorder; x++) {
-                int sx = std::clamp(x, 0, c.width - 1);
-                int sy = std::clamp(y, 0, c.height - 1);
-                std::memcpy(&top[((size_t)(y0 + kBorder + y) * atlas.width + x0 + kBorder + x) * 4], &c.pixels[((size_t)sy * c.width + sx) * 4], 4);
-            }
-        }
-    }
-    atlas.pixels.resize(top.size());
-    for (int y = 0; y < atlas.height; y++) {
-        std::memcpy(&atlas.pixels[(size_t)(atlas.height - 1 - y) * atlas.width * 4], &top[(size_t)y * atlas.width * 4], (size_t)atlas.width * 4);
-    }
-    model->images.push_back(std::move(atlas));
-    const float atlasW = (float)(columns * kCell);
-    const float atlasH = (float)(rows * kCell);
-    auto atlasUV = [&](int cell, float u, float v) {
-        float px = (cell % columns) * kCell + kBorder + u * scale;
-        float py = (cell / columns) * kCell + kBorder + v * scale;
-        return r4::Vec2{px / atlasW, 1 - py / atlasH};
-    };
+}
 
-    Material m;
-    m.name = "overlays";
-    m.shading = Shading::UNLIT;
+int OverlayBuilder::addMaterial(const std::string &name, int image, int order) {
+    r4::assets::Material m;
+    m.name = name;
+    m.shading = r4::assets::Shading::UNLIT;
     m.vertexColors = true;
     m.diffuse = {1, 1, 1, 1};
-    m.diffuseImage = 0;
+    m.diffuseImage = image;
     m.doubleSided = true;
     m.decal = true;
-    m.alpha = AlphaMode::BLEND;
-    m.drawOrder = clearHoles ? 3 : 1;
-    model->materials.push_back(m);
+    m.alpha = r4::assets::AlphaMode::BLEND;
+    m.drawOrder = order;
+    this->model->materials.push_back(m);
+    return (int)this->model->materials.size() - 1;
+}
 
-    const float kTriUvScale = uvScale;
-    Node root;
-    root.name = "overlays";
-    for (const AreaOverlay &ov : overlays) {
+int OverlayBuilder::triangleCell(const AreaOverlayTriangles &tri) const {
+    auto it = this->cellOf.find(tri.color);
+    const int cell = tri.color != PALETTE_CLEAR && it != this->cellOf.end() ? it->second : 0;
+    if (!this->plain) {
+        return cell;
+    }
+    return cell == 0 || RSArea::isRunwayDetail(tri.color) ? NOT_DRAWN : 0;
+}
+
+void OverlayBuilder::addTriangle(r4::assets::Mesh &mesh, const AreaOverlay &overlay, const AreaOverlayTriangles &tri, int cell, const r4::Vec2 uv[3]) {
+    const uint32_t color = cell == 0 ? texelColor(this->palette, (uint8_t)(tri.color & 0xff)) | 0xff000000u : 0xffffffffu;
+    for (int k = 0; k < 3; k++) {
+        const AoVPoints &p = overlay.vertices[tri.verticesIdx[k]];
+        r4::assets::Vertex v;
+        v.position = {(float)p.x, (float)p.y, (float)p.z};
+        v.normal = {0.0f, 1.0f, 0.0f};
+        v.uv = uv[k];
+        v.color = color;
+        if (this->plain) {
+            float tone[4] = {
+                0.0f,
+                0.0f,
+                0.0f,
+                1.0f,
+            };
+            this->area->plainRunwayColor(tri.type, p.pad, tone);
+            tone[3] = 1.0f;
+            v.color = VGAPalette::packColor(tone);
+        }
+        mesh.vertices.push_back(v);
+        mesh.indices.push_back((uint32_t)mesh.vertices.size() - 1);
+    }
+}
+
+void OverlayBuilder::addMesh(r4::assets::Mesh mesh, int material) {
+    mesh.name = "overlay";
+    mesh.material = material;
+    mesh.computeBounds();
+    this->root.meshes.push_back((int)this->model->meshes.size());
+    this->model->meshes.push_back(std::move(mesh));
+}
+
+std::shared_ptr<r4::assets::Model> OverlayBuilder::finish() {
+    if (this->model->meshes.empty()) {
+        return nullptr;
+    }
+    this->model->nodes.push_back(this->root);
+    return this->model;
+}
+
+std::shared_ptr<r4::assets::Model> OverlayBuilder::buildDetailed(int hdSize) {
+    this->model->images.push_back(markingGrain());
+    const int flat = this->addMaterial("runway markings", (int)this->model->images.size() - 1, 2);
+    std::vector<int> cellMaterial(this->cellImage.size(), flat);
+    for (size_t cell = 1; cell < this->cellImage.size(); cell++) {
+        this->model->images.push_back(runwayTile(*this->cellImage[cell], this->palette, this->palette.colors[this->cellColor[cell] & 0xff], std::min(hdSize, 4096)));
+        const int order = RSArea::isRunwayDetail((uint16_t)this->cellColor[cell]) ? 2 : 1;
+        cellMaterial[cell] = this->addMaterial(this->model->images.back().name, (int)this->model->images.size() - 1, order);
+    }
+    for (const AreaOverlay &ov : this->overlays) {
         if (!ov.vertices || ov.nbTriangles <= 0) {
             continue;
         }
-        Mesh mesh;
-        mesh.name = "overlay";
-        mesh.material = 0;
+        std::map<int, r4::assets::Mesh> meshes;
         for (uint16_t j : ov.drawList) {
-            if (j >= 400) {
+            if (j >= MAX_TRIANGLES) {
                 continue;
             }
             const AreaOverlayTriangles &tri = ov.trianles[j];
-            auto it = cellOf.find(tri.color);
-            int cell = tri.color != PALETTE_CLEAR && it != cellOf.end() ? it->second : 0;
-            if (plain) {
-                if (cell == 0 || RSArea::isRunwayDetail(tri.color)) {
-                    continue;
-                }
-                cell = 0;
+            const int cell = this->triangleCell(tri);
+            if (cell == NOT_DRAWN) {
+                continue;
             }
-            const Texel &t = palette.colors[tri.color & 0xff];
-            uint32_t color = cell == 0 ? (uint32_t)t.r | (uint32_t)t.g << 8 | (uint32_t)t.b << 16 | 0xff000000u : 0xffffffffu;
-            RSImage *img = cellImage[cell];
+            r4::Vec2 uv[3];
             for (int k = 0; k < 3; k++) {
                 const AoVPoints &p = ov.vertices[tri.verticesIdx[k]];
-                Vertex v;
-                v.position = {(float)p.x, (float)p.y, (float)p.z};
-                v.normal = {0.0f, 1.0f, 0.0f};
-                if (img == nullptr) {
-                    v.uv = atlasUV(0, 64, 64);
-                } else if (clearHoles) {
-                    v.uv = atlasUV(cell, tri.uv[k].u / kTriUvScale * img->width, tri.uv[k].v / kTriUvScale * img->height);
+                if (cell == 0) {
+                    uv[k] = {(float)p.x * kGrainScale, (float)p.z * kGrainScale};
                 } else {
-                    v.uv = atlasUV(cell, tri.uv[k].u + 0.5f, tri.uv[k].v + 0.5f);
+                    uv[k] = {(tri.uv[k].u + 0.5f) / this->cellImage[cell]->width, 1.0f - (tri.uv[k].v + 0.5f) / this->cellImage[cell]->height};
                 }
-                v.color = color;
-                if (plain) {
-                    float tone[4] = {
-                        0.0f,
-                        0.0f,
-                        0.0f,
-                        1.0f,
-                    };
-                    area->plainRunwayColor(tri.type, p.pad, tone);
-                    tone[3] = 1.0f;
-                    v.color = VGAPalette::packColor(tone);
-                }
-                mesh.vertices.push_back(v);
-                mesh.indices.push_back((uint32_t)mesh.vertices.size() - 1);
+            }
+            this->addTriangle(meshes[cellMaterial[cell]], ov, tri, cell, uv);
+        }
+        for (auto &[material, mesh] : meshes) {
+            this->addMesh(std::move(mesh), material);
+        }
+    }
+    return this->finish();
+}
+
+// the image of a cell in its colors, a hole in the color of its triangle and clear; a white texel for the flat colors
+r4::assets::Image OverlayBuilder::cellPicture(size_t cell) const {
+    const RSImage *src = this->cellImage[cell];
+    const Texel &under = this->palette.colors[this->cellColor[cell] & 0xff];
+    r4::assets::Image c;
+    c.width = src ? (int)src->width : 1;
+    c.height = src ? (int)src->height : 1;
+    c.channels = 4;
+    c.clampS = c.clampT = true;
+    c.pixels.assign((size_t)c.width * c.height * 4, 255);
+    if (!src) {
+        return c;
+    }
+    for (int y = 0; y < c.height; y++) {
+        for (int x = 0; x < c.width; x++) {
+            const Texel &t = this->palette.colors[src->data[(size_t)y * c.width + x]];
+            const Texel &o = t.a ? t : under;
+            uint8_t *d = &c.pixels[((size_t)y * c.width + x) * 4];
+            d[0] = o.r;
+            d[1] = o.g;
+            d[2] = o.b;
+            d[3] = t.a ? 255 : 0;
+        }
+    }
+    return this->scale > 1 ? upscaled(c, textureQuality().upscale) : c;
+}
+
+// the cells in a grid, the rows of R4nkine from the bottom
+r4::assets::Image OverlayBuilder::atlasPicture(const std::vector<r4::assets::Image> &cells) const {
+    r4::assets::Image atlas;
+    atlas.name = "overlay atlas";
+    atlas.width = this->columns * this->cellSide;
+    atlas.height = this->rows * this->cellSide;
+    atlas.channels = 4;
+    atlas.mipmaps = textureQuality().mipmaps;
+    atlas.clampS = atlas.clampT = true;
+    atlas.pixels.assign((size_t)atlas.width * atlas.height * 4, 255);
+    for (size_t cell = 0; cell < cells.size(); cell++) {
+        const int x0 = (int)(cell % this->columns) * this->cellSide;
+        const int y0 = (int)(cell / this->columns) * this->cellSide;
+        const r4::assets::Image &c = cells[cell];
+        for (int y = 0; y < this->cellSide; y++) {
+            const int sy = std::clamp(y - this->border, 0, c.height - 1);
+            for (int x = 0; x < this->cellSide; x++) {
+                const int sx = std::clamp(x - this->border, 0, c.width - 1);
+                std::memcpy(&atlas.pixels[((size_t)(atlas.height - 1 - y0 - y) * atlas.width + x0 + x) * 4], &c.pixels[((size_t)sy * c.width + sx) * 4], 4);
             }
         }
-        if (mesh.indices.empty()) {
+    }
+    return atlas;
+}
+
+// u and v in texels of the image of the game, from its top left
+r4::Vec2 OverlayBuilder::atlasUV(int cell, float u, float v) const {
+    const float px = (cell % this->columns) * this->cellSide + this->border + u * this->scale;
+    const float py = (cell / this->columns) * this->cellSide + this->border + v * this->scale;
+    return r4::Vec2{px / (float)(this->columns * this->cellSide), 1 - py / (float)(this->rows * this->cellSide)};
+}
+
+std::shared_ptr<r4::assets::Model> OverlayBuilder::buildAtlas() {
+    const TextureQuality &quality = textureQuality();
+    this->scale = r4::assets::upscaleFactor(quality.upscale);
+    this->border = quality.mipmaps ? 8 : 2;
+    this->cellSide = MAX_IMAGE_SIDE * this->scale + 2 * this->border;
+    this->columns = (int)std::ceil(std::sqrt((double)this->cellImage.size()));
+    this->rows = ((int)this->cellImage.size() + this->columns - 1) / this->columns;
+    std::vector<r4::assets::Image> cells;
+    for (size_t cell = 0; cell < this->cellImage.size(); cell++) {
+        cells.push_back(this->cellPicture(cell));
+    }
+    this->model->images.push_back(this->atlasPicture(cells));
+    const int material = this->addMaterial("overlays", 0, this->clearHoles ? 3 : 1);
+    for (const AreaOverlay &ov : this->overlays) {
+        if (!ov.vertices || ov.nbTriangles <= 0) {
             continue;
         }
-        mesh.computeBounds();
-        root.meshes.push_back((int)model->meshes.size());
-        model->meshes.push_back(std::move(mesh));
+        r4::assets::Mesh mesh;
+        for (uint16_t j : ov.drawList) {
+            if (j >= MAX_TRIANGLES) {
+                continue;
+            }
+            const AreaOverlayTriangles &tri = ov.trianles[j];
+            const int cell = this->triangleCell(tri);
+            if (cell == NOT_DRAWN) {
+                continue;
+            }
+            const RSImage *img = this->cellImage[cell];
+            r4::Vec2 uv[3];
+            for (int k = 0; k < 3; k++) {
+                if (img == nullptr) {
+                    uv[k] = this->atlasUV(0, 64, 64);
+                } else if (this->clearHoles) {
+                    uv[k] = this->atlasUV(cell, tri.uv[k].u / this->uvScale * img->width, tri.uv[k].v / this->uvScale * img->height);
+                } else {
+                    uv[k] = this->atlasUV(cell, tri.uv[k].u + 0.5f, tri.uv[k].v + 0.5f);
+                }
+            }
+            this->addTriangle(mesh, ov, tri, cell, uv);
+        }
+        if (!mesh.indices.empty()) {
+            this->addMesh(std::move(mesh), material);
+        }
     }
-    if (model->meshes.empty()) {
+    return this->finish();
+}
+
+} // namespace
+
+std::shared_ptr<r4::assets::Model> overlayModel(RSArea *area, const VGAPalette &palette, const std::vector<AreaOverlay> &overlays, int imageBase, float uvScale, bool clearHoles, int hdSize) {
+    if (!area || overlays.empty()) {
         return nullptr;
     }
-    model->nodes.push_back(root);
-    return model;
+    OverlayBuilder builder(area, palette, overlays, imageBase, uvScale, clearHoles);
+    if (hdSize >= 128 && !clearHoles) {
+        return builder.buildDetailed(hdSize);
+    }
+    return builder.buildAtlas();
 }
 
 r4::Mat4 mapObjectMatrix(const MapObject &object) {
