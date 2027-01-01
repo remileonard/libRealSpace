@@ -10,6 +10,7 @@
 #define __libRealSpace__SCCockpit__
 
 #include "precomp.h"
+#include "SCCockpitSides.h"
 
 
 struct HudLine {
@@ -74,6 +75,9 @@ protected:
     MISN_PART *current_target{nullptr};
     SCMissionActors *current_target_actor{nullptr};
     bool hit_animation_playing{false};
+    std::map<CockpitFace, SCCockpitSides> cockpit_sides;
+    void buildCockpitSides(const std::string &name);
+    void showCockpitSides(CockpitFace view, FrameBuffer *fb, int shake_x, int shake_y);
     
     MessageBus::SubscriptionId subscription_id{-1};
     void onEvent(const EventMessage &event);

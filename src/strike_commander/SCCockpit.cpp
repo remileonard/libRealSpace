@@ -231,6 +231,7 @@ void SCCockpit::init() {
     }
     this->palette = *palette.GetColorPalette();
     cockpit = nullptr;
+    this->cockpit_sides.clear();
     TreEntry *cockpit_def = nullptr;
     if (player_plane != nullptr) {
         if (player_plane->object->entity != nullptr) {
@@ -248,6 +249,7 @@ void SCCockpit::init() {
     if (cockpit_def != nullptr) {
         cockpit = new RSCockpit();
         cockpit->InitFromRam(cockpit_def->data, cockpit_def->size);
+        this->buildCockpitSides(player_plane->object->entity->cockpit_name);
         TreEntry *hud_def = Assets.GetEntryByName("..\\..\\DATA\\OBJECTS\\HUD.IFF");
         if (hud_def != nullptr) {
             hud = new RSHud();
@@ -275,6 +277,25 @@ void SCCockpit::init() {
     }
     debug_framebuffer = new FrameBuffer(320, 200);
 }
+// Une vue de cockpit prolongée par image ARTP (CockpitFace est le numéro de l'image).
+void SCCockpit::buildCockpitSides(const std::string &name) {
+    for (int index = CockpitFace::CP_FRONT; index <= CockpitFace::CP_BIG; index++) {
+        CockpitFace view = (CockpitFace)index;
+        if (!this->cockpit_sides[view].build(name, view, this->cockpit->ARTP.GetShape(index))) {
+            this->cockpit_sides.erase(view);
+        }
+    }
+}
+
+void SCCockpit::showCockpitSides(CockpitFace view, FrameBuffer *fb, int shake_x, int shake_y) {
+    auto found = this->cockpit_sides.find(view);
+    if (found == this->cockpit_sides.end()) {
+        return;
+    }
+    found->second.shake(fb, shake_x, shake_y);
+    VGA.setSideImages(found->second.leftImage(), found->second.rightImage());
+}
+
 void SCCockpit::RenderMFDS(Point2D mfds, FrameBuffer *fb = nullptr) {
     if (this->cockpit->MONI.SHAP.data == nullptr) {
         return;
@@ -1759,6 +1780,8 @@ void SCCockpit::Render(CockpitFace face) {
                 fb->blit(this->hud_framebuffer->framebuffer, hud_pos.x, hud_pos.y , this->hud_framebuffer->width, this->hud_framebuffer->height);
             }
         }
+        int shake_x = 0;
+        int shake_y = 0;
         if (!this->hit_animation_playing) {
             fb->drawShape(this->cockpit->ARTP.GetShape(this->face));
         } else if (this->nbframes > 0) {
@@ -1786,6 +1809,8 @@ void SCCockpit::Render(CockpitFace face) {
             hit_fb->clear();
             hit_fb->drawShape(this->cockpit->ARTP.GetShape(this->face));
             fb->blit(hit_fb->framebuffer, cpt_x, cpt_y, hit_fb->width, hit_fb->height);
+            shake_x = cpt_x;
+            shake_y = cpt_y;
             delete hit_fb;
             if (nbframes == 0) {
                 this->hit_animation_playing = false;
@@ -1793,6 +1818,7 @@ void SCCockpit::Render(CockpitFace face) {
             }
         }
         
+        this->showCockpitSides(this->face, fb, shake_x, shake_y);
         if (this->face  == CockpitFace::CP_FRONT || this->face  == CockpitFace::CP_BIG) {
             if (this->is_shooting && this->player_plane->weaps_load[this->player_plane->selected_weapon]->objct->wdat->weapon_id == ID_20MM) {
                 RSImageSet *muzzle_flash_set = nullptr;
@@ -1902,6 +1928,7 @@ void SCCockpit::Render(CockpitFace face) {
         VGA.getFrameBuffer()->blitWithMask(debug_framebuffer->framebuffer, 0, 0, debug_framebuffer->width, debug_framebuffer->height,255);
     }
     VGA.vSync();
+    VGA.setSideImages(nullptr, nullptr);
     VGA.upscale = upscale;
     VGA.wide_screen = wide_screen;
 }
@@ -3102,8 +3129,10 @@ bool SCCockpit::RenderCrashAnimationP2() {
     Point2D pos = {0,0};
     eject_bg->SetPosition(&pos);
     fb->drawShape(eject_bg);
+    this->showCockpitSides(CockpitFace::CP_FRONT, fb, 0, 0);
     is_done = this->RenderOverlayAnimation(this->crashed_animation_frames_p2);
     VGA.vSync();
+    VGA.setSideImages(nullptr, nullptr);
     VGA.upscale = upscale;
     VGA.wide_screen = wide_screen;
     

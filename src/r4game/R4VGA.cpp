@@ -7,6 +7,7 @@
 #include "R4Screen.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 R4VGA::R4VGA() = default;
@@ -27,6 +28,8 @@ void R4VGA::makeOverlays() {
     screen_ = std::make_unique<r4::render::Overlay>(screen->device());
     leftBand_ = std::make_unique<r4::render::Overlay>(screen->device());
     rightBand_ = std::make_unique<r4::render::Overlay>(screen->device());
+    leftSide_ = std::make_unique<r4::render::Overlay>(screen->device());
+    rightSide_ = std::make_unique<r4::render::Overlay>(screen->device());
     leftBand_->smooth = true;
     rightBand_->smooth = true;
 }
@@ -78,5 +81,26 @@ void R4VGA::displayBuffer(uint32_t *buffer, int bufferWidth, int bufferHeight) {
         rightBand_->draw(gameX + gameWidth - 1, 0, sideWidth, windowHeight, windowWidth, windowHeight);
     }
     screen_->draw(gameX, 0, gameWidth, windowHeight, windowWidth, windowHeight);
+    if (this->left_side_image != nullptr && sideWidth > 0) {
+        this->displaySideImages(gameX, gameWidth);
+    }
     screen->endGamePass();
+}
+
+void R4VGA::displaySideImages(int gameX, int gameWidth) {
+    R4Screen *screen = R4Screen::current();
+    const int shownWidth = (int)std::lround((float)this->side_buffer_w * (float)gameWidth / 320.0f);
+    if (leftSideSurface_.width() != this->side_buffer_w || leftSideSurface_.height() != this->side_buffer_h) {
+        leftSideSurface_ = r4::raster::Surface(this->side_buffer_w, this->side_buffer_h, r4::raster::Format::RGBA8);
+        rightSideSurface_ = r4::raster::Surface(this->side_buffer_w, this->side_buffer_h, r4::raster::Format::RGBA8);
+    }
+    const size_t size = (size_t)this->side_buffer_w * this->side_buffer_h * 4;
+    std::memcpy(leftSideSurface_.pixels(), this->left_side_buffer, size);
+    std::memcpy(rightSideSurface_.pixels(), this->right_side_buffer, size);
+    leftSideSurface_.touch();
+    rightSideSurface_.touch();
+    leftSide_->update(leftSideSurface_);
+    rightSide_->update(rightSideSurface_);
+    leftSide_->draw(gameX - shownWidth, 0, shownWidth, screen->height, screen->width, screen->height);
+    rightSide_->draw(gameX + gameWidth, 0, shownWidth, screen->height, screen->width, screen->height);
 }
