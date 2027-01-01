@@ -25,14 +25,24 @@ public:
         int16_t y{ 0 };
     };
 
+    // voix d'une réplique dans STRTSPCH.PAK
+    struct Voice {
+        uint16_t bank{ 0 };
+        uint16_t rank{ 0 };
+    };
+
     PSConvData(uint8_t *data, size_t size, int32_t conversationID);
     // vrai si tout le script a été lu
     bool parse();
     const std::vector<ConvRecord> &records() const;
     // calque du commandant de chaque enregistrement, par sa position dans le script (le GROUP_SHOT et ses textes)
     const std::unordered_map<size_t, Commander> &commanders() const;
+    // voix des répliques qui en ont une, par position dans le script
+    const std::unordered_map<size_t, Voice> &voices() const;
 
 private:
+    static constexpr uint16_t NO_VOICE = 65535;
+
     PSState &PSGameState = PSState::getInstance();
     ByteStream stream;
     size_t size{ 0 };
@@ -43,11 +53,13 @@ private:
     Commander open_commander;
     std::vector<ConvRecord> recordList;
     std::unordered_map<size_t, Commander> commanderList;
+    std::unordered_map<size_t, Voice> voiceList;
 
     bool enough(size_t count);
     bool atCommand(uint8_t op);
     std::string readName();
     void keep(const ConvRecord &record);
+    void readVoice(size_t at);
     bool readFigure(size_t at, int level);
     bool readShowText(size_t at, uint8_t op, int level);
     bool readCommander(size_t at);

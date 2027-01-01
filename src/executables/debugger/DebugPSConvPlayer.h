@@ -3,6 +3,8 @@
 #include "../../pacific_strike/PSConvplayer.h"
 
 class DebugPSConvPlayer : public DebugConvPlayer, public PSConvPlayer {
+protected:
+    void CheckFrameExpired(void) override;
 public:
     DebugPSConvPlayer();
     ~DebugPSConvPlayer();

@@ -45,7 +45,7 @@ void PSGameFlow::loadArchives() {
     this->efect = nullptr;
 }
 
-void PSGameFlow::playConv(uint8_t convId) {
+void PSGameFlow::playConv(uint16_t convId) {
     SCConvPlayer *conv = new PSConvPlayer();
     conv->init();
     conv->SetID(convId);
@@ -571,7 +571,7 @@ void PSGameFlow::setDate(int total_months) {
 }
 
 // SET_DATE (36) : t = année b x 12 + mois a, puis drapeaux 401 à 400 + mission courante (rang pair : + 2 si non posé ;
-// rang impair : - 1 si posé ; rang compté à partir de 1), variables 170 à 182 soustraites, 185 à 194 ajoutées deux
+// rang impair : - 1 si posé ; rang compté à partir de 0), variables 170 à 182 soustraites, 185 à 194 ajoutées deux
 // fois ; t au moins date courante + 1 mois (§ 3.4).
 void PSGameFlow::opSetDate(EFCT *instruction) {
     if (!this->scriptExecuting()) {
@@ -580,8 +580,8 @@ void PSGameFlow::opSetDate(EFCT *instruction) {
     int month = instruction->value & 0xFF;
     int year = instruction->value >> 8;
     int total = year * 12 + month;
-    for (int rank = 1; rank <= this->current_miss; rank++) {
-        bool set = PSGameState.getFlag((uint16_t)(400 + rank)) != 0;
+    for (int rank = 0; rank < this->current_miss; rank++) {
+        bool set = PSGameState.getFlag((uint16_t)(401 + rank)) != 0;
         if (rank % 2 == 0 && !set) {
             total += 2;
         } else if (rank % 2 == 1 && set) {

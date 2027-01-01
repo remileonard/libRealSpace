@@ -89,7 +89,7 @@ protected:
     uint8_t next_miss;
     int fps;
     uint8_t currentSpriteId{0};
-    uint8_t currentOptCode;
+    uint16_t currentOptCode;
     uint8_t requ;
     char *missionToFly;
     std::vector<EFCT *> *efect;
@@ -187,7 +187,7 @@ protected:
     virtual void playMapShot(std::vector<MAP_POINT *> *points, float speed);
     virtual void flyMission(uint8_t missionid);
     virtual void playShot(uint8_t shotId);
-    virtual void playConv(uint8_t convId);
+    virtual void playConv(uint16_t convId);
     virtual void playMidGame(uint8_t midGameId);
     virtual void playCredits(bool the_end_only, bool wait_music_end = false);
     virtual void playShowMap(uint8_t mapId);

@@ -325,7 +325,7 @@ void SCGameFlow::runEffect() {
         }
         // Une commande jouée (plan, carte, cinématique, conversation, écran d'armement) suspend le script jusqu'à sa fin.
         if (!this->pending_activities.empty() || this->script_waiting) {
-            this->currentOptCode = (uint8_t)(i + 1);
+            this->currentOptCode = (uint16_t)(i + 1);
             printf("GAMEFLOW: script suspendu avant l'instruction %zu\n", i + 1);
             return;
         }
@@ -1108,7 +1108,7 @@ void SCGameFlow::playShot(uint8_t shotId) {
     sht->SetShotId(shotId);
     this->pending_activities.push(sht);
 }
-void SCGameFlow::playConv(uint8_t convId) {
+void SCGameFlow::playConv(uint16_t convId) {
     SCConvPlayer *conv = SCConvPlayer::create();
     conv->init();
     conv->SetID(convId);

@@ -50,7 +50,7 @@ public:
     void initInstructions() override;
     void createScen() override;
     void runEffect() override;
-    void playConv(uint8_t convId) override;
+    void playConv(uint16_t convId) override;
     void flyMission(uint8_t missionid) override;
     void lookAtKillBoard() override;
     void openSavedGame();
