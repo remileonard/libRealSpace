@@ -11,7 +11,7 @@ struct WOGJDYN {
     float oil{ 0.0f };
     int32_t field4{ 0 };
     float ground_friction_n{ 0.0f };
-    float roll_rate_step_dps{ 0.0f };
+    float roll_accel_dps2{ 0.0f };
     float max_roll_rate_dps{ 0.0f };
     uint8_t stall_alpha_deg{ 0 };
     uint8_t wing_incidence_deg{ 0 };

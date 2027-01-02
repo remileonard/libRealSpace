@@ -49,7 +49,7 @@ const float DAMAGE_GAIN_SCALE = 0.75f;
 const float DAMAGE_GAIN_FLOOR = 0.25f;
 const float SERVO_SQRT_GAIN = 2.0f;
 const float SERVO_ACCEL_GAIN = 3.0f;
-const float ORIGINAL_FPS = 25.0f;
+const float NOSE_UP_HOLD_DEG = 2.5f;
 const float SPIN_DURATION_S = 1.0f;
 const float SPIN_YAW_FACTOR = 16.0f;
 const float SPIN_ROLL_FACTOR = 0.25f;
@@ -76,7 +76,7 @@ const int RANDOM_RANGE = 32768;
 const float GUN_HEAT_MIN = 1.0f;
 const float GUN_HEAT_MAX = 95.0f;
 const float GUN_HEAT_PER_SHOT = 84.0f / 256.0f;
-const float GUN_COOL_PER_TICK = 12.0f / 256.0f;
+const float GUN_COOL_PER_S = 1.17f;
 const int JAM_PERCENT = 100;
 const float DEFAULT_BULLET_SPEED = 1000.0f;
 const int SHOOTER_ANY = 0;
@@ -84,7 +84,7 @@ const int SHOOTER_PLAYER = 1;
 const int SHOOTER_OTHERS = 2;
 const float AI_STICK_FULL_SCALE = 16.0f;
 const float GROUND_YAW_DIVISOR = 4.0f;
-const float GROUND_ATTITUDE_STEP_DEG = 1.0f;
+const float GROUND_ATTITUDE_RATE_DPS = 25.0f;
 const uint8_t LANDABLE_GROUND_1 = 1;
 const uint8_t LANDABLE_GROUND_2 = 2;
 const uint8_t LANDABLE_RANGE_1_MIN = 174;
@@ -135,7 +135,7 @@ void WOGPlane::loadFromWOGEntity() {
     this->max_turn_rate_dps = this->wog_jdyn->max_roll_rate_dps;
     this->stall_alpha_deg = (float)this->wog_jdyn->stall_alpha_deg;
     this->control_speed_ms = this->wog_jdyn->roll_reference_speed_ms;
-    this->rate_limit_dps = this->wog_jdyn->roll_rate_step_dps;
+    this->rate_limit_dps = this->wog_jdyn->roll_accel_dps2;
     this->updateMass();
     this->wog_loaded = true;
     printf("WOGPlane: %s, %.0f kg, %.0f ch, %.1f kg de carburant\n", this->object->member_name.c_str(), this->mass_kg, this->horsepower, this->fuel_kg);
@@ -469,7 +469,7 @@ void WOGPlane::processInput() {
     }
     float dt = GameTimer::getInstance().getDeltaTime();
     if (dt <= 0.0f) {
-        dt = 1.0f / ORIGINAL_FPS;
+        return;
     }
     float refY = 150.0f;
     float refX = 200.0f;
@@ -510,26 +510,23 @@ void WOGPlane::processInput() {
     if (qServo < 0.0f) {
         qServo = 0.0f;
     }
-    float servoStep = (std::min)(ORIGINAL_FPS * dt, 1.0f);
-    float maxAccel = SERVO_ACCEL_GAIN * qServo * dt;
+    float maxAccel = SERVO_ACCEL_GAIN * qServo;
 
     float errPitch = alphaCommand - this->alpha_deg;
+    if (player && errPitch > 0.0f) {
+        errPitch = (std::max)(errPitch - NOSE_UP_HOLD_DEG, 0.0f);
+    }
     float targetPitchRate = copysignf(SERVO_SQRT_GAIN * sqrtf(qServo * fabsf(errPitch)), errPitch);
-    this->pitch_speed += (std::clamp)((targetPitchRate - this->pitch_speed) * servoStep, -maxAccel, maxAccel);
+    this->pitch_speed += (std::clamp)(targetPitchRate - this->pitch_speed, -maxAccel, maxAccel) * dt;
 
     float errYaw = betaCommand - this->beta_deg;
     float targetYawRate = copysignf(SERVO_SQRT_GAIN * sqrtf(qServo * fabsf(errYaw)), errYaw);
     
     targetYawRate = -targetYawRate;
-    this->yaw_speed += (std::clamp)((targetYawRate - this->yaw_speed) * servoStep, -maxAccel, maxAccel);
+    this->yaw_speed += (std::clamp)(targetYawRate - this->yaw_speed, -maxAccel, maxAccel) * dt;
 
-    float rollTarget = 0.0f;
-    if (this->on_ground) {
-        rollTarget = -bankDeg / dt;
-    } else {
-        rollTarget = this->maxRollRate() * this->rollers * this->wog_gain_aileron;
-    }
-    float rollLimit = this->wog_jdyn->roll_rate_step_dps;
+    float rollTarget = this->maxRollRate() * this->rollers * this->wog_gain_aileron;
+    float rollLimit = this->wog_jdyn->roll_accel_dps2;
     if (player && !this->on_ground) {
         if (!this->stalled) {
             this->spin_timer = 0.0f;
@@ -563,9 +560,9 @@ void WOGPlane::processInput() {
         }
         rollTarget += throttle * this->wog_jdyn->torque_roll;
     }
-    float rollStep = (std::clamp)(rollTarget - this->roll_speed, -rollLimit * dt * ORIGINAL_FPS, rollLimit * dt * ORIGINAL_FPS);
-    this->roll_speed += rollStep;
     if (this->on_ground) {
+        float levelRate = this->wog_jdyn->max_roll_rate_dps;
+        this->roll_speed = (std::clamp)(-bankDeg / dt, -levelRate, levelRate);
         float steer = pedal;
         if (steer == 0.0f) {
             steer = this->rollers;
@@ -573,9 +570,10 @@ void WOGPlane::processInput() {
         this->yaw_speed = steer * V / GROUND_YAW_DIVISOR;
         if (V < this->wog_jdyn->ground_attitude_speed_ms) {
             float diff = this->wog_jdyn->ground_attitude_deg - pitchDeg;
-            diff = (std::clamp)(diff, -GROUND_ATTITUDE_STEP_DEG, GROUND_ATTITUDE_STEP_DEG);
-            this->pitch_speed = diff * ORIGINAL_FPS;
+            this->pitch_speed = (std::clamp)(diff / dt, -GROUND_ATTITUDE_RATE_DPS, GROUND_ATTITUDE_RATE_DPS);
         }
+    } else {
+        this->roll_speed += (std::clamp)(rollTarget - this->roll_speed, -rollLimit, rollLimit) * dt;
     }
 
     this->elevation_speedf = this->pitch_speed;
@@ -841,7 +839,7 @@ void WOGPlane::checkStatus() {
 void WOGPlane::updateVelocity() {
     float dt = GameTimer::getInstance().getDeltaTime();
     if (dt <= 0.0f) {
-        dt = 1.0f / 30.0f;
+        return;
     }
     if (this->on_ground && this->status > MEXPLODE) {
         this->acceleration.x = 0.0f;
@@ -912,9 +910,6 @@ void WOGPlane::Simulate() {
     }
     if (this->wog_loaded) {
         float dt = GameTimer::getInstance().getDeltaTime();
-        if (dt <= 0.0f) {
-            dt = 1.0f / ORIGINAL_FPS;
-        }
         this->burnFuelAndOil(dt);
         this->coolGuns(dt);
     }
@@ -1138,8 +1133,7 @@ void WOGPlane::launchWOG(int hardpoint, SCMissionActors *target, SCMission *miss
     } else {
         projectile = new SCSimulatedObject();
         velocity = this->getWeaponIntialVector(1.0f);
-        float ticks = this->tps > 0 ? (float)this->tps : ORIGINAL_FPS;
-        velocity.Scale(1.0f / ticks);
+        velocity.Scale(1.0f / (float)this->tps);
         projectile->guidance = false;
         projectile->no_gravity = false;
         if (mission != nullptr) {
@@ -1193,7 +1187,7 @@ void WOGPlane::coolGuns(float dt) {
         return;
     }
     for (int kind = 0; kind < GUN_KINDS; kind++) {
-        this->gun_heat[kind] -= GUN_COOL_PER_TICK * dt * ORIGINAL_FPS;
+        this->gun_heat[kind] -= GUN_COOL_PER_S * dt;
         if (this->gun_heat[kind] > GUN_HEAT_MIN) {
             continue;
         }

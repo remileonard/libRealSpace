@@ -115,7 +115,7 @@ private:
     bool bankError(float error, float deadzone, float dt);
     bool rollToAngle(float bank, float deadzone, float dt);
     bool pitchToAngle(float pitch, float deadzone, float dt);
-    float rollStickFromError(float error, float dt);
+    virtual float rollStickFromError(float error, float dt);
     float maxRollRate(float dt);
     float clampPitch(float stick);
 protected:

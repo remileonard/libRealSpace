@@ -18,3 +18,14 @@ bool WOGPilot::CmdRollTo(float bank_deg, float deadzone_deg) {
     }
     return SCPilot::CmdRollTo(bank_deg, deadzone_deg);
 }
+
+float WOGPilot::rollStickFromError(float error, float dt) {
+    float max_rate = this->plane->maxRollRate();
+    if (max_rate == 0.0f) {
+        return 0.0f;
+    }
+    float rate = -(float)this->plane->roll_speed;
+    float target = rate + ROLL_RESPONSE_PER_S * ROLL_RESPONSE_PER_S * error - 2.0f * ROLL_RESPONSE_PER_S * rate;
+    target = (std::clamp)(target, -max_rate, max_rate);
+    return 16.0f * target / max_rate;
+}

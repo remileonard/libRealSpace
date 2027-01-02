@@ -139,7 +139,7 @@ void WOGEntity::parseREAL_OBJT_JETP_DYNM_JDYN(uint8_t *data, size_t size) {
     dyn->oil = bs.ReadInt32LE() / 256.0f;
     dyn->field4 = bs.ReadInt32LE();
     dyn->ground_friction_n = (float)bs.ReadInt32LE();
-    dyn->roll_rate_step_dps = bs.ReadFixedFloatLE();
+    dyn->roll_accel_dps2 = bs.ReadFixedFloatLE();
     dyn->max_roll_rate_dps = bs.ReadFixedFloatLE();
     dyn->stall_alpha_deg = bs.ReadByte();
     dyn->wing_incidence_deg = bs.ReadByte();
@@ -170,7 +170,7 @@ void WOGEntity::parseREAL_OBJT_JETP_DYNM_JDYN(uint8_t *data, size_t size) {
 
     JDYN *strike = new JDYN();
     strike->fuel_capacity = (uint32_t)dyn->fuel_kg;
-    strike->rate_limit_dps = dyn->roll_rate_step_dps;
+    strike->rate_limit_dps = dyn->roll_accel_dps2;
     strike->max_turn_rate_dps = dyn->max_roll_rate_dps;
     strike->stall_alpha_deg = dyn->stall_alpha_deg;
     strike->wing_incidence_deg = dyn->wing_incidence_deg;
