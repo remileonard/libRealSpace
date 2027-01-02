@@ -15,7 +15,8 @@ std::vector<SCZone *> *WOGScene::init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::fun
         zone->sprite->full_frames = true;
         if (!option->full_sequence.empty()) {
             zone->sprite->frames = &option->full_sequence;
-            printf("WOG SCENE: sprite %d, animation de %zu images\n", zone->sprite->id, option->full_sequence.size());
+            zone->sprite->frameCounter = static_cast<uint8_t>(rand() % option->full_sequence.size());
+            printf("WOG SCENE: sprite %d, animation de %zu images, depart a l'image %d\n", zone->sprite->id, option->full_sequence.size(), zone->sprite->frameCounter);
         }
     }
     for (auto layer : this->layers) {

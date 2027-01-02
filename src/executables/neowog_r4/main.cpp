@@ -23,6 +23,8 @@
 #include "../../wings_of_glory/WOGRegister.h"
 #include "../../wings_of_glory/WOGSound.h"
 #include "../../engine/gametimer.h"
+#include <cstdlib>
+#include <ctime>
 
 static const char *WOG_ARCHIVES[] = {
     "WOGDATA1.TRE",
@@ -99,6 +101,9 @@ static void loadWingsOfGlory(Loader *loader) {
 int main(int argc, char *argv[]) {
     Config &config = Config::getInstance();
     config.load("./assets/config.ini");
+    unsigned int seed = static_cast<unsigned int>(std::time(nullptr));
+    std::srand(seed);
+    printf("WOG: graine des tirages au hasard %u\n", seed);
     GameTimer::getInstance().setTimer(std::make_unique<R4Timer>());
     SCRenderer::setInstance(std::make_unique<R4Renderer>());
     SCMainMenu::registerType<WOGMainMenu>();
