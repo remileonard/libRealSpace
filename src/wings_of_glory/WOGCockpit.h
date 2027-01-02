@@ -44,10 +44,16 @@ protected:
     static constexpr int MESSAGE_MAX_LINES = 2;
     RSFont *plaqueFont();
     std::vector<std::string> messageLines(FrameBuffer *fb, RSFont *font, std::string text, int width);
-    void drawMessageBar(FrameBuffer *fb, int x, int y, int extra_height);
+    void drawMessageBar(FrameBuffer *fb, int x, int y, int width, int extra_height);
+    static constexpr int ORDER_MENU_X = 85;
+    static constexpr int ORDER_MENU_Y = 40;
 
 public:
+    static constexpr int ORDER_MENU_WIDTH = 150;
+    static constexpr int ORDER_MENU_HEIGHT = MESSAGE_BAR_HEIGHT + MESSAGE_LINE_HEIGHT;
     WOGCockpit() = default;
+    void RenderOrderMenu(FrameBuffer *fb, int x, int y);
+    void SetCommActorTarget(int target) override;
     void init() override;
     void Render(CockpitFace face) override;
     WOGCockpitDef *definition();

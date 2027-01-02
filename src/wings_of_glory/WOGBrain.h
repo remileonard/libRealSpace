@@ -7,6 +7,13 @@
 
 class WOGIntel;
 class WOGPilot;
+
+// ordres du joueur à ses ailiers, numérotés comme les lignes de la fenêtre du cockpit
+enum WOGWingOrder {
+    WING_ORDER_FORM = 1,
+    WING_ORDER_ATTACK = 2
+};
+
 class WOGBrain : public SCAIBrain {
 public:
     WOGBrain(SCMissionActors *owner);
@@ -17,6 +24,8 @@ public:
     void radioEvents() override;
     void topLevelThink() override;
     bool runGoalSelectors() override;
+    // ordre du chef ; vrai si l'ailier le suit
+    bool receiveWingOrder(WOGWingOrder order, SCMissionActors *from);
 
 protected:
     WOGIntel *intel();
@@ -35,6 +44,16 @@ private:
     static constexpr float WINGS_LEVEL_ANGLE_DEG = 4.0f;
     static constexpr float WINGS_LEVEL_DEADZONE_DEG = 5.0f;
     static constexpr float ON_TARGET_TURN_DIVISOR = 8.0f;
+    // recherche autour du chef après l'ordre d'attaquer
+    static constexpr float SEARCH_RADIUS = 1500.0f;
+    static constexpr float SEARCH_ALTITUDE = 1500.0f;
+    static constexpr float SEARCH_SPEED = 50.0f;
+    bool attack_ordered{false};
+    NavigationState nav_before_order;
+    void breakAndAttack(SCMissionActors *leader);
+    void formUp();
+    void endAttackOrder();
+    bool searchAndDestroy();
     bool gun_attack{false};
     float attack_time{0.0f};
     float burst_time{0.0f};

@@ -4,6 +4,7 @@
 
 #pragma once
 #include "../strike_commander/precomp.h"
+#include "WOGBrain.h"
 #include "WOGIntel.h"
 #include "WOGState.h"
 class WOGMission : public virtual SCMission {
@@ -17,6 +18,7 @@ public:
     void loadMission() override;
     // unitEnd du jeu (0xFB50) : remet en jeu un objet inactif, même détruit, s'il y a moins de 8 avions
     void restartActor(int id);
+    void orderWingmen(WOGWingOrder order);
     Vector3D activationOrigin(SCMissionActors *actor) override;
     void placeRelativeToPlayer(SCMissionActors *actor) override;
     SCPilot *createPilot() override;

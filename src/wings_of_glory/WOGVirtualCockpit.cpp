@@ -266,6 +266,7 @@ WOGVirtualCockpit::~WOGVirtualCockpit() {
         delete entry.second;
     }
     this->instrument_framebuffers.clear();
+    delete this->order_framebuffer;
     Renderer.setModelAnimated(this->gun_model, true);
 }
 
@@ -355,6 +356,18 @@ void WOGVirtualCockpit::updateInstruments(const VirtualCockpitContext &ctx) {
         comm.push_back(Vector3D(3.0f, -0.545f, 0.964f));
         comm.push_back(Vector3D(3.0f, -0.545f, -0.964f));
         this->addPanel(this->cockpit->comm_framebuffer, comm);
+    }
+    if (this->cockpit->show_comm) {
+        if (this->order_framebuffer == nullptr) {
+            this->order_framebuffer = new FrameBuffer(WOGCockpit::ORDER_MENU_WIDTH, WOGCockpit::ORDER_MENU_HEIGHT);
+        }
+        this->wog_cockpit->RenderOrderMenu(this->order_framebuffer, 0, 0);
+        std::vector<Vector3D> orders;
+        orders.push_back(Vector3D(3.0f, 0.449f, -0.452f));
+        orders.push_back(Vector3D(3.0f, 0.449f, 0.452f));
+        orders.push_back(Vector3D(3.0f, 0.280f, 0.452f));
+        orders.push_back(Vector3D(3.0f, 0.280f, -0.452f));
+        this->addPanel(this->order_framebuffer, orders);
     }
     if (has_comm != this->comm_shown) {
         printf("WOGVirtualCockpit: message radio %s\n", has_comm ? "affiche" : "retire");

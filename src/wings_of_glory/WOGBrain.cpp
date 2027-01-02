@@ -108,8 +108,70 @@ void WOGBrain::topLevelThink() {
     }
 }
 
+bool WOGBrain::receiveWingOrder(WOGWingOrder order, SCMissionActors *from) {
+    if (this->leaderActor() != from) {
+        return false;
+    }
+    float distance = (from->plane->position - owner->plane->position).Length();
+    if (order == WING_ORDER_ATTACK) {
+        this->breakAndAttack(from);
+    } else {
+        this->formUp();
+    }
+    printf("AI %s#%d ordre %d recu a %.0f m, etat d'ailier %d\n", owner->actor_name.c_str(), owner->actor_id, (int)order, distance, formation.leader_state);
+    return true;
+}
+
+void WOGBrain::breakAndAttack(SCMissionActors *leader) {
+    if (!this->attack_ordered) {
+        this->nav_before_order = nav;
+    }
+    this->attack_ordered = true;
+    this->abandonBehavior();
+    nav.reference = leader;
+    nav.radius = SEARCH_RADIUS;
+    nav.altitude = SEARCH_ALTITUDE;
+    nav.speed = SEARCH_SPEED;
+    formation.leader_state = 1;
+    objective_locked = true;
+}
+
+void WOGBrain::formUp() {
+    this->endAttackOrder();
+    this->abandonBehavior();
+    owner->target = nullptr;
+    formation.leader_state = 0;
+    objective_locked = false;
+}
+
+void WOGBrain::endAttackOrder() {
+    if (!this->attack_ordered) {
+        return;
+    }
+    this->attack_ordered = false;
+    nav.reference = this->nav_before_order.reference;
+    nav.radius = this->nav_before_order.radius;
+    nav.altitude = this->nav_before_order.altitude;
+    nav.speed = this->nav_before_order.speed;
+}
+
+// ordre d'attaquer : combat, sinon retour vers le chef, sinon recherche autour de lui
+bool WOGBrain::searchAndDestroy() {
+    this->followAllyExec(this->followLeader());
+    objective_locked = true;
+    this->decide("ordre du chef : rompre et attaquer");
+    if (!this->combatStep(true) && !this->navSolutionToPoint()) {
+        this->wander();
+    }
+    return true;
+}
+
 // avec l'ordre de détruire, une manœuvre en cours n'empêche pas d'attaquer à la mitrailleuse
 bool WOGBrain::runGoalSelectors() {
+    if (this->attack_ordered && owner->current_command == OP_SET_OBJ_FOLLOW_ALLY && formation.leader_state == 1) {
+        return this->searchAndDestroy();
+    }
+    this->endAttackOrder();
     bool target_alive = this->owner->target != nullptr && this->owner->target->plane != nullptr && this->owner->target->plane->object->alive;
     bool engaged = this->air_target != nullptr && this->air_target->plane != nullptr && this->air_target->plane->object->alive;
     if (!this->owner->plane->on_ground && this->owner->current_command == OP_SET_OBJ_DESTROY_TARGET && target_alive && engaged && this->isRunning(BEHAVIOR_MANEUVER)) {

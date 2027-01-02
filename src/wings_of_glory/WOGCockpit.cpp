@@ -3,6 +3,8 @@
 //  libRealSpace
 //
 #include "WOGCockpit.h"
+#include "WOGBrain.h"
+#include "WOGMission.h"
 #include "WOGPlane.h"
 #include "../engine/gametimer.h"
 
@@ -276,6 +278,9 @@ void WOGCockpit::Render(CockpitFace face) {
                 this->drawInstrument(instrument, fb);
             }
         }
+        if (this->show_comm) {
+            this->RenderOrderMenu(fb, ORDER_MENU_X, ORDER_MENU_Y);
+        }
         Point2D comm_position;
         comm_position.x = 0;
         comm_position.y = 200;
@@ -361,13 +366,13 @@ std::vector<std::string> WOGCockpit::messageLines(FrameBuffer *fb, RSFont *font,
     return lines;
 }
 
-// fond d'un message sur toute la largeur de l'image : bord gauche, milieu répété, bord droit ; extra_height lignes de plus au milieu
-void WOGCockpit::drawMessageBar(FrameBuffer *fb, int x, int y, int extra_height) {
+// fond d'un message : bord gauche, milieu répété, bord droit ; extra_height lignes de plus au milieu
+void WOGCockpit::drawMessageBar(FrameBuffer *fb, int x, int y, int width, int extra_height) {
     RSImageSet &shapes = this->wog_cockpit->PLAQ.shapes;
     RLEShape *left = shapes.GetShape(0);
     RLEShape *middle = shapes.GetShape(1);
     RLEShape *right = shapes.GetShape(2);
-    int right_x = (int)fb->width - right->GetWidth();
+    int right_x = x + width - right->GetWidth();
     this->drawImage(fb, left, x, y);
     for (int middle_x = x + left->GetWidth(); middle_x < right_x; middle_x += middle->GetWidth()) {
         this->drawImage(fb, middle, middle_x, y);
@@ -376,8 +381,39 @@ void WOGCockpit::drawMessageBar(FrameBuffer *fb, int x, int y, int extra_height)
     int half = MESSAGE_BAR_HEIGHT / 2;
     for (int row = y + MESSAGE_BAR_HEIGHT + extra_height - 1; row >= y + half; row--) {
         int source = (std::max)(row - extra_height, y + half - 1);
-        memcpy(fb->framebuffer + row * fb->width, fb->framebuffer + source * fb->width, fb->width);
+        memcpy(fb->framebuffer + row * fb->width + x, fb->framebuffer + source * fb->width + x, width);
     }
+}
+
+// fenêtre des ordres aux ailiers : les deux demandes du profil du joueur (chunk ASKS)
+void WOGCockpit::RenderOrderMenu(FrameBuffer *fb, int x, int y) {
+    RSFont *font = this->plaqueFont();
+    if (font == nullptr) {
+        return;
+    }
+    std::unordered_map<std::string, std::string> &asks = this->current_mission->player->profile->radi.asks;
+    std::vector<std::string> lines;
+    lines.push_back(std::to_string((int)WING_ORDER_FORM) + ": " + asks["h"]);
+    lines.push_back(std::to_string((int)WING_ORDER_ATTACK) + ": " + asks["g"]);
+    this->drawMessageBar(fb, x, y, ORDER_MENU_WIDTH, MESSAGE_LINE_HEIGHT);
+    Point2D position;
+    position.y = y + MESSAGE_TEXT_TOP;
+    for (std::string &line : lines) {
+        std::transform(line.begin(), line.end(), line.begin(), ::toupper);
+        position.x = x + this->wog_cockpit->PLAQ.shapes.GetShape(0)->GetWidth();
+        fb->printText(font, &position, (char *)line.c_str(), 0, 0, (uint32_t)line.size(), 1, 2);
+        position.y += MESSAGE_LINE_HEIGHT;
+    }
+}
+
+// touche 1 à 8 avec la fenêtre ouverte : l'ordre part à tous les ailiers, sans choix du destinataire
+void WOGCockpit::SetCommActorTarget(int target) {
+    if (target != WING_ORDER_FORM && target != WING_ORDER_ATTACK) {
+        return;
+    }
+    WOGMission *mission = dynamic_cast<WOGMission *>(this->current_mission);
+    mission->orderWingmen((WOGWingOrder)target);
+    this->show_comm = false;
 }
 
 bool WOGCockpit::RenderCommMessages(Point2D pmfd_text, FrameBuffer *fb) {
@@ -406,7 +442,7 @@ bool WOGCockpit::RenderCommMessages(Point2D pmfd_text, FrameBuffer *fb) {
         std::vector<std::string> lines = this->messageLines(fb, font, radio_message, text_width);
         int extra_height = ((int)lines.size() - 1) * MESSAGE_LINE_HEIGHT;
         int bar_top = pmfd_text.y - MESSAGE_BAR_HEIGHT - extra_height;
-        this->drawMessageBar(fb, pmfd_text.x, bar_top, extra_height);
+        this->drawMessageBar(fb, pmfd_text.x, bar_top, (int)fb->width - pmfd_text.x, extra_height);
         Point2D radio_text;
         radio_text.y = bar_top + MESSAGE_TEXT_TOP;
         for (std::string &line : lines) {

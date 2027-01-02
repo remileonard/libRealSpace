@@ -455,6 +455,21 @@ void WOGMission::rebuildActor(SCMissionActors *actor) {
     actor->override_progs.clear();
 }
 
+// ordre du joueur à tous les ailiers dont il est le chef
+void WOGMission::orderWingmen(WOGWingOrder order) {
+    int heard = 0;
+    for (auto actor : this->actors) {
+        if (actor == this->player || !actor->is_active || actor->is_destroyed || actor->plane == nullptr || actor->plane->ejected) {
+            continue;
+        }
+        WOGBrain *brain = dynamic_cast<WOGBrain *>(actor->brain);
+        if (brain != nullptr && brain->receiveWingOrder(order, this->player)) {
+            heard++;
+        }
+    }
+    printf("WOGMission: ordre %d aux ailiers, %d l'ont recu\n", (int)order, heard);
+}
+
 void WOGMission::restartActor(int id) {
     for (auto actor : this->actors) {
         if (actor->actor_id != id) {
