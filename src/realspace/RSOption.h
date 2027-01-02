@@ -70,6 +70,7 @@ struct SPRT {
     QUAD* quad{nullptr};
     SPRT_INFO* info{nullptr};
     std::vector<uint8_t>* SEQU{nullptr};
+    std::vector<uint8_t> full_sequence;
 };
 
 struct BACK {

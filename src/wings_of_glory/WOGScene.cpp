@@ -8,8 +8,14 @@ std::vector<SCZone *> *WOGScene::init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::fun
     this->zone_action = onclick;
     std::vector<SCZone *> *zones = SCScene::init(gf, sc_opts, std::bind(&WOGScene::zoneClicked, this, std::placeholders::_1, std::placeholders::_2));
     for (auto zone : *zones) {
-        if (this->sceneOpts->foreground->sprites[zone->sprite->id]->FLAG != 0) {
+        SPRT *option = this->sceneOpts->foreground->sprites[zone->sprite->id];
+        if (option->FLAG != 0) {
             zone->setEnable(false);
+        }
+        zone->sprite->full_frames = true;
+        if (!option->full_sequence.empty()) {
+            zone->sprite->frames = &option->full_sequence;
+            printf("WOG SCENE: sprite %d, animation de %zu images\n", zone->sprite->id, option->full_sequence.size());
         }
     }
     for (auto layer : this->layers) {

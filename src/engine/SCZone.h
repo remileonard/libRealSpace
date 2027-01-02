@@ -46,6 +46,7 @@ struct sprtRect {
  * - id: a variable that stores the ID of the sprite.
  * - shapid: a variable that stores the ID of the shape of the sprite.
  * - unkown: a variable that stores an unknown value.
+ * - full_frames: true when each frame is a complete image, drawn without the first image under it.
  */
 struct animatedSprites {
     RSImageSet *img{nullptr};
@@ -60,6 +61,7 @@ struct animatedSprites {
     uint8_t shapid{0};
     uint8_t unkown{0};
     bool active{false};
+    bool full_frames{false};
 };
 
 class SCZone{

@@ -308,6 +308,10 @@ void RSOption::parseOPTS_SCEN_FORE_SEQU(uint8_t *data, size_t size) {
                 this->tmpsprt->SEQU->push_back(data[i]);
             }
         }
+        ByteStream stream(data, size);
+        for (size_t i = 0; i < size / 2; i++) {
+            this->tmpsprt->full_sequence.push_back(static_cast<uint8_t>(stream.ReadUShort()));
+        }
     }
 }
 

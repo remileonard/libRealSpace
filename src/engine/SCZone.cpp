@@ -139,8 +139,11 @@ void SCZone::draw(void) {
             this->position_traced = true;
         }
         
-        spr_shape->SetPosition(&spr_pos);
-        VGA.getFrameBuffer()->drawShape(spr_shape);
+        bool animated = this->sprite->img->GetNumImages() > 1 && (this->sprite->frames != nullptr || this->sprite->img->sequence.size() > 1);
+        if (!animated || !this->sprite->full_frames) {
+            spr_shape->SetPosition(&spr_pos);
+            VGA.getFrameBuffer()->drawShape(spr_shape);
+        }
         if (this->sprite->img->GetNumImages() > 1 && this->sprite->frames != nullptr) {
             RLEShape *spr_frame = this->sprite->img->GetShape(this->sprite->frames->at(this->sprite->frameCounter));
             spr_frame->SetPosition(&spr_pos);
