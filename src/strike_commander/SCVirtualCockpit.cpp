@@ -53,7 +53,7 @@ void SCVirtualCockpit::renderOutsideMessages(Camera *camera) {
     const float distance = 4.0f;
     const float drop = 1.05f;
     const float half_width = 1.28f;
-    const float half_height = half_width * 13.0f / 320.0f;
+    const float half_height = half_width * (float)this->cockpit->comm_framebuffer->height / (float)this->cockpit->comm_framebuffer->width;
     Vector3D right = camera->getRight();
     Vector3D up = camera->getUp();
     Vector3D center = camera->getForward() * distance - up * drop;
@@ -167,7 +167,7 @@ void SCVirtualCockpit::renderSpeed() {
 
 bool SCVirtualCockpit::renderComm() {
     this->cockpit->comm_framebuffer->fillWithColor(0);
-    return this->cockpit->RenderCommMessages({0, 13}, this->cockpit->comm_framebuffer);
+    return this->cockpit->RenderCommMessages({0, (int)this->cockpit->comm_framebuffer->height}, this->cockpit->comm_framebuffer);
 }
 
 void SCVirtualCockpit::renderMouse() {

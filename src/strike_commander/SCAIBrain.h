@@ -244,7 +244,7 @@ protected:
     bool testMissileLock(RSEntity *missile);
     bool reactionThreshold(int quality);
     bool weaponRecoveryBusy();
-    bool behaviorSelector();
+    virtual bool behaviorSelector();
     virtual void updateGroundAttack(SCMissionActors *target);
     virtual bool combatStep(bool ground_allowed);
     bool destroyTargetOrder(uint8_t arg);

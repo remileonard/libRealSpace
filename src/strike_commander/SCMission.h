@@ -63,6 +63,8 @@ protected:
     bool music_shot_down_requested{false};
     bool music_landing_requested{false};
     virtual void onMusicUpdate();
+    // morceaux demandés une fois : éjection, avion détruit, atterrissage du joueur
+    virtual void updatePlayerMusic();
     virtual void onActorDestroyed(SCMissionActors *actor);
     void musicPollEvents();
     void musicRequest(int tune, const char *reason);
@@ -83,7 +85,6 @@ public:
     static constexpr float kMinAirSpeed = 150.0f / 1.944f;
     // virtuelle : WOGMission prend la vitesse de décrochage de l'avion (chunk JDYN)
     virtual float minAirSpeed(SCPlane *plane);
-    // virtuelle : WOGMission (Wings of Glory) n'a pas la musique de combat de Strike Commander
     virtual void startMusic();
     std::vector<SCMissionScene *> scenes;
     SCMissionScene *global_scene{nullptr};

@@ -16,6 +16,21 @@
 #include "WOGProf.h"
 #include "WOGSound.h"
 
+namespace {
+// morceaux de COMBAT.ADL (WOG_SON.md § 2)
+enum WOGTune : int {
+    TUNE_COMBAT = 3,
+    TUNE_COMBAT_DAMAGED = 4,
+    TUNE_DISASTER = 5,
+    TUNE_LANDING = 6,
+    TUNE_RETURN = 8,
+    TUNE_COMBAT_END = 9,
+    TUNE_VICTORY = 12
+};
+// variable posée par les scripts de mission quand l'objectif est atteint
+const uint16_t VARIABLE_OBJECTIVE_DONE = 256;
+} // namespace
+
 const char *WOGMission::PLAYER_PLANE_MARK = "PLCH";
 const char *WOGMission::DEFAULT_PLAYER_PLANE = "CAMEL";
 
@@ -93,7 +108,111 @@ void WOGMission::startMusic() {
     SCMission::startMusic();
 }
 
+// morceau du vol : combat tant qu'un ennemi est proche, sinon fin de combat
 void WOGMission::onMusicUpdate() {
+    SCPlane *player_plane = this->player->plane;
+    if (player_plane->crached || !this->player->object->alive) {
+        return;
+    }
+    int current = (int)this->Mixer.getMusicID();
+    if ((int)this->Mixer.getRequestedMusicID() != current || current == TUNE_DISASTER || (current == TUNE_LANDING && player_plane->on_ground)) {
+        return;
+    }
+    this->music_enemy_flags = this->musicScanEnemies(nullptr);
+    if (this->music_enemy_flags == 0) {
+        this->musicFallback();
+        return;
+    }
+    this->music_combat_happened = true;
+    bool damaged = this->playerDamage() >= MUSIC_HEAVY_DAMAGE;
+    int tune = damaged ? TUNE_COMBAT_DAMAGED : TUNE_COMBAT;
+    if (tune != current) {
+        this->musicRequest(tune, damaged ? "combat, degats >= 30 %" : "ennemi a moins de 10000 m");
+    }
+}
+
+// bit 0 : avion ennemi, bit 1 : véhicule, Zeppelin ou ballon ennemi
+uint8_t WOGMission::musicScanEnemies(SCMissionActors *excluded) {
+    uint8_t flags = 0;
+    Vector3D player_position = this->player->plane->position;
+    for (auto actor : this->actors) {
+        if (actor == excluded || actor == this->player || !actor->is_active || actor->is_destroyed || actor->team_id != TEAM_ENEMY) {
+            continue;
+        }
+        if (actor->object == nullptr || actor->object->entity == nullptr || !actor->object->alive) {
+            continue;
+        }
+        Vector3D position = actor->plane != nullptr ? actor->plane->position : actor->object->position;
+        if ((position - player_position).Length() >= MUSIC_ENEMY_RANGE) {
+            continue;
+        }
+        if (actor->plane != nullptr) {
+            flags |= 1;
+        } else if (actor->object->entity->entity_type == EntityType::ground || dynamic_cast<WOGMissionActorsAirship *>(actor) != nullptr) {
+            flags |= 2;
+        }
+    }
+    return flags;
+}
+
+// plus d'ennemi proche : retour à la base si l'objectif est atteint, sinon fin de combat selon le morceau de la mission
+bool WOGMission::musicFallback() {
+    int tune = -1;
+    const char *reason = "";
+    if (WOGState::getInstance().getVariable(VARIABLE_OBJECTIVE_DONE) != 0) {
+        tune = TUNE_RETURN;
+        reason = "objectif atteint, retour a la base";
+    } else if (this->music_combat_happened) {
+        tune = TUNE_COMBAT_END + this->mission->mission_data.tune;
+        reason = "fin de combat";
+    }
+    if (tune < 0) {
+        return false;
+    }
+    this->music_combat_happened = false;
+    this->music_resume_tune = tune;
+    if (tune != (int)this->Mixer.getMusicID()) {
+        this->musicRequest(tune, reason);
+    }
+    return true;
+}
+
+bool WOGMission::musicIsPunctuation(int tune) {
+    return tune == TUNE_VICTORY;
+}
+
+// ennemi abattu par le joueur : fin de combat si c'était le dernier, sinon ponctuation puis reprise du morceau
+void WOGMission::playerVictoryMusic(SCMissionActors *victim) {
+    uint8_t before = this->music_enemy_flags;
+    this->music_enemy_flags = this->musicScanEnemies(victim);
+    if (before != 0 && this->music_enemy_flags == 0 && this->musicFallback()) {
+        return;
+    }
+    int wanted = (int)this->Mixer.getRequestedMusicID();
+    if (!this->musicIsPunctuation(wanted)) {
+        this->music_resume_tune = wanted;
+    }
+    this->musicRequest(TUNE_VICTORY, "ennemi abattu par le joueur");
+}
+
+void WOGMission::updatePlayerMusic() {
+    SCPlane *player_plane = this->player->plane;
+    bool lost = player_plane->crached || player_plane->ejected || !this->player->object->alive;
+    if (lost) {
+        if (!this->music_shot_down_requested) {
+            this->music_shot_down_requested = true;
+            this->music_resume_tune = -1;
+            this->requestTune(TUNE_DISASTER, "joueur abattu");
+        }
+        return;
+    }
+    bool flying = !player_plane->on_ground;
+    bool objective_done = WOGState::getInstance().getVariable(VARIABLE_OBJECTIVE_DONE) != 0;
+    if (this->player_was_flying && !flying && !objective_done && this->Mixer.getMusicID() != TUNE_LANDING) {
+        this->music_resume_tune = -1;
+        this->requestTune(TUNE_LANDING, "atterrissage du joueur");
+    }
+    this->player_was_flying = flying;
 }
 
 void WOGMission::requestTune(int tune, const char *reason) {
@@ -103,9 +222,8 @@ void WOGMission::requestTune(int tune, const char *reason) {
 // Fonction 40640h : la destruction d'un objet joue l'effet 6, 7 ou 8 selon la taille de son explosion (valeur y du chunk EXPL),
 // volume selon la distance à la caméra. Pas de morceau de Strike Commander (SCMission::onActorDestroyed n'est pas appelée).
 void WOGMission::onActorDestroyed(SCMissionActors *actor) {
-    // fonction 52EACh (« YOU HAVE BEEN SHOT DOWN ») : morceau 5
-    if (actor == this->player) {
-        this->requestTune(5, "joueur abattu");
+    if (actor->last_hit_by == this->player && actor->team_id == TEAM_ENEMY && this->player->object->alive) {
+        this->playerVictoryMusic(actor);
     }
     if (actor->last_hit_by == this->player) {
         this->noteFriendAttacked(actor, "abattu");

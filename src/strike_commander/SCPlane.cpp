@@ -779,6 +779,19 @@ void SCPlane::emitSmokeTrail(float dt) {
     this->smoke_set->emitTrail(smokeEmissionPoint(position, orientation, local), this->worldVelocity(), dt);
 }
 
+void SCPlane::updateDamageSmoke() {
+    RSEntity *entity = this->object->entity;
+    if (!this->smoke_damaged && entity->smoke.present) {
+        int damage = this->damagePercent();
+        int threshold = (int)entity->damage_loss_percent * 8 / 10;
+        if (damage >= threshold && damage > 0) {
+            this->smoke_damaged = true;
+            this->smoke_set->setModel(entity->smoke.type);
+            printf("[SMOKE] avion endommagé : dégâts %d %% (seuil %d %%, perte %u %%), modèle %d\n", damage, threshold, entity->damage_loss_percent, this->smoke_set->getModel());
+        }
+    }
+}
+
 // Avion endommagé : traînée du chunk SMOK dès que les dégâts atteignent 80 % du seuil de perte du JINF (Aircraft_OnCollision_9D910,
 // SmokeTrail_EnableIfModelHasSmok_3D566). Avion abattu : traînée du modèle de chute (JINF) depuis le même point
 // (Aircraft_OnDestroyed_9D770). Au sol, l'épave fume sur place : une particule et 1 m de montée toutes les 1/60 s.
@@ -814,15 +827,7 @@ void SCPlane::updateSmoke() {
             this->emitSmokeTrail(dt);
         }
     } else {
-        if (!this->smoke_damaged && entity->smoke.present) {
-            int damage = this->damagePercent();
-            int threshold = (int)entity->damage_loss_percent * 8 / 10;
-            if (damage >= threshold && damage > 0) {
-                this->smoke_damaged = true;
-                this->smoke_set->setModel(entity->smoke.type);
-                printf("[SMOKE] avion endommagé : dégâts %d %% (seuil %d %%, perte %u %%), modèle %d\n", damage, threshold, entity->damage_loss_percent, this->smoke_set->getModel());
-            }
-        }
+        this->updateDamageSmoke();
         if (this->smoke_damaged) {
             this->emitSmokeTrail(dt);
         }

@@ -34,7 +34,7 @@ void WOGCockpit::init() {
     this->buildViewSides(name, CockpitFace::CP_LEFT);
     this->buildViewSides(name, CockpitFace::CP_RIGHT);
     this->debug_framebuffer = new FrameBuffer(320, 200);
-    this->comm_framebuffer = new FrameBuffer(320, 13);
+    this->comm_framebuffer = new FrameBuffer(320, MESSAGE_BAR_HEIGHT + (MESSAGE_MAX_LINES - 1) * MESSAGE_LINE_HEIGHT);
     printf("WOGCockpit: %s charge, %zu vues, %zu instruments\n", name.c_str(), this->wog_cockpit->views.size(), this->wog_cockpit->instruments.size());
 }
 
@@ -91,6 +91,10 @@ void WOGCockpit::updateTachometer() {
     float dt = (float)(now - this->tach_ticks) / 1000.0f;
     this->tach_ticks = now;
     int notch = this->player_plane->GetThrottle() / 10;
+    WOGPlane *wog_plane = dynamic_cast<WOGPlane *>(this->player_plane);
+    if (wog_plane != nullptr && wog_plane->outOfOil()) {
+        notch = 0;
+    }
     float target = (float)(notch * 15);
     if (target > 0.0f) {
         target += 50.0f;
@@ -339,6 +343,43 @@ RSFont *WOGCockpit::plaqueFont() {
     return fonts[0].font;
 }
 
+// texte coupé entre deux mots quand il dépasse la largeur ; la dernière ligne garde tout le reste
+std::vector<std::string> WOGCockpit::messageLines(FrameBuffer *fb, RSFont *font, std::string text, int width) {
+    std::vector<std::string> lines;
+    while ((int)lines.size() < MESSAGE_MAX_LINES - 1 && fb->getJustifiedTextWidth(font, text, 1) > width) {
+        size_t cut = text.rfind(' ');
+        while (cut != std::string::npos && cut > 0 && fb->getJustifiedTextWidth(font, text.substr(0, cut), 1) > width) {
+            cut = text.rfind(' ', cut - 1);
+        }
+        if (cut == std::string::npos || cut == 0) {
+            break;
+        }
+        lines.push_back(text.substr(0, cut));
+        text = text.substr(cut + 1);
+    }
+    lines.push_back(text);
+    return lines;
+}
+
+// fond d'un message sur toute la largeur de l'image : bord gauche, milieu répété, bord droit ; extra_height lignes de plus au milieu
+void WOGCockpit::drawMessageBar(FrameBuffer *fb, int x, int y, int extra_height) {
+    RSImageSet &shapes = this->wog_cockpit->PLAQ.shapes;
+    RLEShape *left = shapes.GetShape(0);
+    RLEShape *middle = shapes.GetShape(1);
+    RLEShape *right = shapes.GetShape(2);
+    int right_x = (int)fb->width - right->GetWidth();
+    this->drawImage(fb, left, x, y);
+    for (int middle_x = x + left->GetWidth(); middle_x < right_x; middle_x += middle->GetWidth()) {
+        this->drawImage(fb, middle, middle_x, y);
+    }
+    this->drawImage(fb, right, right_x, y);
+    int half = MESSAGE_BAR_HEIGHT / 2;
+    for (int row = y + MESSAGE_BAR_HEIGHT + extra_height - 1; row >= y + half; row--) {
+        int source = (std::max)(row - extra_height, y + half - 1);
+        memcpy(fb->framebuffer + row * fb->width, fb->framebuffer + source * fb->width, fb->width);
+    }
+}
+
 bool WOGCockpit::RenderCommMessages(Point2D pmfd_text, FrameBuffer *fb) {
     if (this->wog_cockpit == nullptr || this->current_mission == nullptr || this->current_mission->radio_messages.empty()) {
         return false;
@@ -352,20 +393,27 @@ bool WOGCockpit::RenderCommMessages(Point2D pmfd_text, FrameBuffer *fb) {
         }
         this->radio_mission_timer = 400.0f * TUNED_FRAME_SECONDS;
     }
-    RLEShape *background_message = this->wog_cockpit->PLAQ.shapes.GetShape(2);
-    Point2D b_message_pos;
-    b_message_pos.x = pmfd_text.x;
-    b_message_pos.y = pmfd_text.y - background_message->GetHeight() - 1;
-    background_message->SetPosition(&b_message_pos);
-    fb->drawShape(background_message);
+    if (fb == this->comm_framebuffer) {
+        fb->fillWithColor(255);
+    }
     RSFont *font = this->plaqueFont();
     if (font != nullptr) {
-        Point2D radio_text;
-        radio_text.x = 4;
-        radio_text.y = b_message_pos.y + 3;
+        RSImageSet &shapes = this->wog_cockpit->PLAQ.shapes;
+        int text_x = pmfd_text.x + shapes.GetShape(0)->GetWidth();
+        int text_width = (int)fb->width - shapes.GetShape(2)->GetWidth() - text_x;
         std::string radio_message = this->current_mission->radio_messages[0]->message;
         std::transform(radio_message.begin(), radio_message.end(), radio_message.begin(), ::toupper);
-        fb->printText(font, &radio_text, (char *)radio_message.c_str(), 0, 0, (uint32_t)radio_message.size(), 1, 2);
+        std::vector<std::string> lines = this->messageLines(fb, font, radio_message, text_width);
+        int extra_height = ((int)lines.size() - 1) * MESSAGE_LINE_HEIGHT;
+        int bar_top = pmfd_text.y - MESSAGE_BAR_HEIGHT - extra_height;
+        this->drawMessageBar(fb, pmfd_text.x, bar_top, extra_height);
+        Point2D radio_text;
+        radio_text.y = bar_top + MESSAGE_TEXT_TOP;
+        for (std::string &line : lines) {
+            radio_text.x = text_x;
+            fb->printText(font, &radio_text, (char *)line.c_str(), 0, 0, (uint32_t)line.size(), 1, 2);
+            radio_text.y += MESSAGE_LINE_HEIGHT;
+        }
     } else {
         printf("WOGCockpit: PLAQUES.IFF sans police, message \"%s\" non affiche\n", this->current_mission->radio_messages[0]->message.c_str());
     }

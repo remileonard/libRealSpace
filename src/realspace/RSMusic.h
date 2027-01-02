@@ -50,6 +50,7 @@ private:
     RSMusicSet *newSet();
     void collectTracks(PakArchive *pak, const char *name, std::vector<std::vector<uint8_t>> &out, int depth);
     bool loadSetWithLinks(PakArchive *setpak, const char *name, RSMusicSet *set);
+    bool loadSetWithLinkForm(PakArchive *setpak, PakEntry *dat, RSMusicSet *set);
 
 public:
     uint8_t bank{ 0 };

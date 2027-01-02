@@ -10,6 +10,7 @@
 
 class WOGPlane : public SCJetpPlane {
 public:
+    static float bulletSpeed(RSEntity *gun);
     bool option_realistic_stall{ true };
     bool option_easy_landing{ true };
     bool option_power_bonus{ true };
@@ -29,6 +30,8 @@ public:
     float stallSpeed();
     // carburant restant / capacité (aiguille FUEL du cockpit)
     float fuelFraction();
+    bool outOfOil();
+    void updateEngineSound() override;
     // coups restants de la première arme emportée, sur tous ses postes
     int mainRounds();
 
@@ -47,6 +50,9 @@ protected:
     float wog_gain_aileron{ 1.0f };
     float fuel_leak_kg_s{ 0.0f };
     float oil_leak{ 0.0f };
+    float engine_temperature{ 0.0f };
+    float fire_timer{ 0.0f };
+    bool burning{ false };
     bool structure_broken{ false };
     bool stalled{ false };
     // arrêté au sol (checkStatus : moins de 5 m/s et moins de 20 % de gaz), tenu immobile jusqu'à la fin de l'image
@@ -61,11 +67,17 @@ protected:
     bool componentDamaged(const char *name);
     bool componentDestroyed(const char *name);
     void updateWOGDamageGains();
+    void damageComponent(const char *name, float fraction);
     void breakStructure();
     void checkStructure();
     bool groundContactAllowed();
     bool landableGround();
     void burnFuelAndOil(float dt);
+    void heatEngine(float dt);
+    void igniteEngine();
+    void burnStructure(float dt);
+    int smokeDamagePercent();
+    void updateDamageSmoke() override;
     void limitAIStick();
     // sons de DIGITAL.PAK joués par l'avion (WOG_SON.md § 4)
     float last_load{ 0.0f };

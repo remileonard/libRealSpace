@@ -29,22 +29,46 @@ const float DRAG_ALPHA_MARGIN_DEG = 5.0f;
 const float GROUND_FRICTION_NOTCH = 5.0f;
 const float GROUND_FRICTION_HIGH = 0.5f;
 const float GROUND_FRICTION_LOW = 4.0f;
-const float NEGATIVE_G_FACTOR = -204.0f / 256.0f;
+const float NEGATIVE_G_FACTOR = -0.796875f;
 // Aero_SumForces_764C0 : son 12 au plus toutes les 3 s (mov dword ptr [0xafff4], 0x300) ; fonction 39BB8h : son 13 rejoué au sol
 // toutes les 2,75 s (cmp dword ptr [0xaf68c], 0x2c0) au-dessus de 2 m/s (cmp dword ptr [ebp - 0x28], 0x200)
 const float STRUCTURE_SOUND_INTERVAL_S = 3.0f;
-const float ROLLING_SOUND_INTERVAL_S = 704.0f / 256.0f;
+const float ROLLING_SOUND_INTERVAL_S = 2.75f;
 const float ROLLING_SOUND_MIN_SPEED_MS = 2.0f;
 // Music_RequestTune_6769C : morceau 5 (moteur en feu, ailes arrachées, abattu)
 const int TUNE_DISASTER = 5;
 // clé d'un son tenu de DIGITAL.PAK dans le mixeur, distincte des séquences XMIDI et des clés de SCMission::vocKey
 const int DIGITAL_HELD_KEY_BASE = -1000;
-const float STRUCTURE_DAMAGE_FRACTION = 230.0f / 256.0f;
-const float FUEL_LEAK_TANK = 9.0f / 256.0f;
-const float FUEL_LEAK_LINE = 9.0f / 256.0f;
-const float OIL_LEAK_LINE = 1.0f / 65536.0f;
-const float OIL_LEAK_ENGINE = 10.0f / 65536.0f;
+const float STRUCTURE_DAMAGE_FRACTION = 0.8984375f;
+const float FUEL_LEAK_TANK = 0.03515625f;
+const float FUEL_LEAK_LINE = 0.03515625f;
+// fuites d'huile en part du réservoir par seconde
+const float OIL_LEAK_LINE = 0.00390625f;
+const float OIL_LEAK_ENGINE = 0.0390625f;
 const float OIL_LEAK_ENGINE_THRESHOLD = 0.25f;
+// moteur sans huile (PhysicsTicks_789EC) : degrés gagnés par seconde à pleins gaz, perdus par seconde gaz coupés
+const float ENGINE_HEAT_PER_S = 10.0f;
+const float ENGINE_COOL_PER_S = 1.0f;
+const float ENGINE_OVERHEAT_TEMPERATURE = 75.0f;
+const float ENGINE_FIRE_TEMPERATURE = 100.0f;
+const float ENGINE_MAX_TEMPERATURE = 150.0f;
+// un tirage par seconde : une chance sur 4 de prendre feu, puis part de résistance perdue par l'élément touché
+const float FIRE_DRAW_INTERVAL_S = 1.0f;
+const int ENGINE_FIRE_ODDS = 4;
+const float FIRE_DAMAGE_FRACTION = 0.18f;
+const char *const FIRE_COMPONENTS[] = {
+    "TWING",
+    "MWING",
+    "BWING",
+    "ELEVATOR"
+};
+const size_t FIRE_COMPONENT_COUNT = sizeof(FIRE_COMPONENTS) / sizeof(FIRE_COMPONENTS[0]);
+// fumée d'un avion touché : modèle 9 à 10 % de dégâts, un modèle de plus tous les 5 %, jusqu'au modèle 16 ; en feu : modèle 5
+const int SMOKE_FIRST_PERCENT = 10;
+const int SMOKE_PERCENT_STEP = 5;
+const int SMOKE_FIRST_MODEL = 9;
+const int SMOKE_LAST_MODEL = 16;
+const int SMOKE_FIRE_MODEL = 5;
 const float DAMAGE_GAIN_SCALE = 0.75f;
 const float DAMAGE_GAIN_FLOOR = 0.25f;
 const float SERVO_SQRT_GAIN = 2.0f;
@@ -75,7 +99,7 @@ const int ROCKET_RANDOM_DIVISOR = 1000;
 const int RANDOM_RANGE = 32768;
 const float GUN_HEAT_MIN = 1.0f;
 const float GUN_HEAT_MAX = 95.0f;
-const float GUN_HEAT_PER_SHOT = 84.0f / 256.0f;
+const float GUN_HEAT_PER_SHOT = 0.328125f;
 const float GUN_COOL_PER_S = 1.17f;
 const int JAM_PERCENT = 100;
 const float DEFAULT_BULLET_SPEED = 1000.0f;
@@ -617,30 +641,35 @@ void WOGPlane::checkStructure() {
     }
 }
 
-void WOGPlane::breakStructure() {
-    for (size_t i = 0; i < STRUCTURE_COMPONENT_COUNT; i++) {
-        for (auto &system : this->object->entity->sysm) {
-            for (auto &sub_system : system.second) {
-                if (sub_system.first != STRUCTURE_COMPONENTS[i]) {
-                    continue;
-                }
-                float strength = (float)sub_system.second;
-                float damage = floorf(strength * STRUCTURE_DAMAGE_FRACTION);
-                if (damage < 1.0f) {
-                    damage = 1.0f;
-                }
-                auto &health = this->system_health[system.first];
-                if (health.find(sub_system.first) == health.end()) {
-                    health[sub_system.first] = sub_system.second;
-                }
-                float current = (float)health[sub_system.first];
-                if (current <= damage) {
-                    health[sub_system.first] = 0;
-                } else {
-                    health[sub_system.first] = (uint16_t)(current - damage);
-                }
+// dégâts d'un élément : part de sa résistance, 1 point au moins
+void WOGPlane::damageComponent(const char *name, float fraction) {
+    for (auto &system : this->object->entity->sysm) {
+        for (auto &sub_system : system.second) {
+            if (sub_system.first != name) {
+                continue;
+            }
+            float strength = (float)sub_system.second;
+            float damage = floorf(strength * fraction);
+            if (damage < 1.0f) {
+                damage = 1.0f;
+            }
+            auto &health = this->system_health[system.first];
+            if (health.find(sub_system.first) == health.end()) {
+                health[sub_system.first] = sub_system.second;
+            }
+            float current = (float)health[sub_system.first];
+            if (current <= damage) {
+                health[sub_system.first] = 0;
+            } else {
+                health[sub_system.first] = (uint16_t)(current - damage);
             }
         }
+    }
+}
+
+void WOGPlane::breakStructure() {
+    for (size_t i = 0; i < STRUCTURE_COMPONENT_COUNT; i++) {
+        this->damageComponent(STRUCTURE_COMPONENTS[i], STRUCTURE_DAMAGE_FRACTION);
     }
     this->structure_broken = true;
     printf("WOGPlane: Your Wings Tear\n");
@@ -831,7 +860,7 @@ void WOGPlane::checkStatus() {
         }
         this->on_ground = TRUE;
     }
-    if (this->fuel_kg <= 0.0f || this->oil <= 0.0f) {
+    if (this->fuel_kg <= 0.0f) {
         this->thrust = 0;
     }
 }
@@ -889,11 +918,130 @@ void WOGPlane::burnFuelAndOil(float dt) {
     }
     if (this->oil > 0.0f && this->oil_leak > 0.0f) {
         this->oil -= this->oil_leak * dt;
-        if (this->oil < 0.0f) {
+        if (this->oil <= 0.0f) {
             this->oil = 0.0f;
+            printf("WOGPlane: %s n'a plus d'huile\n", this->object->member_name.c_str());
         }
     }
     this->fuel = (int)this->fuel_kg;
+}
+
+bool WOGPlane::outOfOil() {
+    return this->wog_loaded && this->oil <= 0.0f;
+}
+
+// PhysicsTicks_789EC : sans huile, le moteur chauffe selon les gaz et finit par prendre feu
+void WOGPlane::heatEngine(float dt) {
+    if (!this->object->alive || this->burning || !this->outOfOil() || this->componentDestroyed("ENGINE")) {
+        return;
+    }
+    float before = this->engine_temperature;
+    float change = -ENGINE_COOL_PER_S;
+    if (this->thrust > 0) {
+        change = ENGINE_HEAT_PER_S * this->throttleFraction();
+    }
+    this->engine_temperature = (std::clamp)(before + change * dt, 0.0f, ENGINE_MAX_TEMPERATURE);
+    if (before <= ENGINE_OVERHEAT_TEMPERATURE && this->engine_temperature > ENGINE_OVERHEAT_TEMPERATURE) {
+        printf("WOGPlane: %s, Engine Overheating\n", this->object->member_name.c_str());
+    }
+    if (this->engine_temperature <= ENGINE_FIRE_TEMPERATURE) {
+        this->fire_timer = 0.0f;
+        return;
+    }
+    this->fire_timer += dt;
+    if (this->fire_timer < FIRE_DRAW_INTERVAL_S) {
+        return;
+    }
+    this->fire_timer -= FIRE_DRAW_INTERVAL_S;
+    if (std::rand() % ENGINE_FIRE_ODDS == 0) {
+        this->igniteEngine();
+    }
+}
+
+void WOGPlane::igniteEngine() {
+    this->burning = true;
+    this->fire_timer = 0.0f;
+    this->damageComponent("ENGINE", 1.0f);
+    printf("WOGPlane: %s, Engine On Fire, %.0f degres\n", this->object->member_name.c_str(), this->engine_temperature);
+    this->requestTune(TUNE_DISASTER, "moteur en feu");
+}
+
+void WOGPlane::burnStructure(float dt) {
+    if (!this->burning || !this->object->alive) {
+        return;
+    }
+    this->fire_timer += dt;
+    if (this->fire_timer < FIRE_DRAW_INTERVAL_S) {
+        return;
+    }
+    this->fire_timer -= FIRE_DRAW_INTERVAL_S;
+    const char *name = FIRE_COMPONENTS[std::rand() % FIRE_COMPONENT_COUNT];
+    this->damageComponent(name, FIRE_DAMAGE_FRACTION);
+    bool found = false;
+    printf("WOGPlane: %s brule, %s a %.0f %%\n", this->object->member_name.c_str(), name, 100.0f * this->componentHealth(&name, 1, found));
+}
+
+// dégâts de l'avion en pour cent, un élément détruit compte double
+int WOGPlane::smokeDamagePercent() {
+    int lost = 0;
+    int resistance = 0;
+    for (auto &system : this->object->entity->sysm) {
+        for (auto &sub_system : system.second) {
+            int strength = (int)sub_system.second;
+            int left = (int)this->system_health[system.first][sub_system.first];
+            int damage = strength - left;
+            if (left == 0) {
+                damage *= 2;
+            }
+            lost += damage;
+            resistance += strength;
+        }
+    }
+    if (resistance <= 0) {
+        return 0;
+    }
+    return (std::min)(100, lost * 100 / resistance);
+}
+
+// la casse des ailes ne change pas la fumée
+void WOGPlane::updateDamageSmoke() {
+    if (!this->wog_loaded) {
+        SCJetpPlane::updateDamageSmoke();
+        return;
+    }
+    if (!this->object->entity->smoke.present) {
+        return;
+    }
+    int model = SMOKE_FIRE_MODEL;
+    int percent = 0;
+    if (!this->burning) {
+        if (this->structure_broken) {
+            return;
+        }
+        percent = this->smokeDamagePercent();
+        if (percent < SMOKE_FIRST_PERCENT) {
+            return;
+        }
+        model = (std::min)(SMOKE_LAST_MODEL, SMOKE_FIRST_MODEL + (percent - SMOKE_FIRST_PERCENT) / SMOKE_PERCENT_STEP);
+    }
+    if (this->smoke_damaged && this->smoke_set->getModel() == model) {
+        return;
+    }
+    this->smoke_damaged = true;
+    this->smoke_set->setModel(model);
+    printf("[SMOKE] %s : %s, degats %d %%, modele %d\n", this->object->member_name.c_str(), this->burning ? "en feu" : "endommage", percent, model);
+}
+
+// sans huile, le moteur se tait mais la manette garde sa position
+void WOGPlane::updateEngineSound() {
+    if (!this->outOfOil()) {
+        SCJetpPlane::updateEngineSound();
+        return;
+    }
+    int lever = this->thrust;
+    this->thrust = 0;
+    SCJetpPlane::updateEngineSound();
+    this->thrust = lever;
 }
 
 void WOGPlane::Simulate() {
@@ -911,6 +1059,8 @@ void WOGPlane::Simulate() {
     if (this->wog_loaded) {
         float dt = GameTimer::getInstance().getDeltaTime();
         this->burnFuelAndOil(dt);
+        this->heatEngine(dt);
+        this->burnStructure(dt);
         this->coolGuns(dt);
     }
 }
@@ -1105,6 +1255,12 @@ void WOGPlane::fireWOG(int weapon_hard_point_id, SCMissionActors *target, SCMiss
     }
     this->weapon_timers[slot] += (std::max)(launcher->wdat->fire_interval, ORIGINAL_FRAME_SECONDS);
 }
+float WOGPlane::bulletSpeed(RSEntity *gun) {
+    if (gun->tracer_info != nullptr && gun->tracer_info->muzzle_speed > 0.0f) {
+        return gun->tracer_info->muzzle_speed;
+    }
+    return DEFAULT_BULLET_SPEED;
+}
 void WOGPlane::launchWOG(int hardpoint, SCMissionActors *target, SCMission *mission) {
     SCWeaponLoadoutHardPoint *station = this->weaps_load[hardpoint];
     RSEntity *weaponObject = station->objct;
@@ -1113,11 +1269,7 @@ void WOGPlane::launchWOG(int hardpoint, SCMissionActors *target, SCMission *miss
     uint8_t launchClass = weaponObject->wdat->launch_class;
     if (launchClass == LAUNCH_GUN) {
         projectile = new GunSimulatedObject();
-        float speed = DEFAULT_BULLET_SPEED;
-        if (weaponObject->tracer_info != nullptr && weaponObject->tracer_info->muzzle_speed > 0.0f) {
-            speed = weaponObject->tracer_info->muzzle_speed;
-        }
-        velocity = this->getWeaponIntialVector(speed);
+        velocity = this->getWeaponIntialVector(bulletSpeed(weaponObject));
         // WeaponSystem_Tick_43058 : son 3 pour la Lewis (masque 8192), 2 pour la mitrailleuse synchronisée
         if (weaponObject->wdat->weapon_id == WEAPON_LEWIS_GUN) {
             this->playDigitalHeld(WOGSound::GUN_LEWIS);

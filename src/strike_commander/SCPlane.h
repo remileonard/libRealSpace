@@ -81,6 +81,8 @@ protected:
     bool smoke_damaged{ false };
     float crash_smoke_time{ 0.0f };
     void updateSmoke();
+    // choix de la fumée d'un avion endommagé encore en vol
+    virtual void updateDamageSmoke();
     void emitSmokeTrail(float dt);
     // son du moteur en cours (rang de DSOUNDFX.PAK, -1 = aucun), cran de l'image précédente, temps écoulé depuis le début du son
     int engine_sound{ -1 };

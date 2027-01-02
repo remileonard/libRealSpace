@@ -168,7 +168,7 @@ public:
     float attitude_heading_error{0.0f};
     float attitude_pitch_error{0.0f};
     float attitude_deadband{0.0f};
-    void FlyTo();
+    virtual void FlyTo();
     void Fire(uint16_t weapon_mask, SCMissionActors *target);
     void engageAutopilot(Vector3D target_point, Vector3D desired_velocity);
     void setAutopilotTarget(Vector3D target_point, Vector3D desired_velocity);

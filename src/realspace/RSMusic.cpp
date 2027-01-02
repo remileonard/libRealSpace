@@ -123,6 +123,24 @@ bool RSMusic::loadSetWithLinks(PakArchive *setpak, const char *name, RSMusicSet 
     return true;
 }
 
+// Structure de COMBAT.ADL de Wings of Glory : [0] une sequence (la liaison), [1..N] pistes principales, N donne par le .dat.
+bool RSMusic::loadSetWithLinkForm(PakArchive *setpak, PakEntry *dat, RSMusicSet *set) {
+    size_t n = setpak->GetNumEntries();
+    if (dat == NULL || n < 2 || !isForm(setpak->GetEntry(0)) || !set->data.parseDat(dat->data, dat->size)) {
+        return false;
+    }
+    if ((size_t)set->data.trackCount + 1 != n) {
+        return false;
+    }
+    PakEntry *link = setpak->GetEntry(0);
+    set->data.linkTracks.emplace_back(link->data, link->data + link->size);
+    for (size_t j = 1; j < n; j++) {
+        PakEntry *t = setpak->GetEntry(j);
+        set->data.tracks.emplace_back(t->data, t->data + t->size);
+    }
+    return true;
+}
+
 std::vector<RSMusicSet *> RSMusic::LoadMusicFile(const char *file, const char *datFile) {
     std::vector<RSMusicSet *> result;
     TreEntry *entry = assetManager.GetEntryByName(file);
@@ -166,6 +184,9 @@ std::vector<RSMusicSet *> RSMusic::LoadMusicFile(const char *file, const char *d
             PakArchive *setpak = new PakArchive();
             setpak->InitFromRAM(file, e->data, e->size);
             bool withLinks = loadSetWithLinks(setpak, file, set);
+            if (!withLinks && datpak != NULL) {
+                withLinks = loadSetWithLinkForm(setpak, datpak->GetEntry(i), set);
+            }
             if (!withLinks) {
                 collectTracks(setpak, file, set->data.tracks, 0);
             }

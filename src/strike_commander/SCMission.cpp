@@ -964,20 +964,7 @@ void SCMission::update() {
         this->messageBus.publish(std::make_unique<MusicUpdateEvent>(music_update_event));
     }
     this->musicPollEvents();
-    SCPlane *player_plane = this->player->plane;
-    if (player_plane->ejected && !this->music_eject_requested) {
-        this->music_eject_requested = true;
-        this->musicRequest(10, "ejection du joueur");
-    }
-    if ((player_plane->crached || !this->player->object->alive) && !player_plane->ejected &&
-        !this->music_shot_down_requested) {
-        this->music_shot_down_requested = true;
-        this->musicRequest(11, "avion du joueur detruit");
-    }
-    if (player_plane->landed && !this->music_landing_requested) {
-        this->music_landing_requested = true;
-        this->musicRequest(20, "atterrissage");
-    }
+    this->updatePlayerMusic();
 
     if (this->global_scene != nullptr) {
         MissionEventSceneUpdate global_update;
@@ -1343,6 +1330,23 @@ bool SCMission::musicFallback() {
         return true;
     }
     return false;
+}
+
+void SCMission::updatePlayerMusic() {
+    SCPlane *player_plane = this->player->plane;
+    if (player_plane->ejected && !this->music_eject_requested) {
+        this->music_eject_requested = true;
+        this->musicRequest(10, "ejection du joueur");
+    }
+    if ((player_plane->crached || !this->player->object->alive) && !player_plane->ejected &&
+        !this->music_shot_down_requested) {
+        this->music_shot_down_requested = true;
+        this->musicRequest(11, "avion du joueur detruit");
+    }
+    if (player_plane->landed && !this->music_landing_requested) {
+        this->music_landing_requested = true;
+        this->musicRequest(20, "atterrissage");
+    }
 }
 
 void SCMission::onMusicUpdate() {

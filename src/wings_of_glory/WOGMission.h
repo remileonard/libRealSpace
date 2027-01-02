@@ -50,6 +50,9 @@ protected:
     static constexpr float VEHICLE_MAX_SPEED = 8.0f;
     static constexpr int TEAM_ENEMY = 255;
     static constexpr int TEAM_FRIEND = 1;
+    static constexpr float MUSIC_ENEMY_RANGE = 10000.0f;
+    static constexpr float MUSIC_HEAVY_DAMAGE = 0.3f;
+    bool player_was_flying{ false };
     int countEnemies();
     void noteFriendAttacked(SCMissionActors *victim, const char *reason);
     float homeDistance();
@@ -59,6 +62,11 @@ protected:
     void playExplosionSound(SCMissionActors *actor);
     void addScore(SCMissionActors *victim);
     void onMusicUpdate() override;
+    void updatePlayerMusic() override;
+    uint8_t musicScanEnemies(SCMissionActors *excluded) override;
+    bool musicFallback() override;
+    bool musicIsPunctuation(int tune) override;
+    void playerVictoryMusic(SCMissionActors *victim);
     void onActorDestroyed(SCMissionActors *actor) override;
     bool usesComponentDamage() override { return false; }
 

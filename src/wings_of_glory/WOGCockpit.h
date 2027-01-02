@@ -37,7 +37,14 @@ protected:
     void drawNeedle(FrameBuffer *fb, int center_x, int center_y, int length_x, int length_y, float angle_deg);
     void drawInstrument(WOGCockpitInstrument *instrument, FrameBuffer *fb);
     void drawGunFlame(FrameBuffer *fb);
+    // hauteur du fond des messages (images SHAP de PLAQUES.IFF) et place du texte dedans
+    static constexpr int MESSAGE_BAR_HEIGHT = 18;
+    static constexpr int MESSAGE_TEXT_TOP = 4;
+    static constexpr int MESSAGE_LINE_HEIGHT = 10;
+    static constexpr int MESSAGE_MAX_LINES = 2;
     RSFont *plaqueFont();
+    std::vector<std::string> messageLines(FrameBuffer *fb, RSFont *font, std::string text, int width);
+    void drawMessageBar(FrameBuffer *fb, int x, int y, int extra_height);
 
 public:
     WOGCockpit() = default;

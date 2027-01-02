@@ -350,8 +350,8 @@ void WOGVirtualCockpit::updateInstruments(const VirtualCockpitContext &ctx) {
     bool has_comm = this->cockpit->comm_framebuffer != nullptr && this->renderComm();
     if (has_comm) {
         std::vector<Vector3D> comm;
-        comm.push_back(Vector3D(3.0f, -0.467f, -0.964f));
-        comm.push_back(Vector3D(3.0f, -0.467f, 0.964f));
+        comm.push_back(Vector3D(3.0f, -0.376f, -0.964f));
+        comm.push_back(Vector3D(3.0f, -0.376f, 0.964f));
         comm.push_back(Vector3D(3.0f, -0.545f, 0.964f));
         comm.push_back(Vector3D(3.0f, -0.545f, -0.964f));
         this->addPanel(this->cockpit->comm_framebuffer, comm);
