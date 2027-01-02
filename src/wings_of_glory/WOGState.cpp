@@ -133,6 +133,10 @@ bool WOGState::isMusicOn() {
     return this->flight_options[OPTION_MUSIC] != 0;
 }
 
+bool WOGState::isEngineNoiseOn() {
+    return this->flight_options[OPTION_ENGINE_NOISE] != 0;
+}
+
 bool WOGState::isSpeechOn() {
     return this->flight_options[OPTION_SPEECH] != 0;
 }

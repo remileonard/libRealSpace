@@ -16,6 +16,7 @@ public:
     WOGMission();
     WOGMission(std::string missionName, std::unordered_map<std::string, RSEntity *> *objCache);
     void loadMission() override;
+    void update() override;
     // unitEnd du jeu (0xFB50) : remet en jeu un objet inactif, même détruit, s'il y a moins de 8 avions
     void restartActor(int id);
     void orderWingmen(WOGWingOrder order);

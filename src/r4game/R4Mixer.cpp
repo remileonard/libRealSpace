@@ -76,7 +76,7 @@ void R4Mixer::init() {
     has_been_initialized = true;
     std::printf("R4Mixer: OpenAL on %s, %d voices%s\n", context_->deviceName().c_str(), context_->voices(), context_->hrtf() ? ", HRTF" : "");
     context_->setDistanceModel(r4::audio::DistanceModel::LINEAR_CLAMPED);
-    context_->setSpeedOfSound((float)cfg.getInt("Sound", "speed_of_sound", 1125));
+    context_->setSpeedOfSound((float)cfg.getInt("Sound", "speed_of_sound", 343));
     context_->setDoppler((float)cfg.getInt("Sound", "doppler", 1));
     initEngine(kRate);
     xmi.observer = std::bind(&R4Mixer::onMusicMessage, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3);
@@ -451,6 +451,13 @@ void R4Mixer::playOrUpdateEffectAt(int effect, uint8_t *voc, size_t vocSize, con
     emitters_[key] = src;
     emitterLast_[key] = src->position;
     std::printf("R4Mixer: held effect %d of %p, loop %d (%zu to %zu), gain %.2f, distance %.0f\n", effect, emitter, src->loop ? 1 : 0, sound->loopStart(), sound->loopEnd(), gain, distance);
+}
+
+void R4Mixer::setEffectPitch(int effect, const void *emitter, float pitch) {
+    auto it = emitters_.find(std::make_pair(emitter, effect));
+    if (it != emitters_.end()) {
+        it->second->pitch = pitch;
+    }
 }
 
 bool R4Mixer::isEffectPlaying(int effect, uint8_t *voc, const void *emitter) {

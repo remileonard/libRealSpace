@@ -420,7 +420,7 @@ The data: `./SC.DAT` and `./assets`, as `neosc_r4`. Else `-data`, a folder with 
 | --- | --- | --- |
 | `max_voices` | 64 | The sources heard at one time. The farther sources are virtual. |
 | `hrtf` | false | The HRTF of OpenAL Soft, for headphones. |
-| `speed_of_sound` | 1125 | In units of the world a second (1125: feet). |
+| `speed_of_sound` | 343 | In meters a second. |
 | `doppler` | 1 | The Doppler effect; 0 stops it. |
 | `music_volume` | 100 | The volume of the music, 0 to 100. |
 | `sfx_volume` | 100 | The volume of all the other sounds (effects, engine, radio, voices), 0 to 100. |

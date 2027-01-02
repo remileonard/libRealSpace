@@ -85,30 +85,6 @@ void WOGCockpit::buildViewSides(const std::string &name, CockpitFace face) {
     }
 }
 
-void WOGCockpit::updateTachometer() {
-    uint32_t now = SDL_GetTicks();
-    if (this->tach_ticks == 0) {
-        this->tach_ticks = now;
-    }
-    float dt = (float)(now - this->tach_ticks) / 1000.0f;
-    this->tach_ticks = now;
-    int notch = this->player_plane->GetThrottle() / 10;
-    WOGPlane *wog_plane = dynamic_cast<WOGPlane *>(this->player_plane);
-    if (wog_plane != nullptr && wog_plane->outOfOil()) {
-        notch = 0;
-    }
-    float target = (float)(notch * 15);
-    if (target > 0.0f) {
-        target += 50.0f;
-    }
-    float step = 40.0f * dt;
-    if (this->tach_value < target) {
-        this->tach_value = std::min(target, this->tach_value + step);
-    } else {
-        this->tach_value = std::max(target, this->tach_value - step);
-    }
-}
-
 float WOGCockpit::heading() {
     float value = fmodf(360.0f - this->player_plane->yaw / 10.0f, 360.0f);
     if (value < 0.0f) {
@@ -160,9 +136,14 @@ bool WOGCockpit::needleAngle(WOGCockpitInstrument *instrument, float &angle) {
         angle = (float)vertical;
         return true;
     }
-    case WOG_INST_TACH:
-        angle = 180.0f + std::min(this->tach_value * 307.0f / 256.0f, 312.0f);
+    case WOG_INST_TACH: {
+        WOGPlane *plane = dynamic_cast<WOGPlane *>(this->player_plane);
+        if (plane == nullptr) {
+            return false;
+        }
+        angle = 180.0f + std::min(plane->engineRpm() * 307.0f / 256.0f, 312.0f);
         return true;
+    }
     case WOG_INST_FUEL: {
         WOGPlane *plane = dynamic_cast<WOGPlane *>(this->player_plane);
         if (plane == nullptr) {
@@ -263,7 +244,6 @@ void WOGCockpit::Render(CockpitFace face) {
     FrameBuffer *fb = VGA.getFrameBuffer();
     fb->clear();
     if (this->wog_cockpit != nullptr) {
-        this->updateTachometer();
         size_t view = this->viewIndex(face);
         for (RLEShape *shape : this->viewShapes(view)) {
             this->drawImage(fb, shape, 0, 0);
@@ -298,9 +278,6 @@ void WOGCockpit::Render(CockpitFace face) {
 // méthode 24 : fond en (0, 0), aiguille depuis (cx - x1, cy - y1), image du dessus ; bille de BANK en (cx + lx sin, cy - ly cos)
 void WOGCockpit::RenderInstrument3D(WOGCockpitInstrument *instrument, FrameBuffer *fb) {
     fb->fillWithColor(255);
-    if (instrument->type == WOG_INST_TACH) {
-        this->updateTachometer();
-    }
     int center_x = instrument->center_x - instrument->left;
     int center_y = instrument->center_y - instrument->top;
     int length_x = instrument->center_x - instrument->left - 2;

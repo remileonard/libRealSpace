@@ -7,7 +7,7 @@
 //  the synthesizer of [Sound] midi_music, the VOC are decoded. The VOC of the channels (voices, radio, engine of the player) play
 //  at the listener. All the effects are heard: [Sound] max_voices (64) is the limit, then the farther are virtual.
 //  The listener is the camera of the game: update() once a frame (R4Screen::refresh).
-//  [Sound] keys: max_voices, hrtf, speed_of_sound (in units of the world a second, 1125: feet), doppler (0 stops it),
+//  [Sound] keys: max_voices, hrtf, speed_of_sound (in meters a second, 343), doppler (0 stops it),
 //  music_volume and sfx_volume (0 to 100), sfx_synth (auto, opl, mt32: the synthesizer that renders the effects),
 //  fx_min_interval (ms, 40) and fx_max_instances (8): the limit of the effects played once (playEffectAt).
 //
@@ -65,6 +65,7 @@ public:
     void playOrUpdateEffectAt(int effect, uint8_t *voc, size_t vocSize, const void *emitter, const Vector3D &position, float distance, bool loop = false, float gain = 1.0f) override;
     bool isEffectPlaying(int effect, uint8_t *voc, const void *emitter) override;
     void stopSoundVoc(uint8_t *voc, const void *emitter) override;
+    void setEffectPitch(int effect, const void *emitter, float pitch) override;
     bool isSpatial() override;
 
     void stopSound() override;

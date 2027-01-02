@@ -18,9 +18,6 @@ protected:
     float knots_per_ms{ 1.941f };
     // couleur de l'aiguille (méthode 16 des instruments : 10)
     static const uint8_t NEEDLE_COLOR = 10;
-    // compte-tours (fonction 789ECh) : valeur de départ 65, cible = cran x 15 + 50, 40 unités par seconde
-    float tach_value{ 65.0f };
-    uint32_t tach_ticks{ 0 };
     // état de la flamme GUNF (octet 632) : 2 au tir, puis 1, 3, 0
     uint8_t gun_flame_state{ 0 };
 
@@ -29,7 +26,6 @@ protected:
     size_t viewIndex(CockpitFace face);
     std::vector<RLEShape *> viewShapes(size_t view);
     void buildViewSides(const std::string &name, CockpitFace face);
-    void updateTachometer();
     bool needleAngle(WOGCockpitInstrument *instrument, float &angle);
     float heading();
     float bankAngle();

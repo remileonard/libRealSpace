@@ -84,9 +84,11 @@ public:
     uint8_t flight_options[FLIGHT_OPTION_COUNT]{};
     void resetFlightOptions();
     static constexpr int OPTION_MUSIC = 5;
+    static constexpr int OPTION_ENGINE_NOISE = 7;
     static constexpr int OPTION_SPEECH = 8;
     static constexpr int OPTION_TEXT = 9;
     bool isMusicOn();
+    bool isEngineNoiseOn();
     bool isSpeechOn();
     bool isTextOn();
 

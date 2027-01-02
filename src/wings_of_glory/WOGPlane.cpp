@@ -39,6 +39,22 @@ const float ROLLING_SOUND_MIN_SPEED_MS = 2.0f;
 const int TUNE_DISASTER = 5;
 // clé d'un son tenu de DIGITAL.PAK dans le mixeur, distincte des séquences XMIDI et des clés de SCMission::vocKey
 const int DIGITAL_HELD_KEY_BASE = -1000;
+// sons tenus du moteur (POSSND.CPP) : vitesses en m/s, distances en mètres, fréquences en Hz
+const float DIGITAL_RATE_HZ = 11025.0f;
+const float ENGINE_SOUND_SPEED = 44.0f;
+const float WINDMILL_SOUND_SPEED = 25.0f;
+const float ENGINE_RATE_PER_MS = 40.0f;
+const float ENGINE_SLOW_PITCH_FACTOR = 0.125f;
+const float ENGINE_RPM_RANGE = 150.0f;
+const float ENGINE_RPM_RATE_HZ = 800.0f;
+const float ENGINE_MIN_PITCH = 0.1f;
+const float ENGINE_MAX_PITCH = 2.0f;
+const float ENGINE_NEAR_DISTANCE = 50.0f;
+const float ENGINE_FADE_DISTANCE = 750.0f;
+const float ENGINE_REACH = 5000.0f;
+const float WINDMILL_NEAR_DISTANCE = 10.0f;
+const float WINDMILL_FADE_DISTANCE = 250.0f;
+const float WINDMILL_REACH = 1000.0f;
 const float STRUCTURE_DAMAGE_FRACTION = 0.8984375f;
 const float FUEL_LEAK_TANK = 0.03515625f;
 const float FUEL_LEAK_LINE = 0.03515625f;
@@ -1033,15 +1049,165 @@ void WOGPlane::updateDamageSmoke() {
 }
 
 // sans huile, le moteur se tait mais la manette garde sa position
-void WOGPlane::updateEngineSound() {
-    if (!this->outOfOil()) {
-        SCJetpPlane::updateEngineSound();
+float WOGPlane::engineRpm() {
+    return this->engine_rpm;
+}
+
+// cran des gaz, 0 quand le moteur ne tourne plus (ni carburant, ni huile, ou moteur détruit)
+int WOGPlane::runningNotch() {
+    if (this->wog_loaded && (this->fuel_kg <= 0.0f || this->outOfOil() || this->componentDestroyed("ENGINE"))) {
+        return 0;
+    }
+    return this->GetThrottle() / 10;
+}
+
+void WOGPlane::updateEngineRpm(float dt) {
+    float target = floorf((float)this->runningNotch() * ENGINE_RPM_PER_NOTCH * this->wog_gain_engine);
+    if (target > 0.0f) {
+        target += ENGINE_RPM_IDLE;
+    }
+    float step = ENGINE_RPM_PER_S * dt;
+    if (this->engine_rpm < target) {
+        this->engine_rpm = (std::min)(target, this->engine_rpm + step);
+    } else {
+        this->engine_rpm = (std::max)(target, this->engine_rpm - step);
+    }
+}
+
+// démarrage et arrêt du moteur du joueur
+void WOGPlane::updateEngineStartSound() {
+    bool running = this->runningNotch() > 0;
+    if (running == this->engine_running) {
         return;
     }
-    int lever = this->thrust;
-    this->thrust = 0;
-    SCJetpPlane::updateEngineSound();
-    this->thrust = lever;
+    this->engine_running = running;
+    if (running) {
+        this->playDigital(WOGSound::ENGINE_START, "demarrage du moteur");
+    } else {
+        this->playDigital(WOGSound::ENGINE_STOP, "arret du moteur");
+    }
+}
+
+// hauteur du son tenu (POSSND.CPP, updateEngines) : 40 Hz par m/s autour d'une vitesse de référence, 8 fois moins en dessous ;
+// 800 Hz sur toute la course du compte-tours du joueur. L'effet Doppler est celui du mixeur.
+float WOGPlane::engineSoundPitch(float speed) {
+    float reference = ENGINE_SOUND_SPEED;
+    if (this->engine_sound == WOGSound::ENGINE_WINDMILL) {
+        reference = WINDMILL_SOUND_SPEED;
+    }
+    float excess = speed - reference;
+    if (excess < 0.0f) {
+        excess *= ENGINE_SLOW_PITCH_FACTOR;
+    } else if (this->engine_sound == WOGSound::ENGINE_WINDMILL) {
+        excess = (std::min)(excess, WINDMILL_SOUND_SPEED);
+    }
+    float rate = DIGITAL_RATE_HZ + excess * ENGINE_RATE_PER_MS;
+    if (this->isPlayer() && this->engine_sound == WOGSound::ENGINE_RUNNING) {
+        float course = (this->engine_rpm - ENGINE_RPM_IDLE) / ENGINE_RPM_RANGE;
+        rate += (course - 0.5f) * ENGINE_RPM_RATE_HZ;
+    }
+    return (std::clamp)(rate / DIGITAL_RATE_HZ, ENGINE_MIN_PITCH, ENGINE_MAX_PITCH);
+}
+
+// volume du son tenu : du quart au plein selon le compte-tours (moteur du joueur) ou la vitesse (moteur arrêté) ; puis la
+// distance, plein volume de près, le quart à la distance moyenne, rien à la portée. Un mixeur qui place les sons dans l'espace
+// baisse déjà le volume en ligne droite jusqu'à 5 000 m : son effet est retiré du gain.
+float WOGPlane::engineSoundGain(float speed, float distance) {
+    float gain = 1.0f;
+    float fade = ENGINE_FADE_DISTANCE;
+    float reach = ENGINE_REACH;
+    if (this->engine_sound == WOGSound::ENGINE_WINDMILL) {
+        gain = 0.25f + 0.75f * (std::min)(speed / WINDMILL_SOUND_SPEED, 1.0f);
+        fade = WINDMILL_FADE_DISTANCE;
+        reach = WINDMILL_REACH;
+    } else if (this->isPlayer()) {
+        gain = 0.25f + 0.75f * (std::clamp)((this->engine_rpm - ENGINE_RPM_IDLE) / ENGINE_RPM_RANGE, 0.0f, 1.0f);
+    }
+    if (!RSMixer::getInstance().isSpatial()) {
+        return gain;
+    }
+    if (distance >= reach) {
+        return 0.0f;
+    }
+    float near_distance = ENGINE_NEAR_DISTANCE;
+    if (this->engine_sound == WOGSound::ENGINE_WINDMILL) {
+        near_distance = WINDMILL_NEAR_DISTANCE;
+    }
+    float attenuation = 1.0f;
+    if (distance >= fade) {
+        attenuation = 0.25f * (reach - distance) / (reach - fade);
+    } else if (distance > near_distance) {
+        attenuation = 0.25f + 0.75f * (fade - distance) / (fade - near_distance);
+    }
+    return gain * (std::min)(attenuation / (1.0f - distance / ENGINE_REACH), 1.0f);
+}
+
+bool WOGPlane::isEngineHeard() {
+    if (this->pilot == nullptr || this->pilot->mission == nullptr || this->object == nullptr || !this->object->alive) {
+        return false;
+    }
+    SCMission *mission = this->pilot->mission;
+    if (!this->pilot->is_active && this->pilot != mission->player) {
+        return false;
+    }
+    return !mission->engine_nearest_only || mission->engine_plane == this;
+}
+
+void WOGPlane::stopEngineSound() {
+    if (this->engine_sound == -1) {
+        return;
+    }
+    RSMixer::getInstance().stopSoundFx(DIGITAL_HELD_KEY_BASE - this->engine_sound, this);
+    WOGSound *sound = dynamic_cast<WOGSound *>(&RSSound::getInstance());
+    if (sound != nullptr) {
+        MemSound *digital = sound->digitalLoop((size_t)this->engine_sound);
+        if (digital != nullptr) {
+            RSMixer::getInstance().stopSoundVoc(digital->data, this);
+        }
+    }
+    this->engine_sound = -1;
+}
+
+// son tenu du moteur : 9 quand il tourne, 19 pour l'avion du joueur moteur arrêté en vol, rien moteur arrêté au sol
+void WOGPlane::updateEngineSound() {
+    if (this->isPlayer()) {
+        this->updateEngineStartSound();
+    }
+    int next = -1;
+    if (this->isEngineHeard()) {
+        if (this->isPlayer() && this->engine_rpm < ENGINE_RPM_IDLE) {
+            if (!this->on_ground) {
+                next = WOGSound::ENGINE_WINDMILL;
+            }
+        } else if (WOGState::getInstance().isEngineNoiseOn()) {
+            next = WOGSound::ENGINE_RUNNING;
+        }
+    }
+    if (next != this->engine_sound) {
+        this->stopEngineSound();
+        this->engine_sound = next;
+        if (this->isPlayer()) {
+            printf("WOGPlane: moteur du joueur, son %d, compte-tours %.0f, au sol %d\n", next, this->engine_rpm, this->on_ground ? 1 : 0);
+        }
+    }
+    if (this->engine_sound == -1) {
+        return;
+    }
+    WOGSound *sound = dynamic_cast<WOGSound *>(&RSSound::getInstance());
+    if (sound == nullptr) {
+        return;
+    }
+    MemSound *digital = sound->digitalLoop((size_t)this->engine_sound);
+    if (digital == nullptr) {
+        return;
+    }
+    Vector3D position(this->x, this->y, this->z);
+    float distance = (position - SCRenderer::getInstance().getCamera()->getPosition()).Length();
+    float speed = this->worldVelocity().Length();
+    float gain = this->engineSoundGain(speed, distance) * this->pilot->mission->engine_gain;
+    int key = DIGITAL_HELD_KEY_BASE - this->engine_sound;
+    RSMixer::getInstance().playOrUpdateEffectAt(key, digital->data, digital->size, this, position, distance, true, gain);
+    RSMixer::getInstance().setEffectPitch(key, this, this->engineSoundPitch(speed));
 }
 
 void WOGPlane::Simulate() {
@@ -1050,6 +1216,9 @@ void WOGPlane::Simulate() {
     }
     if (this->wog_loaded) {
         this->updateWOGDamageGains();
+    }
+    if (this->isPlayer()) {
+        this->updateEngineRpm(GameTimer::getInstance().getDeltaTime());
     }
     SCJetpPlane::Simulate();
     // la gravité ajoutée par updateVelocity, après checkStatus, ferait glisser l'avion arrêté (assiette au sol nez levé)

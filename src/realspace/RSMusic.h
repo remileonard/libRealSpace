@@ -88,6 +88,9 @@ public:
             const std::string &sfx_ext, const std::string &sfx_timbre_file);
     ~RSMusic();
 
+    // Vrai si chaque fichier de musique AdLib du jeu chargé existe aussi en version MT-32. Un fichier que le jeu n'a dans
+    // aucune version ne compte pas : la liste change d'un jeu à l'autre.
+    static bool hasMt32Files();
     // Configuration de Strike Commander : fichiers, .dat et banques (voir RSMusic.cpp).
     void init();
     // PAK des musiques de cinématiques de l'appareil (AMUSIC.PAK, RMUSIC.PAK ou MMUSIC.PAK) : il désigne

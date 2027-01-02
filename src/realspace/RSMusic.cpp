@@ -49,6 +49,27 @@ void RSMusic::init() {
     }
 }
 
+bool RSMusic::hasMt32Files() {
+    static const std::unordered_map<std::string, std::string> versions = {
+        {"SOUND\\COMBAT.ADL", "SOUND\\COMBAT.ROL"},
+        {"SOUND\\GAMEFLOW.ADL", "SOUND\\GAMEFLOW.ROL"},
+        {"SOUND\\SOUNDFX.ADL", "SOUND\\SOUNDFX.ROL"},
+        {"SOUND\\STRIKE.AD", "SOUND\\STRIKE.MT"},
+        {"MIDGAMES\\AMUSIC.PAK", "MIDGAMES\\RMUSIC.PAK"}
+    };
+    const std::string data = "..\\..\\DATA\\";
+    AssetManager &assets = AssetManager::getInstance();
+    bool complete = true;
+    for (const auto &version : versions) {
+        bool adlib = assets.GetEntryByName(data + version.first) != nullptr;
+        if (adlib && assets.GetEntryByName(data + version.second) == nullptr) {
+            printf("RSMusic: le jeu a %s mais pas %s\n", version.first.c_str(), version.second.c_str());
+            complete = false;
+        }
+    }
+    return complete;
+}
+
 bool RSMusic::loadTimbres(const std::string &file, SCTimbreLibrary &library, std::vector<uint8_t> &storage) {
     TreEntry *lib = assetManager.GetEntryByName(file.c_str());
     if (lib == NULL) {

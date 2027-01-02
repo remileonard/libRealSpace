@@ -32,6 +32,11 @@ public:
     float fuelFraction();
     bool outOfOil();
     void updateEngineSound() override;
+    void stopEngineSound();
+    // avion présent et entier dont le mixeur joue le moteur
+    bool isEngineHeard();
+    // compte-tours du joueur (aiguille TACH du cockpit, hauteur et volume du moteur)
+    float engineRpm();
     // coups restants de la première arme emportée, sur tous ses postes
     int mainRounds();
 
@@ -85,6 +90,18 @@ protected:
     float rolling_sound_timer{ 0.0f };
     void playDigital(WOGSound::DigitalEffect effect, const char *reason);
     void playDigitalHeld(WOGSound::DigitalEffect effect);
+    // compte-tours (fonction 789ECh) : valeur de départ 65, cible = cran x 15 + 50, 40 unités par seconde
+    static constexpr float ENGINE_RPM_START = 65.0f;
+    static constexpr float ENGINE_RPM_IDLE = 50.0f;
+    static constexpr float ENGINE_RPM_PER_NOTCH = 15.0f;
+    static constexpr float ENGINE_RPM_PER_S = 40.0f;
+    float engine_rpm{ ENGINE_RPM_START };
+    bool engine_running{ false };
+    int runningNotch();
+    void updateEngineRpm(float dt);
+    void updateEngineStartSound();
+    float engineSoundPitch(float speed);
+    float engineSoundGain(float speed, float distance);
     void requestTune(int tune, const char *reason);
     void checkStructureSound(float load, float maxG);
     void checkRollingSound();

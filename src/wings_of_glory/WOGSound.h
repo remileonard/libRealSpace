@@ -18,6 +18,7 @@ public:
         EXPLOSION_SMALL = 6,
         EXPLOSION_MEDIUM = 7,
         EXPLOSION_LARGE = 8,
+        ENGINE_RUNNING = 9,
         WINGS_TEAR = 11,
         STRUCTURE_LOAD = 12,
         TOUCH_DOWN = 13,
@@ -25,6 +26,7 @@ public:
         CRASH = 15,
         ENGINE_START = 17,
         ENGINE_STOP = 18,
+        ENGINE_WINDMILL = 19,
         OBJECT_HIT = 22,
         PLANE_HIT = 24
     };
@@ -32,6 +34,8 @@ public:
     void init() override;
     // le son n de DIGITAL.PAK, emballé en VOC ; nullptr s'il n'existe pas
     MemSound *digital(size_t n);
+    // la partie du son n à répéter (début et longueur aux octets 8 et 12 de l'en-tête), pour un son tenu
+    MemSound *digitalLoop(size_t n);
     // Fonction 40640h de GLORY.EXE : effet de la destruction d'un objet selon la taille de son explosion (valeur y du
     // chunk EXPL) : 200 ou plus = 8, 45 à 199 = 7, moins = 6
     static DigitalEffect explosionEffect(int16_t size);
@@ -43,4 +47,6 @@ protected:
 private:
     bool wog_initialized{false};
     std::vector<uint8_t *> vocs;
+    std::unordered_map<size_t, MemSound *> loops;
+    void addLoop(const uint8_t *entry, size_t size, size_t index);
 };

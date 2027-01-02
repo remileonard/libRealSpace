@@ -97,7 +97,7 @@ void RSMixer::initEngine(int rate) {
         }
         case 2: {
             auto mt32 = std::make_unique<Mt32Device>(debug);
-            if (!port.empty() && mt32->open(port.c_str())) {
+            if (RSMusic::hasMt32Files() && !port.empty() && mt32->open(port.c_str())) {
                 this->device = std::move(mt32);
                 this->music = new RSMusic("ROL", "RMUSIC.PAK", "STRIKE.MT", "ROL", "STRIKE.MT");
             }
@@ -105,7 +105,7 @@ void RSMixer::initEngine(int rate) {
         }
         case 3: {
             auto mt32emu = std::make_unique<Mt32EmuDevice>(debug);
-            if (mt32emu->open(mt32RomDir, this->sampleRate)) {
+            if (RSMusic::hasMt32Files() && mt32emu->open(mt32RomDir, this->sampleRate)) {
                 this->device = std::move(mt32emu);
                 this->music = new RSMusic("ROL", "RMUSIC.PAK", "STRIKE.MT", "ROL", "STRIKE.MT");
             }
@@ -735,6 +735,9 @@ void RSMixer::playOrUpdateEffectAt(int effect, uint8_t *voc, size_t vocSize, con
     Mix_Volume(c, mix_volume);
     vocEmitters[c] = emitter;
     vocData[c] = voc;
+}
+
+void RSMixer::setEffectPitch(int effect, const void *emitter, float pitch) {
 }
 
 bool RSMixer::isEffectPlaying(int effect, uint8_t *voc, const void *emitter) {

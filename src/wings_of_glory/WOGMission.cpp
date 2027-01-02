@@ -425,6 +425,10 @@ void WOGMission::rebuildActor(SCMissionActors *actor) {
         if (this->engine_plane == actor->plane) {
             this->engine_plane = nullptr;
         }
+        WOGPlane *wog_plane = dynamic_cast<WOGPlane *>(actor->plane);
+        if (wog_plane != nullptr) {
+            wog_plane->stopEngineSound();
+        }
         delete actor->brain;
         actor->brain = nullptr;
         delete actor->plane;
@@ -453,6 +457,17 @@ void WOGMission::rebuildActor(SCMissionActors *actor) {
     actor->current_command = OP_NOOP;
     actor->current_command_executed = false;
     actor->override_progs.clear();
+}
+
+// un avion détruit ou retiré de la mission n'est plus simulé : son moteur se tait ici
+void WOGMission::update() {
+    SCMission::update();
+    for (auto actor : this->actors) {
+        WOGPlane *plane = dynamic_cast<WOGPlane *>(actor->plane);
+        if (plane != nullptr && !plane->isEngineHeard()) {
+            plane->stopEngineSound();
+        }
+    }
 }
 
 // ordre du joueur à tous les ailiers dont il est le chef

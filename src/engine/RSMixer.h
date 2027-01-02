@@ -159,6 +159,8 @@ public:
     virtual void playEffectAt(int effect, uint8_t *voc, size_t vocSize, const Vector3D &position, float distance);
     // Même chose, relancé ou mis à jour par émetteur.
     virtual void playOrUpdateEffectAt(int effect, uint8_t *voc, size_t vocSize, const void *emitter, const Vector3D &position, float distance, bool loop = false, float gain = 1.0f);
+    // Hauteur d'un effet tenu (1 : celle du son) ; sans effet avec SDL_mixer, qui ne change pas la fréquence d'un canal.
+    virtual void setEffectPitch(int effect, const void *emitter, float pitch);
     // L'effet tenu de cet émetteur joue encore (clé effect, ou le VOC voc avec SDL_mixer).
     virtual bool isEffectPlaying(int effect, uint8_t *voc, const void *emitter);
     // Arrête le VOC tenu voc de cet émetteur (SDL_mixer ; R4Mixer arrête par la clé de stopSoundFx).

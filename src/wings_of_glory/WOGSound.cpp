@@ -71,6 +71,26 @@ MemSound *WOGSound::makeVoc(const uint8_t *entry, size_t size, size_t index) {
     return sound;
 }
 
+void WOGSound::addLoop(const uint8_t *entry, size_t size, size_t index) {
+    ByteStream stream((uint8_t *)entry, size);
+    stream.MoveForward(8);
+    uint32_t start = stream.ReadUInt32LE();
+    uint32_t length = stream.ReadUInt32LE();
+    if (length == 0 || DIGITAL_HEADER_SIZE + start + length > size) {
+        return;
+    }
+    std::vector<uint8_t> loop(entry, entry + DIGITAL_HEADER_SIZE);
+    const uint8_t *samples = entry + DIGITAL_HEADER_SIZE + start;
+    loop.insert(loop.end(), samples, samples + length);
+    for (size_t i = 0; i < sizeof(length); i++) {
+        loop[i] = (uint8_t)((length >> (8 * i)) & 0xFF);
+    }
+    MemSound *sound = this->makeVoc(loop.data(), loop.size(), index);
+    this->vocs.push_back(sound->data);
+    this->loops[index] = sound;
+    printf("WOGSound: son %zu, partie repetee %u a %u\n", index, start, start + length);
+}
+
 void WOGSound::init() {
     if (this->wog_initialized) {
         return;
@@ -93,6 +113,7 @@ void WOGSound::init() {
         MemSound *sound = this->makeVoc(entry->data, entry->size, i);
         this->vocs.push_back(sound->data);
         this->sounds.push_back(sound);
+        this->addLoop(entry->data, entry->size, i);
         printf("WOGSound: son %zu, %zu octets\n", i, entry->size - DIGITAL_HEADER_SIZE);
     }
     delete pak;
@@ -104,6 +125,14 @@ MemSound *WOGSound::digital(size_t n) {
         return nullptr;
     }
     return this->sounds[n];
+}
+
+MemSound *WOGSound::digitalLoop(size_t n) {
+    auto found = this->loops.find(n);
+    if (found == this->loops.end()) {
+        return nullptr;
+    }
+    return found->second;
 }
 
 WOGSound::DigitalEffect WOGSound::explosionEffect(int16_t size) {
