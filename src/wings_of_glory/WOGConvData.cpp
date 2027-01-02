@@ -74,7 +74,7 @@ bool WOGConvData::readFigures(bool wwi) {
     return true;
 }
 
-// 0 et 18 GROUP_SHOT : décor (9), puis les figures et les textes qui suivent
+// 0 et 18 GROUP_SHOT : décor (9), puis les figures ; le plan se joue seul avant la commande suivante
 bool WOGConvData::readGroupShot(size_t at, bool wwi) {
     ConvRecord shot;
     shot.offset = at;
@@ -84,17 +84,10 @@ bool WOGConvData::readGroupShot(size_t at, bool wwi) {
         return false;
     }
     shot.background = this->readName();
+    shot.value = wwi ? GROUP_SHOT_WWI_DURATION : GROUP_SHOT_DURATION;
     this->recordList.push_back(shot);
     if (!this->readFigures(wwi)) {
         return false;
-    }
-    while (this->atCommand(CONV_SHOW_TEXT)) {
-        size_t sub = this->stream.GetCurrentPosition();
-        this->stream.ReadByte();
-        if (!this->readShowText(sub)) {
-            return false;
-        }
-        this->recordList.back().level = 1;
     }
     return true;
 }
@@ -132,6 +125,8 @@ bool WOGConvData::readCloseUp(size_t at) {
         // CLOSEUP_SAME : suite du texte de la réplique précédente, dite par le même son
         if (op == CONV_CLOSEUP_CONTINUATION) {
             voice = this->nextVoice(sentence.text);
+        } else {
+            this->recordList.back().value = TEXT_CONTINUES;
         }
         sentence.voice = voice;
         this->recordList.push_back(sentence);

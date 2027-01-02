@@ -15,6 +15,7 @@ public:
 protected:
     void SetArchive(PakEntry *convPakEntry) override;
     void pushFrame(ConvFrame *frame, const std::vector<ConvRecord> &records, const ConvRecord &record) override;
+    void CheckFrameExpired(void) override;
     void applyGroupPalette(void) override;
     void drawCloseUpFace(int mouth) override;
     // options Speech et Text (Ctrl+S et Ctrl+T du menu)
@@ -28,6 +29,16 @@ private:
     // bruit d'un SHOW_TEXT de couleur 255 (klaxon) : il continue pendant les répliques suivantes
     static constexpr int NOISE_CHANNEL = 7;
     static constexpr uint32_t SAME_VOICE_DURATION = 1000;
+    // durées des sources, en tics de 1/60 s
+    static constexpr uint32_t TICKS_PER_SECOND = 60;
+    static constexpr uint32_t FACE_IMAGE_TICKS = 4;
+    static constexpr uint32_t CLOSEUP_TICKS = 45;
+    static constexpr uint32_t CONTINUATION_TICKS = 60;
+    static constexpr uint32_t AFTER_TEXT_TICKS = 4 * FACE_IMAGE_TICKS;
+    static constexpr uint32_t AFTER_EMPTY_TICKS = 10 * FACE_IMAGE_TICKS;
+    static constexpr uint32_t SHOW_TEXT_TICKS = 500;
+    static constexpr uint32_t SHOW_NOISE_TICKS = 80;
+    static constexpr uint32_t END_TICKS = 50;
     static constexpr size_t SOUND_HEADER_SIZE = 32;
     static constexpr const char *SPEECH_LIPS = "i hear that dawn patrol is not everything it is cracked up to be.";
     // sons à 11 025 Hz au moins, 15 bouches par seconde, 2 lettres lues au plus par bouche
@@ -41,6 +52,16 @@ private:
     // sons de la conversation : l'entrée de CDCONVNS.PAK qui porte son numéro, un son brut par réplique
     PakArchive speech;
     int played_voice{ -1 };
+    // durée minimale d'un gros plan avec voix, quand le son est plus court
+    std::unordered_map<ConvFrame *, uint32_t> shortest_times;
+    // la dernière image reste un instant après la dernière réplique
+    bool closing{ false };
+    uint32_t closing_start{ 0 };
+    static uint32_t ticksToMs(uint32_t ticks);
+    static uint32_t closeUpTicks(const ConvRecord &record, const std::string &lip_text);
+    static uint32_t showTextTicks(const ConvRecord &record);
+    void keepShortVoice(void);
+    void holdLastImage(void);
     void loadSpeech(void);
     void removeVoice(void);
     void drawFaceImage(int image);

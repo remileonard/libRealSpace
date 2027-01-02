@@ -705,6 +705,16 @@ static int closeUpMouth(const std::string &text, uint32_t reads) {
     return mouth;
 }
 
+uint32_t SCConvPlayer::countMouths(const std::string &text) {
+    size_t cursor = 0;
+    uint32_t reads = 0;
+    while (cursor < text.size()) {
+        advanceCloseUpMouth(text, cursor);
+        reads++;
+    }
+    return reads;
+}
+
 // Durée d'une réplique de gros plan sans voix, en ms (§ 7.4 et § 8.7 de CONV_SYSTEM.md).
 static uint32_t closeUpDuration(const ConvFrame *frame, uint8_t op, ConvFormat format) {
     if (format == ConvFormat::Cd) {
@@ -716,13 +726,7 @@ static uint32_t closeUpDuration(const ConvFrame *frame, uint8_t op, ConvFormat f
     if (frame->lip_text.empty()) {
         return 1500;
     }
-    size_t cursor = 0;
-    uint32_t reads = 0;
-    while (cursor < frame->lip_text.size()) {
-        advanceCloseUpMouth(frame->lip_text, cursor);
-        reads++;
-    }
-    return (reads + 40) * 100;
+    return (SCConvPlayer::countMouths(frame->lip_text) + 40) * 100;
 }
 
 // Durée d'une réplique de scène de groupe sans voix, en ms (§ 7.2 et § 8.6 de CONV_SYSTEM.md).

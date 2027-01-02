@@ -145,6 +145,8 @@ public:
     SCConvPlayer();
     ~SCConvPlayer();
 
+    // nombre de bouches lues dans un texte de gros plan
+    static uint32_t countMouths(const std::string &text);
     void init();
     void runFrame(void);
     void SetID(int32_t id);

@@ -26,6 +26,8 @@ void WOGConvPlayer::SetArchive(PakEntry *convPakEntry) {
         this->conversation_frames.clear();
         this->conversation_frames.shrink_to_fit();
     }
+    this->closing = false;
+    this->shortest_times.clear();
     WOGConvData script(convPakEntry->data, convPakEntry->size, this->conversationID);
     script.parse();
     this->buildFrames(script.records(), ConvFormat::Floppy);
@@ -33,12 +35,75 @@ void WOGConvPlayer::SetArchive(PakEntry *convPakEntry) {
     initialized = true;
 }
 
-// un SHOW_TEXT derrière un gros plan garde sa propre couleur
+uint32_t WOGConvPlayer::ticksToMs(uint32_t ticks) {
+    return ticks * 1000 / TICKS_PER_SECOND;
+}
+
+// Conv::play, réplique sans voix : une bouche par image, une durée minimale, puis quelques images bouche fermée sauf si le
+// texte continue
+uint32_t WOGConvPlayer::closeUpTicks(const ConvRecord &record, const std::string &lip_text) {
+    uint32_t shortest = record.op == CONV_CLOSEUP ? CLOSEUP_TICKS : CONTINUATION_TICKS;
+    uint32_t ticks = (std::max)(countMouths(lip_text) * FACE_IMAGE_TICKS, shortest);
+    if (record.value == WOGConvData::TEXT_CONTINUES) {
+        return ticks;
+    }
+    return ticks + (lip_text.empty() ? AFTER_EMPTY_TICKS : AFTER_TEXT_TICKS);
+}
+
+uint32_t WOGConvPlayer::showTextTicks(const ConvRecord &record) {
+    if (record.text.empty() || record.color == COLOR_OF_FONT) {
+        return SHOW_NOISE_TICKS;
+    }
+    return SHOW_TEXT_TICKS;
+}
+
+// durées de Conv::play ; un SHOW_TEXT derrière un gros plan garde sa propre couleur
 void WOGConvPlayer::pushFrame(ConvFrame *frame, const std::vector<ConvRecord> &records, const ConvRecord &record) {
-    if (record.op == CONV_SHOW_TEXT) {
+    if (record.op == CONV_GROUP_SHOT) {
+        frame->duration = record.value;
+    } else if (record.op == CONV_SHOW_TEXT) {
         frame->textColor = record.color;
+        frame->duration = ticksToMs(showTextTicks(record));
+    } else {
+        frame->duration = ticksToMs(closeUpTicks(record, frame->lip_text));
+        this->shortest_times[frame] = ticksToMs(record.op == CONV_CLOSEUP ? CLOSEUP_TICKS : CONTINUATION_TICKS);
     }
     SCConvPlayer::pushFrame(frame, records, record);
+}
+
+// son fini avant la durée minimale de la réplique : le texte reste jusque-là
+void WOGConvPlayer::keepShortVoice(void) {
+    ConvFrame *frame = this->current_frame;
+    auto shortest = this->shortest_times.find(frame);
+    if (frame->sound_file_name == nullptr || shortest == this->shortest_times.end() || !WOGState::getInstance().isTextOn()) {
+        return;
+    }
+    if (Mixer.isSoundPlaying(VOICE_CHANNEL)) {
+        return;
+    }
+    this->removeVoice();
+    frame->lip_text.clear();
+    frame->duration = shortest->second;
+}
+
+void WOGConvPlayer::holdLastImage(void) {
+    this->closing = true;
+    this->closing_start = SDL_GetTicks();
+    this->current_frame->lip_text.clear();
+    this->current_frame->SetExpired(false);
+    printf("CONV %d: derniere image gardee %u ms\n", this->conversationID, ticksToMs(END_TICKS));
+}
+
+void WOGConvPlayer::CheckFrameExpired(void) {
+    if (this->closing) {
+        this->current_frame->SetExpired(SDL_GetTicks() - this->closing_start >= ticksToMs(END_TICKS));
+        return;
+    }
+    this->keepShortVoice();
+    SCConvPlayer::CheckFrameExpired();
+    if (this->current_frame->IsExpired() && this->conversation_frames.size() == 1) {
+        this->holdLastImage();
+    }
 }
 
 void WOGConvPlayer::loadSpeech(void) {

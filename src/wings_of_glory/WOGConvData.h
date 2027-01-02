@@ -16,6 +16,12 @@ public:
         WOG_CONV_CLOSEUP_SAME = 19
     };
 
+    // ConvRecord::value d'une réplique dont le texte continue dans un CLOSEUP_SAME
+    static constexpr uint16_t TEXT_CONTINUES = 1;
+    // ConvRecord::value d'un plan d'ensemble : sa durée en ms
+    static constexpr uint16_t GROUP_SHOT_DURATION = 500;
+    static constexpr uint16_t GROUP_SHOT_WWI_DURATION = 2000;
+
     WOGConvData(uint8_t *data, size_t size, int32_t conversationID);
     // vrai si tout le script a été lu
     bool parse();
