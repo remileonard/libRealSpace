@@ -54,12 +54,15 @@ void PakArchive::Parse(void){
     
     size_t numEntries = (offset-4)/4;
     
+    // Position sur 29 bits, type sur les 3 bits du haut : visible seulement dans une archive de plus de 16 Mo (CDCONVNS.PAK)
+    bool large = this->size > 0x00FFFFFF;
+    uint32_t position_mask = large ? 0x1FFFFFFF : 0x00FFFFFF;
     //First to read all the offsets
     for(int i =0 ; i < numEntries ; i ++){
         offset = stream.ReadUInt32LE();
         PakEntry* entry = new PakEntry();
-        entry->type = (offset & 0xFF000000) >> 24;
-        offset &= 0x00FFFFFF ; //Remove the leading 0xE0 or 0xFF
+        entry->type = (offset & ~position_mask) >> 24;
+        offset &= position_mask; //Remove the leading 0xE0 or 0xFF
         entry->data = this->data + offset;
         entries.push_back(entry);
     }

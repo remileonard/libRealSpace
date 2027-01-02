@@ -41,6 +41,16 @@ std::string WOGConvData::readName() {
     return value;
 }
 
+// CLOSEUP, CLOSEUP_CONTINUATION et SHOW_TEXT prennent chacun un son, dans l'ordre ; une réplique sans texte passe le sien
+std::string WOGConvData::nextVoice(const std::string &text) {
+    int rank = this->next_voice;
+    this->next_voice++;
+    if (text.empty()) {
+        return "";
+    }
+    return std::to_string(rank);
+}
+
 // 1 GROUP_SHOT_ADD_CHARACTER : figure (9), x, y ; les figures de la scène 18 sont celles de la Grande Guerre
 bool WOGConvData::readFigures(bool wwi) {
     WOGConvAssetManager &assets = static_cast<WOGConvAssetManager &>(ConvAssetManager::getInstance());
@@ -108,6 +118,8 @@ bool WOGConvData::readCloseUp(size_t at) {
         return false;
     }
     line.color = this->stream.ReadByte();
+    line.voice = this->nextVoice(line.text);
+    std::string voice = line.voice;
     this->recordList.push_back(line);
     while (this->atCommand(WOG_CONV_CLOSEUP_SAME) || this->atCommand(CONV_CLOSEUP_CONTINUATION)) {
         ConvRecord sentence;
@@ -115,8 +127,13 @@ bool WOGConvData::readCloseUp(size_t at) {
         sentence.op = CONV_CLOSEUP_CONTINUATION;
         sentence.level = 1;
         sentence.color = line.color;
-        this->stream.ReadByte();
+        uint8_t op = this->stream.ReadByte();
         sentence.text = this->stream.ReadStringNoSize(this->size - this->stream.GetCurrentPosition());
+        // CLOSEUP_SAME : suite du texte de la réplique précédente, dite par le même son
+        if (op == CONV_CLOSEUP_CONTINUATION) {
+            voice = this->nextVoice(sentence.text);
+        }
+        sentence.voice = voice;
         this->recordList.push_back(sentence);
     }
     return true;
@@ -133,6 +150,7 @@ bool WOGConvData::readShowText(size_t at) {
     }
     text.color = this->stream.ReadByte();
     text.text = this->stream.ReadStringNoSize(this->size - this->stream.GetCurrentPosition());
+    text.voice = this->nextVoice(text.text);
     this->recordList.push_back(text);
     return true;
 }
@@ -153,6 +171,7 @@ bool WOGConvData::readJump(size_t at) {
 
 bool WOGConvData::parse() {
     this->recordList.clear();
+    this->next_voice = 0;
     bool ok = true;
     while (ok && this->stream.GetCurrentPosition() < this->size) {
         size_t at = this->stream.GetCurrentPosition();

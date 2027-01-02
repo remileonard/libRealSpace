@@ -1068,14 +1068,22 @@ void SCConvPlayer::DrawText(void) {
             current = rest;
             rest.clear();
         }
-        Point2D origin;
-        origin.x = 0;
-        origin.y = 156 + 15 * line;
-        VGA.getFrameBuffer()->printText(this->font, &origin, (char *)current.c_str(), this->current_frame->textColor, 0,
-                                        static_cast<uint32_t>(current.size()), 2, 0, TEXT_JUSTIFY_CENTER, 320);
+        this->drawTextLine(current, 156 + 15 * line);
         line++;
     }
 }
+
+void SCConvPlayer::drawTextLine(const std::string &line, int y) {
+    Point2D origin;
+    origin.x = 0;
+    origin.y = y;
+    VGA.getFrameBuffer()->printText(this->font, &origin, (char *)line.c_str(), this->current_frame->textColor, 0, static_cast<uint32_t>(line.size()), 2, 0, TEXT_JUSTIFY_CENTER, 320);
+}
+
+uint32_t SCConvPlayer::faceImages(uint32_t elapsed) {
+    return elapsed / 100;
+}
+
 void SCConvPlayer::applyGroupPalette(void) {
     ConvAssetManager &ConvAssets = ConvAssetManager::getInstance();
     ByteStream paletteReader;
@@ -1281,7 +1289,7 @@ void SCConvPlayer::drawCloseUp(bool lips) {
             if (!frame->voice_mouths.empty()) {
                 mouth = voiceMouth(frame, true);
             } else {
-                mouth = closeUpMouth(frame->lip_text, (SDL_GetTicks() - frame->creationTime) / 100);
+                mouth = closeUpMouth(frame->lip_text, this->faceImages(SDL_GetTicks() - frame->creationTime));
             }
         }
         this->drawCloseUpFace(mouth);
@@ -1665,7 +1673,7 @@ void SCConvPlayer::runFrame(void) {
     
     
 
-    uint32_t scene_tick = SDL_GetTicks() / 100;
+    uint32_t scene_tick = this->faceImages(SDL_GetTicks());
     if (scene_tick != this->blink_tick) {
         this->blink_tick = scene_tick;
         this->blinking = std::rand() % 30 == 0;

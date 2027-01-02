@@ -132,6 +132,10 @@ protected:
     std::string speakerName(uint8_t speaker);
     void applyWingType(uint8_t pilot);
     virtual void DrawText(void);
+    // une ligne de texte déjà coupée, centrée sur l'écran
+    virtual void drawTextLine(const std::string &line, int y);
+    // nombre d'images de visage jouées en elapsed ms (10 par seconde)
+    virtual uint32_t faceImages(uint32_t elapsed);
     virtual std::string expandTextCodes(const std::string &raw);
     int txt_color{0};
     SCState &GameState = SCState::getInstance();

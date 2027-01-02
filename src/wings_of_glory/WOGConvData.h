@@ -27,10 +27,13 @@ private:
     size_t size{ 0 };
     int32_t conversation{ 0 };
     std::vector<ConvRecord> recordList;
+    // rang du prochain son de la conversation dans CDCONVNS.PAK
+    int next_voice{ 0 };
 
     bool enough(size_t count);
     bool atCommand(uint8_t op);
     std::string readName();
+    std::string nextVoice(const std::string &text);
     bool readFigures(bool wwi);
     bool readGroupShot(size_t at, bool wwi);
     bool readCloseUp(size_t at);
