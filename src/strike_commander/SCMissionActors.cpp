@@ -1294,9 +1294,9 @@ void SCMissionActorsGround::emitSmoke(float dt) {
     }
     this->smoke_wait += SMOKE_INTERVAL;
     Vector3D orientation = {
-        360.0f - (float)this->object->azymuth + 90.0f,
-        (float)this->object->pitch,
-        -(float)this->object->roll
+        degreeToRad(360.0f - (float)this->object->azymuth + 90.0f),
+        degreeToRad((float)this->object->pitch),
+        -degreeToRad((float)this->object->roll)
     };
     Vector3D point = {
         source.x,

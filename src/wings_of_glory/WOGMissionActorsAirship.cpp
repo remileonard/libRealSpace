@@ -190,8 +190,8 @@ void WOGMissionActorsAirship::emitSmoke(float dt) {
     }
     this->smoke_wait = ORIGINAL_FRAME_SECONDS;
     Vector3D orientation = {
-        360.0f - this->wreck->heading + 90.0f,
-        this->wreck->pitch,
+        degreeToRad(360.0f - this->wreck->heading + 90.0f),
+        degreeToRad(this->wreck->pitch),
         0.0f
     };
     for (int i = 0; i < this->wreck->smokePuffs(); i++) {
