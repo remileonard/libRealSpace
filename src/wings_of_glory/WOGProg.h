@@ -30,7 +30,8 @@ protected:
         WOG_OP_BRANCH = 78,
         WOG_OP_TOGGLE_FLAG = 84,
         WOG_OP_IS_SCENE_ACTIVE = 130,
-        WOG_OP_OBJ_137 = 137,
+        WOG_OP_ROUNDS_TO_WORK = 137,
+        WOG_OP_DIST_TO_TARGET_METERS = 153,
         WOG_OP_RESTART_OBJ_WORK = 154,
         WOG_OP_IF_TARGET_IN_AREA_WORK = 155
     };
@@ -38,6 +39,9 @@ protected:
     static const uint16_t SELF_OBJECT = 0xFFFF;
     // garde contre une boucle sans fin dans une seule exécution du programme
     static const int MAX_JUMPS = 1000;
+    static constexpr int MAX_DISTANCE = 255;
+    // GroundWeapon::notify : coups rendus au canon par l'ordre d'attaque
+    static constexpr int REARMED_ROUNDS = 6000;
     int jumps{ 0 };
 
     const std::map<uint8_t, Instruction> &instructionTable() override;
@@ -48,7 +52,7 @@ protected:
     void setVariable(const char *name, uint16_t number, int value);
     void compare(int left, int right);
     PROG selfAsStrike(const PROG &instruction);
-    void traceOnce(const char *text);
+    Vector3D position(SCMissionActors *of);
 
     void jumpTo(size_t label) override;
     void opMoveValueToWorkRegister(const PROG &instruction) override;
@@ -63,6 +67,9 @@ protected:
     void opCmpWorkWithValue(const PROG &instruction) override;
     void opCmpValueWithWork(const PROG &instruction) override;
     void opMulValueWithWork(const PROG &instruction) override;
+    void opSetWaitForSeconds(const PROG &instruction) override;
+    void opDeactivateObj(const PROG &instruction) override;
+    void opSetObjDestroyTarget(const PROG &instruction) override;
     void opShowHideOnNavMap(const PROG &instruction) override;
     void opJoinLeavePlayerTeam(const PROG &instruction) override;
     void opRandomToWork(const PROG &instruction) override;
@@ -76,7 +83,8 @@ protected:
     void opBranch(const PROG &instruction) override;
     void opToggleFlag(const PROG &instruction);
     void opIsSceneActive(const PROG &instruction);
-    void opObj137(const PROG &instruction);
+    void opRoundsToWork(const PROG &instruction);
+    void opDistToTargetMeters(const PROG &instruction);
     void opRestartObjWork(const PROG &instruction);
     void opIfTargetInAreaWork(const PROG &instruction);
 };

@@ -29,6 +29,8 @@ public:
     float stallSpeed();
     // carburant restant / capacité (aiguille FUEL du cockpit)
     float fuelFraction();
+    // coups restants de la première arme emportée, sur tous ses postes
+    int mainRounds();
 
 protected:
     static constexpr float FIXED_INCIDENCE_DEG = 2.25f;

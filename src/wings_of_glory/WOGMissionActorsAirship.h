@@ -38,6 +38,7 @@ private:
     Vector3D destination;
     float smoke_wait{ 0.0f };
     float damageFraction();
+    void runUpdateScript();
     void fly(float dt);
     void nextWreck();
     void updateWreck(float dt);

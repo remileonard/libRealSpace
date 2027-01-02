@@ -990,6 +990,23 @@ int WOGPlane::fullestStation(uint8_t weaponId) {
     return fullest;
 }
 
+int WOGPlane::mainRounds() {
+    int rounds = 0;
+    SCWeaponLoadoutHardPoint *main_station = nullptr;
+    for (auto station : this->weaps_load) {
+        if (station == nullptr) {
+            continue;
+        }
+        if (main_station == nullptr) {
+            main_station = station;
+        }
+        if (station->objct->wdat->weapon_id == main_station->objct->wdat->weapon_id) {
+            rounds += station->nb_weap;
+        }
+    }
+    return rounds;
+}
+
 int WOGPlane::countProjectiles(SCMission *mission, int launchClass, int shooterFilter) {
     int count = 0;
     if (mission == nullptr) {

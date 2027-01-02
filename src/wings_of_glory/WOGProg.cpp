@@ -4,7 +4,7 @@
 //
 #include "WOGProg.h"
 #include "WOGMission.h"
-#include <set>
+#include "WOGPlane.h"
 
 WOGProg::WOGProg(SCMissionActors *profile, std::vector<PROG> prog, SCMission *mission, uint8_t prog_id) : SCProg(profile, prog, mission, prog_id) {
 }
@@ -23,6 +23,9 @@ std::map<uint8_t, SCProg::Instruction> WOGProg::buildInstructionTable() {
     table[OP_CMP_WORK_WITH_VALUE] = static_cast<Instruction>(&WOGProg::opCmpWorkWithValue);
     table[OP_CMP_VALUE_WITH_WORK] = static_cast<Instruction>(&WOGProg::opCmpValueWithWork);
     table[OP_MUL_VALUE_WITH_WORK] = static_cast<Instruction>(&WOGProg::opMulValueWithWork);
+    table[OP_SET_WAIT_FOR_SECONDS] = static_cast<Instruction>(&WOGProg::opSetWaitForSeconds);
+    table[OP_DEACTIVATE_OBJ] = static_cast<Instruction>(&WOGProg::opDeactivateObj);
+    table[OP_SET_OBJ_DESTROY_TARGET] = static_cast<Instruction>(&WOGProg::opSetObjDestroyTarget);
     table[OP_SHOW_ON_NAV_MAP] = static_cast<Instruction>(&WOGProg::opShowHideOnNavMap);
     table[OP_HIDE_FROM_NAV_MAP] = static_cast<Instruction>(&WOGProg::opShowHideOnNavMap);
     table[OP_JOIN_PLAYER_TEAM] = static_cast<Instruction>(&WOGProg::opJoinLeavePlayerTeam);
@@ -38,7 +41,8 @@ std::map<uint8_t, SCProg::Instruction> WOGProg::buildInstructionTable() {
     table[WOG_OP_BRANCH] = static_cast<Instruction>(&WOGProg::opBranch);
     table[WOG_OP_TOGGLE_FLAG] = static_cast<Instruction>(&WOGProg::opToggleFlag);
     table[WOG_OP_IS_SCENE_ACTIVE] = static_cast<Instruction>(&WOGProg::opIsSceneActive);
-    table[WOG_OP_OBJ_137] = static_cast<Instruction>(&WOGProg::opObj137);
+    table[WOG_OP_ROUNDS_TO_WORK] = static_cast<Instruction>(&WOGProg::opRoundsToWork);
+    table[WOG_OP_DIST_TO_TARGET_METERS] = static_cast<Instruction>(&WOGProg::opDistToTargetMeters);
     table[WOG_OP_RESTART_OBJ_WORK] = static_cast<Instruction>(&WOGProg::opRestartObjWork);
     table[WOG_OP_IF_TARGET_IN_AREA_WORK] = static_cast<Instruction>(&WOGProg::opIfTargetInAreaWork);
     return table;
@@ -86,13 +90,6 @@ PROG WOGProg::selfAsStrike(const PROG &instruction) {
         converted.arg = 255;
     }
     return converted;
-}
-
-void WOGProg::traceOnce(const char *text) {
-    static std::set<std::string> seen;
-    if (seen.insert(text).second) {
-        printf("WOGProg: %s\n", text);
-    }
 }
 
 // étiquette (0E65Ch) : recherche depuis le début du programme de l'opcode 8 d'argument n ; introuvable : erreur 901Fh, le
@@ -200,6 +197,49 @@ void WOGProg::opMulValueWithWork(const PROG &instruction) {
     this->work_register *= this->value(instruction);
 }
 
+// attente de 0 seconde : minuteur remis à zéro, commande terminée
+void WOGProg::opSetWaitForSeconds(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    if (instruction.arg != 0) {
+        SCProg::opSetWaitForSeconds(instruction);
+        return;
+    }
+    float &timer = this->scene_script ? this->mission->scene_wait_timer : this->actor->wait_timer;
+    timer = 0.0f;
+    this->task_state = 0;
+    printf("WOGProg %d: minuteur remis a zero\n", this->prog_id);
+}
+
+void WOGProg::opDeactivateObj(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    PROG converted = instruction;
+    if (instruction.arg == SELF_OBJECT) {
+        converted.arg = this->actor->actor_id;
+    }
+    printf("WOGProg %d: objet %d retire par %s#%d\n", this->prog_id, converted.arg, this->actor->actor_name.c_str(), this->actor->actor_id);
+    SCProg::opDeactivateObj(converted);
+}
+
+// un canon au sol est réarmé par l'ordre d'attaque (GroundWeapon::notify)
+void WOGProg::opSetObjDestroyTarget(const PROG &instruction) {
+    SCProg::opSetObjDestroyTarget(instruction);
+    if (!this->exec || this->findActor(instruction.arg) == nullptr) {
+        return;
+    }
+    RSEntity *entity = this->actor->object->entity;
+    if (entity->entity_type != EntityType::swpn || entity->swpn_data == nullptr) {
+        return;
+    }
+    if (entity->swpn_data->weapons_round <= 0) {
+        printf("WOGProg %d: canon %s#%d rearme, %d coups\n", this->prog_id, this->actor->actor_name.c_str(), this->actor->actor_id, REARMED_ROUNDS);
+    }
+    entity->swpn_data->weapons_round = REARMED_ROUNDS;
+}
+
 void WOGProg::opShowHideOnNavMap(const PROG &instruction) {
     SCProg::opShowHideOnNavMap(this->selfAsStrike(instruction));
 }
@@ -305,12 +345,38 @@ void WOGProg::opIsSceneActive(const PROG &instruction) {
     printf("WOGProg %d: OP_IS_SCENE_ACTIVE, aucune scene pour la zone %d\n", this->prog_id, instruction.arg);
 }
 
-// opcode 137 : registre = 43E44h(objet n), rôle non établi
-void WOGProg::opObj137(const PROG &instruction) {
+// opcode 137 : registre = coups restants de la première arme de l'avion n (WeaponSet::roundsOf)
+void WOGProg::opRoundsToWork(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    this->traceOnce("opcode 137 (registre = 43E44h(objet n)) non implemente : role non etabli");
+    this->work_register = 0;
+    SCMissionActors *armed = this->findActor(instruction.arg);
+    if (armed == nullptr || armed->plane == nullptr) {
+        return;
+    }
+    this->work_register = dynamic_cast<WOGPlane *>(armed->plane)->mainRounds();
+}
+
+// opcode 153 : registre = distance de l'objet n, en mètres, 255 au plus
+void WOGProg::opDistToTargetMeters(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    this->work_register = 0;
+    SCMissionActors *other = this->findActor(instruction.arg);
+    if (other == nullptr || this->scene_script) {
+        return;
+    }
+    Vector3D way = this->position(other) - this->position(this->actor);
+    this->work_register = (std::min)((int)way.Length(), MAX_DISTANCE);
+}
+
+Vector3D WOGProg::position(SCMissionActors *of) {
+    if (of->plane != nullptr) {
+        return Vector3D(of->plane->x, of->plane->y, of->plane->z);
+    }
+    return of->object->position;
 }
 
 // opcode 154 : remet en jeu l'objet numéro registre (unitEnd du jeu)
@@ -359,8 +425,10 @@ std::string WOGProg::instructionName(uint8_t opcode) {
         return "OP_TOGGLE_FLAG";
     case WOG_OP_IS_SCENE_ACTIVE:
         return "OP_IS_SCENE_ACTIVE";
-    case WOG_OP_OBJ_137:
-        return "OP_OBJ_137";
+    case WOG_OP_ROUNDS_TO_WORK:
+        return "OP_ROUNDS_TO_WORK";
+    case WOG_OP_DIST_TO_TARGET_METERS:
+        return "OP_DIST_TO_TARGET_METERS";
     case WOG_OP_RESTART_OBJ_WORK:
         return "OP_RESTART_OBJ_WORK";
     case WOG_OP_IF_TARGET_IN_AREA_WORK:
@@ -377,7 +445,8 @@ std::string WOGProg::instructionName(uint8_t opcode) {
 
 bool WOGProg::namesObject(uint8_t opcode) {
     switch (opcode) {
-    case WOG_OP_OBJ_137:
+    case WOG_OP_ROUNDS_TO_WORK:
+    case WOG_OP_DIST_TO_TARGET_METERS:
         return true;
     default:
         return false;

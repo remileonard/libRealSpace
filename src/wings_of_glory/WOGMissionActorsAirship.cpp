@@ -94,7 +94,20 @@ void WOGMissionActorsAirship::onMissionUpdate(const MissionUpdateEvent &event) {
     if (this->is_destroyed) {
         return;
     }
+    if (this->profile == nullptr) {
+        this->runUpdateScript();
+    }
     this->fly(event.delta_time);
+}
+
+// SCMissionActors::onMissionUpdate n'exécute le script que d'un objet qui a un profil ; GBALLOON n'en a pas
+void WOGMissionActorsAirship::runUpdateScript() {
+    if (this->on_update.empty()) {
+        return;
+    }
+    SCProg *prog = this->mission->createProg(this, this->on_update, this->object->on_mission_update);
+    prog->execute();
+    delete prog;
 }
 
 void WOGMissionActorsAirship::place(WOGAirshipModel *source) {
