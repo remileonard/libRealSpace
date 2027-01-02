@@ -1230,3 +1230,134 @@ void SCMissionActorsSwpn::updateFire() {
         this->fireGun();
     }
 }
+
+SCMissionActorsGround::SCMissionActorsGround(float max_speed) : max_speed(max_speed) {
+}
+
+bool SCMissionActorsGround::setObjective(prog_op command, uint8_t arg) {
+    bool changed = this->current_command != command || this->current_command_arg != arg;
+    bool in_progress = SCMissionActors::setObjective(command, arg);
+    if (command == OP_SET_OBJ_FLY_TO_AREA) {
+        return in_progress;
+    }
+    this->has_destination = false;
+    if (command != OP_SET_OBJ_FLY_TO_WP) {
+        return in_progress;
+    }
+    this->destination = this->mission->mission->mission_data.spots[arg]->position;
+    Vector3D way = this->destination - this->object->position;
+    way.y = 0.0f;
+    bool arrived = way.Length() < ARRIVAL_DISTANCE;
+    if (changed || arrived != this->current_command_executed) {
+        printf("VEHICULE: %s#%d point %d (%.0f, %.0f), a %.0f m, %s\n", this->object->member_name.c_str(), this->actor_id, arg, this->destination.x, this->destination.z, way.Length(), arrived ? "atteint" : "en route");
+    }
+    this->current_command_executed = arrived;
+    this->has_destination = !arrived;
+    return !arrived;
+}
+
+void SCMissionActorsGround::onMissionUpdate(const MissionUpdateEvent &event) {
+    SCMissionActors::onMissionUpdate(event);
+    if (!this->is_active || this->is_destroyed || !this->object->alive) {
+        this->driving = false;
+        return;
+    }
+    if (!this->driving) {
+        this->start();
+    }
+    if (this->has_destination) {
+        this->speed = (std::min)(this->speed + ACCELERATION * event.delta_time, (std::max)(this->speed, this->max_speed));
+        this->steer(event.delta_time);
+    } else {
+        this->speed = (std::max)(this->speed - ACCELERATION * event.delta_time, 0.0f);
+    }
+    if (this->speed > 0.0f) {
+        this->move(event.delta_time);
+    }
+    this->emitSmoke(event.delta_time);
+}
+
+// GroundVehicle::integrate (GRNDOBJ.CPP) : une bouffée toutes les 0,3 s au point du chunk SMOK, à l'arrêt aussi
+void SCMissionActorsGround::emitSmoke(float dt) {
+    const RSObjectSmoke &source = this->object->entity->smoke;
+    if (!source.present) {
+        return;
+    }
+    if (this->smoke == nullptr) {
+        this->smoke = new SCSmokeSet();
+        this->smoke->init(&RSSmokeSet::getInstance(), source.type, (uint32_t)(uintptr_t)this);
+        printf("VEHICULE: %s#%d fume, modele %d, point (%.1f, %.1f, %.1f)\n", this->object->member_name.c_str(), this->actor_id, source.type, source.x, source.y, source.z);
+    }
+    this->smoke_wait -= dt;
+    if (this->smoke_wait > 0.0f) {
+        return;
+    }
+    this->smoke_wait += SMOKE_INTERVAL;
+    Vector3D orientation = {
+        360.0f - (float)this->object->azymuth + 90.0f,
+        (float)this->object->pitch,
+        -(float)this->object->roll
+    };
+    Vector3D point = {
+        source.x,
+        source.y,
+        source.z
+    };
+    Vector3D rise = {
+        0.0f,
+        SMOKE_RISE,
+        0.0f
+    };
+    this->smoke->spawn(smokeEmissionPoint(this->object->position, orientation, point), rise);
+}
+
+void SCMissionActorsGround::start() {
+    this->driving = true;
+    this->speed = (float)this->object->speed;
+    this->heading = (float)this->object->azymuth;
+    this->pending_travel = {0.0f, 0.0f, 0.0f};
+}
+
+void SCMissionActorsGround::steer(float dt) {
+    Vector3D way = this->destination - this->object->position;
+    float turn = remainderf(radToDegree(atan2f(way.x, -way.z)) - this->heading, 360.0f);
+    this->heading += (std::clamp)(turn, -TURN_RATE * dt, TURN_RATE * dt);
+}
+
+void SCMissionActorsGround::move(float dt) {
+    const float map_edge = (float)(BLOCK_WIDTH * BLOCK_PER_MAP_SIDE_DIV_2);
+    float angle = degreeToRad(this->heading);
+    this->pending_travel.x += sinf(angle) * this->speed * dt;
+    this->pending_travel.z -= cosf(angle) * this->speed * dt;
+    Vector3D previous = this->object->position;
+    Vector3D next = previous + this->pending_travel;
+    if (fabsf(next.x) >= map_edge || fabsf(next.z) >= map_edge) {
+        if (this->speed > ACCELERATION * dt) {
+            printf("VEHICULE: %s#%d arrete au bord de la carte (%.0f, %.0f)\n", this->object->member_name.c_str(), this->actor_id, next.x, next.z);
+        }
+        this->pending_travel = {0.0f, 0.0f, 0.0f};
+        this->speed = 0.0f;
+        return;
+    }
+    this->pending_travel = this->pending_travel - (next - previous);
+    this->object->position = next;
+    this->object->position.y = this->mission->groundUnder(this);
+    this->followSlope();
+}
+
+// Cap, tangage (nez en haut) et roulis (côté droit en haut) d'après l'altitude du sol devant, derrière, à droite et à gauche
+void SCMissionActorsGround::followSlope() {
+    float angle = degreeToRad(this->heading);
+    float ahead_x = sinf(angle) * SLOPE_PROBE;
+    float ahead_z = -cosf(angle) * SLOPE_PROBE;
+    Vector3D position = this->object->position;
+    RSArea *area = this->mission->area;
+    float climb = area->getY(position.x + ahead_x, position.z + ahead_z) - area->getY(position.x - ahead_x, position.z - ahead_z);
+    float bank = area->getY(position.x - ahead_z, position.z + ahead_x) - area->getY(position.x + ahead_z, position.z - ahead_x);
+    int pitch = (int)lroundf(radToDegree(atan2f(climb, 2.0f * SLOPE_PROBE)));
+    int roll = (int)lroundf(radToDegree(atan2f(bank, 2.0f * SLOPE_PROBE)));
+    int azymuth = (int)lroundf(this->heading) % 360;
+    this->object->azymuth = (uint16_t)((azymuth + 360) % 360);
+    this->object->pitch = (uint16_t)((pitch + 360) % 360);
+    this->object->roll = (uint16_t)((roll + 360) % 360);
+}

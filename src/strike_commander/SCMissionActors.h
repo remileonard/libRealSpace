@@ -117,6 +117,39 @@ public:
     void onMissionUpdate(const MissionUpdateEvent &event) override;
 };
 
+// Objet au sol (classe GRND) : roule vers son point sur OP_SET_OBJ_FLY_TO_WP, freine sur tout autre ordre.
+class SCMissionActorsGround : public SCMissionActors {
+public:
+    explicit SCMissionActorsGround(float max_speed = MAX_SPEED);
+    bool setObjective(prog_op command, uint8_t arg) override;
+
+protected:
+    void onMissionUpdate(const MissionUpdateEvent &event) override;
+
+private:
+    static constexpr float MAX_SPEED = 12.5f;
+    static constexpr float ACCELERATION = 6.25f;
+    static constexpr float TURN_RATE = 25.0f;
+    static constexpr float ARRIVAL_DISTANCE = 100.0f;
+    static constexpr float SLOPE_PROBE = 5.0f;
+    static constexpr float SMOKE_INTERVAL = 0.3f;
+    static constexpr float SMOKE_RISE = 5.0f;
+    float max_speed;
+    float speed{0.0f};
+    float heading{0.0f};
+    float smoke_wait{SMOKE_INTERVAL};
+    bool driving{false};
+    bool has_destination{false};
+    Vector3D destination;
+    // part du déplacement trop petite pour la précision de la position, reportée à l'image suivante
+    Vector3D pending_travel;
+    void start();
+    void steer(float dt);
+    void move(float dt);
+    void followSlope();
+    void emitSmoke(float dt);
+};
+
 class SCMissionActorsStrikeBase : public SCMissionActors {
 public:
     bool setMessage(uint8_t arg) override;

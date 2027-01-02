@@ -47,6 +47,7 @@ protected:
     static constexpr int MAX_PLANES = 8;
     static constexpr float MIN_START_ALTITUDE = 300.0f;
     static constexpr float HOME_RADIUS = 3000.0f;
+    static constexpr float VEHICLE_MAX_SPEED = 8.0f;
     static constexpr int TEAM_ENEMY = 255;
     static constexpr int TEAM_FRIEND = 1;
     int countEnemies();

@@ -298,6 +298,8 @@ void SCMission::loadMission() {
                     actor = new SCMissionActorsStrikeBase();
                 } else if (part->entity != nullptr && part->entity->entity_type == EntityType::swpn) {
                     actor = new SCMissionActorsSwpn();
+                } else if (part->entity != nullptr && part->entity->entity_type == EntityType::ground) {
+                    actor = new SCMissionActorsGround();
                 } else {
                     actor = new SCMissionActors();
                 }
