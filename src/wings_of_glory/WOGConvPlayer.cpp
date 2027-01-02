@@ -5,6 +5,7 @@
 #include "WOGConvPlayer.h"
 #include "WOGConvAssetManager.h"
 #include "WOGConvData.h"
+#include "WOGState.h"
 
 WOGConvPlayer::WOGConvPlayer() {
 }
@@ -29,6 +30,22 @@ void WOGConvPlayer::SetArchive(PakEntry *convPakEntry) {
     script.parse();
     this->buildFrames(script.records(), ConvFormat::Floppy);
     initialized = true;
+}
+
+void WOGConvPlayer::startVoice(void) {
+    if (WOGState::getInstance().isSpeechOn()) {
+        SCConvPlayer::startVoice();
+        return;
+    }
+    delete this->current_frame->sound_file_name;
+    this->current_frame->sound_file_name = nullptr;
+}
+
+void WOGConvPlayer::DrawText(void) {
+    if (!WOGState::getInstance().isTextOn() && !this->current_frame->voice_mouths.empty()) {
+        return;
+    }
+    SCConvPlayer::DrawText();
 }
 
 void WOGConvPlayer::applyGroupPalette(void) {

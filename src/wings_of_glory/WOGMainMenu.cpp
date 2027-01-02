@@ -5,8 +5,13 @@
 
 #include "WOGMainMenu.h"
 #include "WOGAnimationPlayer.h"
+#include "WOGFileRequester.h"
+#include "WOGGameFlow.h"
+#include "WOGInstantAction.h"
+#include "WOGObjectViewer.h"
+#include "WOGShot.h"
 #include "WOGState.h"
-#include <filesystem>
+#include "../engine/EventManager.h"
 
 static const int MENU_X = 66;
 static const int MENU_Y = 35;
@@ -28,16 +33,8 @@ uint64_t WOGMainMenu::now(void) const {
 }
 
 void WOGMainMenu::checkSaveFiles(void) {
-    std::error_code error;
-    this->has_resume_file = std::filesystem::exists("gensave.tmp", error);
-    this->has_save_files = false;
-    for (std::filesystem::directory_iterator it("saved", error), end; !error && it != end; it.increment(error)) {
-        std::string extension = it->path().extension().string();
-        if (extension == ".sav" || extension == ".SAV") {
-            this->has_save_files = true;
-            break;
-        }
-    }
+    this->has_resume_file = WOGState::checkVersion(WOGState::RESUME_FILE);
+    this->has_save_files = !WOGState::listSaves().empty();
 }
 
 static void loadMenuImage(RLEShape &shape, PakArchive &menus, int entry, int image, int x, int y) {
@@ -109,6 +106,8 @@ void WOGMainMenu::focus(void) {
         return;
     }
     this->focused = true;
+    bool after_file_window = this->file_window_open;
+    this->file_window_open = false;
     if (this->start_gameflow) {
         this->startGameFlow();
         return;
@@ -119,18 +118,17 @@ void WOGMainMenu::focus(void) {
     if (resume != this->has_resume_file || saves != this->has_save_files) {
         this->loadImages();
     }
-    this->idle_start = this->now();
     this->animating = -1;
-    if (!this->music_playing) {
-        Mixer.switchBank(0);
-        Mixer.playMusic(17);
-        this->music_playing = true;
+    if (after_file_window) {
+        this->beginFade(this->chosen_file.empty() ? CHOICE_NONE : CHOICE_LOAD_GAME);
+        return;
     }
+    this->startMenuMusic();
 }
 
 void WOGMainMenu::unFocus(void) {
     this->focused = false;
-    if (this->music_playing) {
+    if (this->music_playing && !this->file_window_open) {
         Mixer.stopMusic();
         this->music_playing = false;
     }
@@ -195,15 +193,41 @@ void WOGMainMenu::startGameFlow(void) {
 }
 
 void WOGMainMenu::OnContinue(void) {
-    printf("WOG MENU: Continue Game, pas encore porte\n");
+    this->openSavedGame(WOGState::RESUME_FILE);
 }
 
 void WOGMainMenu::OnLoadGame() {
-    printf("WOG MENU: Load Game, pas encore porte\n");
+    VGA.setPalette(&this->palette);
+    VGA.getFrameBuffer()->clear();
+    VGA.getFrameBuffer()->drawShape(&this->background);
+    WOGFileRequester *requester = WOGFileRequester::create();
+    requester->init();
+    requester->open(WOGFileRequester::Mode::LOAD_FROM_MENU, std::bind(&WOGMainMenu::onFileChosen, this, std::placeholders::_1));
+    this->file_window_open = true;
+    this->chosen_file.clear();
+    Game->addActivity(requester);
+}
+
+void WOGMainMenu::onFileChosen(std::string filename) {
+    this->chosen_file = filename;
+}
+
+void WOGMainMenu::openSavedGame(std::string filename) {
+    printf("WOG MENU: chargement de %s\n", filename.c_str());
+    if (!WOGState::getInstance().load(filename)) {
+        return;
+    }
+    Mixer.stopMusic();
+    this->music_playing = false;
+    WOGGameFlow *gameflow = dynamic_cast<WOGGameFlow *>(SCGameFlow::create());
+    gameflow->openSavedGame();
+    Game->addActivity(gameflow);
 }
 
 void WOGMainMenu::OnCreateMission(void) {
-    printf("WOG MENU: Create Mission, pas encore porte\n");
+    WOGInstantAction *instant = WOGInstantAction::create();
+    instant->init();
+    Game->addActivity(instant);
 }
 
 
@@ -213,7 +237,9 @@ void WOGMainMenu::OnFlightRecorder(void) {
 
 
 void WOGMainMenu::OnViewObject() {
-    printf("WOG MENU: View Objects, pas encore porte\n");
+    WOGObjectViewer *viewer = WOGObjectViewer::create();
+    viewer->init();
+    Game->addActivity(viewer);
 }
 
 void WOGMainMenu::playIntro(void) {
@@ -223,7 +249,176 @@ void WOGMainMenu::playIntro(void) {
         delete intro;
         return;
     }
+    WOGState &state = WOGState::getInstance();
+    intro->setNarration(state.isSpeechOn(), state.isTextOn());
     Game->addActivity(intro);
+}
+
+void WOGMainMenu::playLogo(size_t image, std::function<void()> next) {
+    WOGShot *logo = WOGShot::create();
+    logo->init();
+    logo->loadArchive("ORIGIN.PAK");
+    logo->loadPalette(0);
+    logo->setHeldImage(image, 50);
+    logo->setTune(WOGShot::NO_TUNE);
+    logo->setSweepsPerLevel(3);
+    logo->setFadeIn(true);
+    logo->setFadeOut(true);
+    logo->setNext(next);
+    Game->addActivity(logo);
+}
+
+void WOGMainMenu::playStartup(void) {
+    this->playLogo(1, std::bind(&WOGMainMenu::playSecondLogo, this));
+}
+
+void WOGMainMenu::playSecondLogo(void) {
+    this->playLogo(2, std::bind(&WOGMainMenu::playIntro, this));
+}
+
+void WOGMainMenu::startMenuMusic(void) {
+    WOGState &state = WOGState::getInstance();
+    Mixer.muteMusic(!state.isMusicOn());
+    Mixer.switchBank(0);
+    Mixer.playMusic(MENU_TUNE);
+    this->music_playing = true;
+    this->idle_start = this->now();
+}
+
+// 30 s sans choix : le morceau du menu boucle sans fin.
+bool WOGMainMenu::isIdle(void) {
+    if (this->now() - this->idle_start < MENU_IDLE_TICKS) {
+        return false;
+    }
+    printf("WOG MENU: 30 s sans choix, introduction\n");
+    return true;
+}
+
+void WOGMainMenu::beginFade(Choice choice) {
+    this->fading = true;
+    this->fading_choice = choice;
+    this->fade_start = this->now();
+    Mixer.stopMusic(true);
+    printf("WOG MENU: fondu de la musique, choix %d\n", (int)choice);
+}
+
+void WOGMainMenu::updateFade(void) {
+    if (Mixer.getMusicID() != UINT32_MAX && this->now() - this->fade_start < FADE_LIMIT_TICKS) {
+        return;
+    }
+    Mixer.stopMusic();
+    this->fading = false;
+    this->music_playing = false;
+    if (this->fading_choice == CHOICE_LOAD_GAME) {
+        this->openSavedGame(this->chosen_file);
+    } else {
+        this->choose(this->fading_choice);
+    }
+    if (this->focused) {
+        this->startMenuMusic();
+    }
+}
+
+bool WOGMainMenu::letterPressed(SDL_Keycode letter) {
+    return EventManager::getInstance().isKeyJustPressed(SDL_GetScancodeFromKey(letter));
+}
+
+bool WOGMainMenu::anyKeyPressed(void) {
+    EventManager &events = EventManager::getInstance();
+    for (int code = SDL_SCANCODE_A; code < SDL_NUM_SCANCODES; code++) {
+        if (events.isKeyJustPressed((SDL_Scancode)code)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// checkHotkeys (HOTKEYS.CPP) : Ctrl+S, Ctrl+T, Ctrl+M, Alt+X et P.
+void WOGMainMenu::checkShortcuts(void) {
+    int modifiers = EventManager::getInstance().getKeyModifiers();
+    if ((modifiers & KEY_MOD_CTRL) != 0) {
+        if (WOGMainMenu::letterPressed(SDLK_s)) {
+            this->toggleSpeech();
+        } else if (WOGMainMenu::letterPressed(SDLK_t)) {
+            this->toggleText();
+        } else if (WOGMainMenu::letterPressed(SDLK_m)) {
+            this->toggleMusic();
+        }
+    }
+    if ((modifiers & KEY_MOD_ALT) != 0 && WOGMainMenu::letterPressed(SDLK_x)) {
+        this->showMessage(Message::EXIT_QUESTION, "Exit to DOS? (Y/N)");
+    } else if (WOGMainMenu::letterPressed(SDLK_p)) {
+        this->showMessage(Message::PAUSE, "Game Paused");
+    }
+}
+
+void WOGMainMenu::toggleMusic(void) {
+    WOGState &state = WOGState::getInstance();
+    state.flight_options[WOGState::OPTION_MUSIC] = state.isMusicOn() ? 0 : 1;
+    Mixer.muteMusic(!state.isMusicOn());
+    this->showMessage(Message::NOTICE, state.isMusicOn() ? "Music on" : "Music off");
+}
+
+void WOGMainMenu::toggleSpeech(void) {
+    WOGState &state = WOGState::getInstance();
+    state.flight_options[WOGState::OPTION_SPEECH] = state.isSpeechOn() ? 0 : 1;
+    if (!state.isSpeechOn()) {
+        state.flight_options[WOGState::OPTION_TEXT] = 1;
+    }
+    this->showMessage(Message::NOTICE, state.isSpeechOn() ? "Speech on" : "Speech off");
+}
+
+// Sans voix, le texte reste toujours affiché.
+void WOGMainMenu::toggleText(void) {
+    WOGState &state = WOGState::getInstance();
+    if (!state.isSpeechOn()) {
+        return;
+    }
+    state.flight_options[WOGState::OPTION_TEXT] = state.isTextOn() ? 0 : 1;
+    this->showMessage(Message::NOTICE, state.isTextOn() ? "Text on" : "Text off");
+}
+
+void WOGMainMenu::showMessage(Message kind, const std::string &text) {
+    this->message = kind;
+    this->message_text = text;
+    this->message_start = this->now();
+    Mixer.pauseMusic(true);
+    printf("WOG MENU: %s\n", text.c_str());
+}
+
+void WOGMainMenu::updateMessage(void) {
+    bool expired = this->message == Message::NOTICE && this->now() - this->message_start >= NOTICE_TICKS;
+    if (!expired && !WOGMainMenu::anyKeyPressed()) {
+        return;
+    }
+    if (this->message == Message::EXIT_QUESTION && WOGMainMenu::letterPressed(SDLK_y)) {
+        Game->terminate("Thanks for playing Wings of Glory.");
+    }
+    this->message = Message::NONE;
+    this->idle_start += this->now() - this->message_start;
+    Mixer.pauseMusic(false);
+}
+
+// showMessage (HOTKEYS.CPP) : bande noire de 20 lignes centrée, 10 pixels de marge de chaque côté du texte.
+void WOGMainMenu::drawMessage(void) {
+    const int height = 20;
+    const int margin = 10;
+    const int font_color = 15;
+    FrameBuffer *frameBuffer = VGA.getFrameBuffer();
+    RSFont *font = FontManager.GetFont("..\\..\\DATA\\FONTS\\SM-FONT.SHP");
+    int width = frameBuffer->getTextWidth(font, this->message_text) + 2 * margin;
+    int left = 160 - width / 2;
+    int top = 100 - height / 2;
+    uint8_t black = this->palette.nearestVGAColor(0, 0, 0);
+    uint8_t text_color = this->palette.nearestVGAColor(50, 50, 50);
+    for (int y = top; y < top + height; y++) {
+        frameBuffer->line(left, y, left + width - 1, y, black);
+    }
+    Point2D position = {
+        left + margin,
+        top + 5
+    };
+    frameBuffer->printText(font, position, this->message_text, (uint8_t)(text_color - font_color));
 }
 
 void WOGMainMenu::drawMenu(void) {
@@ -244,12 +439,26 @@ void WOGMainMenu::drawMenu(void) {
             frameBuffer->drawShape(&button.image);
         }
     }
-    Mouse.draw();
+    if (this->message != Message::NONE) {
+        this->drawMessage();
+    } else if (this->animating < 0 && !this->fading) {
+        Mouse.draw();
+    }
     VGA.vSync();
 }
 
 void WOGMainMenu::runFrame(void) {
     uint64_t current = this->now();
+    if (this->message != Message::NONE) {
+        this->updateMessage();
+        this->drawMenu();
+        return;
+    }
+    if (this->fading) {
+        this->drawMenu();
+        this->updateFade();
+        return;
+    }
     if (this->animating >= 0) {
         if (current - this->animation_tick >= PRESS_FRAME_TICKS) {
             this->animation_tick = current;
@@ -257,20 +466,25 @@ void WOGMainMenu::runFrame(void) {
             if (this->animation_frame >= PRESS_FRAMES) {
                 Choice choice = this->menu_buttons[this->animating].choice;
                 this->animating = -1;
-                this->idle_start = current;
-                this->choose(choice);
+                if (choice == CHOICE_LOAD_GAME) {
+                    this->choose(choice);
+                } else {
+                    this->beginFade(choice);
+                }
                 return;
             }
         }
         this->drawMenu();
         return;
     }
-    if (current - this->idle_start >= MENU_IDLE_TICKS) {
-        this->idle_start = current;
-        printf("WOG MENU: 30 s sans choix, introduction\n");
+    if (this->isIdle()) {
         this->playIntro();
+        if (this->focused) {
+            this->startMenuMusic();
+        }
         return;
     }
+    this->checkShortcuts();
     int hovered = this->buttonUnderMouse();
     if (hovered >= 0) {
         Mouse.setMode(SCMouse::VISOR);

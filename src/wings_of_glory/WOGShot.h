@@ -25,6 +25,10 @@ public:
     void setTune(uint8_t tune);
     void setFadeIn(bool fade);
     void setFadeOut(bool fade);
+    void setSweepsPerLevel(uint32_t sweeps);
+    // appelée à la fin, sauf si le joueur a quitté avec Échap
+    void setNext(std::function<void()> action);
+    static constexpr uint8_t NO_TUNE = 255;
     void runFrame(void) override;
 
 protected:
@@ -35,8 +39,7 @@ protected:
         FADE_OUT,
         TUNE_END
     };
-    // Fondus d'origine : 2 balayages d'écran par niveau de couleur (64 niveaux), à 70 balayages par seconde
-    static constexpr uint32_t SWEEPS_PER_LEVEL = 2;
+    // Fondus d'origine : des balayages d'écran par niveau de couleur (64 niveaux), à 70 balayages par seconde
     static constexpr uint32_t SWEEPS_PER_SECOND = 70;
 
     FrameBuffer *screen{ nullptr };
@@ -55,11 +58,14 @@ protected:
     bool started{ false };
     bool fade_in{ false };
     bool fade_out{ false };
+    bool escaped{ false };
+    uint32_t sweeps_per_level{ 2 };
+    std::function<void()> next_action;
 
     void checkKeyboard(void) override;
     virtual void onImageShown(size_t layer, size_t image);
     virtual void finish(void);
-    void start(void);
+    void startTune(void);
     void nextImage(uint32_t tick);
     void beginFade(Step fade);
     float fadeProgress(void);

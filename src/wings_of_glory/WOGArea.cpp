@@ -43,6 +43,17 @@ bool WOGArea::gridCell(int row, int column, uint8_t &ground, uint8_t &texture) {
     return true;
 }
 
+uint8_t WOGArea::territoryAt(const Vector3D &position) {
+    int row = (int)floorf(position.z / GRID_STEP) + GRID_SIDE / 2;
+    int column = (int)floorf(position.x / GRID_STEP) + GRID_SIDE / 2;
+    uint8_t ground = 0;
+    uint8_t texture = 0;
+    if (!this->gridCell(row, column, ground, texture)) {
+        return TERRITORY_NONE;
+    }
+    return ground >> 6;
+}
+
 uint16_t WOGArea::cellTexture(uint8_t ground, uint8_t texture) {
     if (texture != NO_TEXTURE) {
         return texture;

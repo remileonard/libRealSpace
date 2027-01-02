@@ -131,7 +131,7 @@ protected:
     std::string wingOrderName(size_t index);
     std::string speakerName(uint8_t speaker);
     void applyWingType(uint8_t pilot);
-    void DrawText(void);
+    virtual void DrawText(void);
     virtual std::string expandTextCodes(const std::string &raw);
     int txt_color{0};
     SCState &GameState = SCState::getInstance();

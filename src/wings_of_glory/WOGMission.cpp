@@ -9,6 +9,7 @@
 #include "WOGState.h"
 #include "WOGEntity.h"
 #include "WOGPlane.h"
+#include "WOGMissionActorsAirship.h"
 #include "../strike_commander/SCAIBrain.h"
 #include "WOGBrain.h"
 #include "WOGPilot.h"
@@ -106,6 +107,95 @@ void WOGMission::onActorDestroyed(SCMissionActors *actor) {
     if (actor == this->player) {
         this->requestTune(5, "joueur abattu");
     }
+    if (actor->last_hit_by == this->player) {
+        this->noteFriendAttacked(actor, "abattu");
+    }
+    this->addScore(actor);
+    this->playExplosionSound(actor);
+}
+
+int WOGMission::countEnemies() {
+    int enemies = 0;
+    for (auto actor : this->actors) {
+        if (actor->is_active && actor->object->alive && actor->team_id == TEAM_ENEMY) {
+            enemies++;
+        }
+    }
+    return enemies;
+}
+
+void WOGMission::noteFriendAttacked(SCMissionActors *victim, const char *reason) {
+    if (this->friend_attacked || victim == this->player || victim->team_id != TEAM_FRIEND || !this->player->object->alive) {
+        return;
+    }
+    this->friend_attacked = true;
+    printf("WOGMission: allie %s %s par le joueur, faute retenue\n", victim->actor_name.c_str(), reason);
+}
+
+float WOGMission::homeDistance() {
+    WOGMissionParser *parser = dynamic_cast<WOGMissionParser *>(this->mission);
+    Vector3D home = parser->has_home ? parser->homePosition() : this->player->object->position;
+    Vector3D position = this->player->plane->position;
+    return (position - home).Length();
+}
+
+// Mission::landed : l'écran de sortie est ouvert par WOGStrike, son choix donne le code de sortie
+void WOGMission::onPlayerLanded() {
+    if (this->landing_exit != WOGState::EXIT_NONE) {
+        return;
+    }
+    WOGArea *ground = dynamic_cast<WOGArea *>(this->area);
+    uint8_t territory = ground->territoryAt(this->player->plane->position);
+    float distance = this->homeDistance();
+    this->landing_exit = WOGState::EXIT_LANDED;
+    if (territory == WOGArea::TERRITORY_ENEMY) {
+        this->landing_exit = WOGState::EXIT_CAPTURED;
+    } else if (distance > HOME_RADIUS) {
+        this->landing_exit = WOGState::EXIT_FAR_FROM_HOME;
+    }
+    printf("WOGMission: joueur pose, zone %d, base a %.0f m, sortie %d\n", territory, distance, this->landing_exit);
+}
+
+// Mission::play : la faute envers un allié change le code de sortie ; la variable 255 garde le genre d'atterrissage
+MissionReport WOGMission::buildReport(const std::string &report_name) {
+    bool returned = this->exit_code == WOGState::EXIT_LANDED || this->exit_code == WOGState::EXIT_FAR_FROM_HOME;
+    if (this->friend_attacked && returned) {
+        this->exit_code = WOGState::EXIT_DISHONOURED;
+    } else if (this->friend_attacked && this->exit_code == WOGState::EXIT_KILLED) {
+        this->exit_code = WOGState::EXIT_KILLED_DISHONOURED;
+    }
+    int16_t landing = 0;
+    if (this->exit_code == WOGState::EXIT_CAPTURED) {
+        landing = 2;
+    } else if (this->exit_code == WOGState::EXIT_FAR_FROM_HOME) {
+        landing = 1;
+    }
+    WOGState::getInstance().setVariable(WOGState::VARIABLE_LANDING, landing);
+    printf("WOGMission: fin du vol, sortie %d, faute envers un allie %d, variable %d = %d\n", this->exit_code, this->friend_attacked ? 1 : 0, WOGState::VARIABLE_LANDING, landing);
+    return SCMission::buildReport(report_name);
+}
+
+int WOGMission::hitPoints(SCMissionActors *victim, SCSimulatedObject *weapon) {
+    int points = SCMission::hitPoints(victim, weapon);
+    if (weapon->shooter == this->player && weapon->obj->entity_type == EntityType::tracer && this->countEnemies() == 0) {
+        this->noteFriendAttacked(victim, "touche");
+    }
+    WOGMissionActorsAirship *airship = dynamic_cast<WOGMissionActorsAirship *>(victim);
+    if (airship == nullptr) {
+        return points;
+    }
+    return airship->impactPoints(points);
+}
+
+void WOGMission::explodeWreck(SCMissionActors *actor) {
+    RSEntity *entity = actor->object->entity;
+    if (entity->explos != nullptr && entity->explos->objct != nullptr) {
+        this->explosions.push_back(new SCExplosion(entity->explos->objct, actor->object->position));
+    }
+    this->playExplosionSound(actor);
+}
+
+void WOGMission::playExplosionSound(SCMissionActors *actor) {
     if (actor->object == nullptr || actor->object->entity == nullptr || actor->object->entity->explos == nullptr) {
         printf("WOGMission: %s detruit, sans chunk EXPL, pas de son\n", actor->actor_name.c_str());
         return;
@@ -126,6 +216,143 @@ void WOGMission::onActorDestroyed(SCMissionActors *actor) {
     float distance = (position - this->Renderer.getCamera()->getPosition()).Length();
     printf("WOGMission: %s detruit, explosion de taille %d, son %d, distance %.0f m\n", actor->actor_name.c_str(), (int)size, (int)effect, distance);
     this->Mixer.playEffectAt(-1, sound->data, sound->size, position, distance);
+}
+
+// Mission::score du jeu (MISSION.CPP) : points de l'objet abattu par le joueur, avec le bonus de son avion
+void WOGMission::addScore(SCMissionActors *victim) {
+    static const std::unordered_map<std::string, int> points = {
+        {"PUP", 1000},
+        {"CAMEL", 1200},
+        {"SE5A", 1100},
+        {"SPADXIII", 1250},
+        {"NUPORT28", 1150},
+        {"ALBAC3", 1000},
+        {"ALBAD3", 1200},
+        {"ALBAD5", 1150},
+        {"FOKKD7", 1200},
+        {"FOKKD72", 1200},
+        {"FOKKD7C", 1200},
+        {"FOKKD8", 1200},
+        {"FOKKDR1", 1200},
+        {"JUNKD1", 1200},
+        {"PFALZD3", 1200},
+        {"BRISF2B", 1100},
+        {"DEHAVDH4", 1100},
+        {"HALBER", 1100},
+        {"ZEPPELIN", 500},
+        {"ABALLOON", 500},
+        {"GBALLOON", 500}
+    };
+    static const int OTHER_PLANE_POINTS = 750;
+    static const std::unordered_map<std::string, float> bonuses = {
+        {"PUP", 38.0f / 256.0f},
+        {"CAMEL", 12.0f / 256.0f},
+        {"SE5A", 25.0f / 256.0f},
+        {"FOKKDR1", 12.0f / 256.0f}
+    };
+    if (victim == this->player || victim->last_hit_by != this->player) {
+        return;
+    }
+    int value = victim->plane != nullptr ? OTHER_PLANE_POINTS : 0;
+    auto found = points.find(victim->object->member_name);
+    if (found != points.end()) {
+        value = found->second;
+    }
+    float factor = 1.0f;
+    auto bonus = bonuses.find(this->player->object->member_name);
+    if (bonus != bonuses.end()) {
+        factor += bonus->second;
+    }
+    WOGState &state = WOGState::getInstance();
+    state.mission_score += value * factor;
+    printf("WOGMission: %s abattu, %d points x %.3f, score %d\n", victim->object->member_name.c_str(), value, factor, (int)state.mission_score);
+}
+
+int WOGMission::countPlanes() {
+    int planes = 0;
+    for (auto actor : this->actors) {
+        if (actor->plane != nullptr && (actor->is_active || actor == this->player)) {
+            planes++;
+        }
+    }
+    return planes;
+}
+
+// placePos (0xE620) : position de la zone de l'objet
+Vector3D WOGMission::activationOrigin(SCMissionActors *actor) {
+    return this->mission->mission_data.areas[actor->object->area_id]->position;
+}
+
+// Départ dans le repère du joueur : jamais sous 300 m d'altitude (unitStart et unitEnd du jeu)
+void WOGMission::placeRelativeToPlayer(SCMissionActors *actor) {
+    SCMission::placeRelativeToPlayer(actor);
+    if (actor->object->position.y >= MIN_START_ALTITUDE) {
+        return;
+    }
+    printf("WOGMission: %s place a %.0f m, remonte a %.0f m\n", actor->object->member_name.c_str(), actor->object->position.y, MIN_START_ALTITUDE);
+    actor->object->position.y = MIN_START_ALTITUDE;
+    if (actor->plane != nullptr) {
+        actor->plane->y = MIN_START_ALTITUDE;
+        actor->plane->on_ground = false;
+    }
+}
+
+// Avion, pilote et cerveau neufs pour un objet détruit
+void WOGMission::rebuildActor(SCMissionActors *actor) {
+    if (actor->plane != nullptr) {
+        for (auto weapon : actor->plane->weaps_object) {
+            this->keepRemovedWeapon(weapon);
+        }
+        actor->plane->weaps_object.clear();
+        if (this->engine_plane == actor->plane) {
+            this->engine_plane = nullptr;
+        }
+        delete actor->brain;
+        actor->brain = nullptr;
+        delete actor->plane;
+        actor->plane = nullptr;
+        delete actor->pilot;
+        actor->pilot = nullptr;
+        if (actor->object->placement != 0) {
+            this->placeRelativeToPlayer(actor);
+        }
+        actor->brain = new WOGBrain(actor);
+        this->createAiPlane(actor);
+    }
+    WOGMissionActorsAirship *airship = dynamic_cast<WOGMissionActorsAirship *>(actor);
+    if (airship != nullptr) {
+        airship->restore();
+    }
+    actor->is_destroyed = false;
+    actor->object->alive = true;
+    actor->health = actor->object->entity->health;
+    actor->target = nullptr;
+    actor->attacker = nullptr;
+    actor->last_hit_by = nullptr;
+    actor->weapon_shooted_at_me = nullptr;
+    actor->current_target = SCMissionActors::NO_TARGET;
+    actor->current_command = OP_NOOP;
+    actor->current_command_executed = false;
+    actor->override_progs.clear();
+}
+
+void WOGMission::restartActor(int id) {
+    for (auto actor : this->actors) {
+        if (actor->actor_id != id) {
+            continue;
+        }
+        int planes = this->countPlanes();
+        if (actor->is_active || planes >= MAX_PLANES) {
+            printf("WOGMission: objet %d pas remis en jeu, actif %d, %d avions\n", id, actor->is_active ? 1 : 0, planes);
+            return;
+        }
+        printf("WOGMission: objet %d %s remis en jeu, detruit %d, %d avions\n", id, actor->object->member_name.c_str(), actor->is_destroyed ? 1 : 0, planes);
+        if (actor->is_destroyed) {
+            this->rebuildActor(actor);
+        }
+        this->player->activateTarget((uint8_t)id);
+        return;
+    }
 }
 
 static const int AI_CRUISE_MARGIN_MS = 5;
@@ -197,6 +424,11 @@ SCPilot *WOGMission::createPilot() {
     return new WOGPilot();
 }
 
+static bool isAirship(MISN_PART *part) {
+    WOGEntity *entity = dynamic_cast<WOGEntity *>(part->entity);
+    return entity != nullptr && entity->flies();
+}
+
 void WOGMission::loadMission() {
     this->difficulty = Config::getInstance().getInt("Gameplay", "difficulty", 0);
     std::string miss_file_name = Assets.mission_root_path + this->mission_name;
@@ -210,6 +442,11 @@ void WOGMission::loadMission() {
     this->mission = new WOGMissionParser();
     this->mission->InitFromRAM(mission_tre->data, mission_tre->size);
     this->loadout_type = WOGMissionParser::readLoadoutType(mission_tre->data, mission_tre->size);
+    WOGState &state = WOGState::getInstance();
+    state.mission_score = 0.0f;
+    if (state.instant_plan.has_value() && state.instant_plan->missionFile() == this->mission_name) {
+        state.instant_plan->applyTo(this->mission);
+    }
 
     TreEntry *intel_tre = Assets.GetEntryByName(Assets.intel_root_path + "INTEL.IFF");
     if (intel_tre != nullptr) {
@@ -278,6 +515,8 @@ void WOGMission::loadMission() {
                     actor = new SCMissionActorsStrikeBase();
                 } else if (part->entity != nullptr && part->entity->entity_type == EntityType::swpn) {
                     actor = new SCMissionActorsSwpn();
+                } else if (isAirship(part)) {
+                    actor = new WOGMissionActorsAirship();
                 } else {
                     actor = new SCMissionActors();
                 }
@@ -294,6 +533,9 @@ void WOGMission::loadMission() {
                     this->profiles.push_back(actor->profile);
                 }
                 actor->mission = this;
+                if (isAirship(part)) {
+                    static_cast<WOGMissionActorsAirship *>(actor)->setUp();
+                }
                 if (actor->object->on_is_activated != 255) {
                     for (auto op : *this->mission->mission_data.prog[actor->object->on_is_activated]) {
                         actor->on_is_activated.push_back(op);
@@ -317,7 +559,9 @@ void WOGMission::loadMission() {
 
                 if (actor->profile != nullptr && actor->profile->ai.isAI) {
                     actor->brain = new WOGBrain(actor);
-                    if (actor->profile->ai.goal.size() > 0) {
+                    if (actor->profile->ai.goal.size() > 0 && part->entity->jdyn == nullptr) {
+                        printf("WOGMission: objet %d %s sans modele de vol d'avion (Zeppelin, ballon), pas de pilote\n", part->id, part->member_name.c_str());
+                    } else if (actor->profile->ai.goal.size() > 0) {
                         this->createAiPlane(actor);
                     }
                     this->actors.push_back(actor);

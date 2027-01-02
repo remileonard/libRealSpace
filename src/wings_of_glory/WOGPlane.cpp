@@ -878,7 +878,7 @@ void WOGPlane::rotateAttitude(float pitch_rad, float yaw_rad, float roll_rad, fl
 void WOGPlane::burnFuelAndOil(float dt) {
     if (this->fuel_kg > 0.0f && this->oil > 0.0f) {
         float burn = 0.0f;
-        if (!this->option_unlimited_fuel) {
+        if (!this->option_unlimited_fuel && !WOGState::getInstance().isGauntlet()) {
             burn = this->wog_jdyn->fuel_burn_kg_s * this->throttleFraction();
         }
         this->fuel_kg -= (burn + this->fuel_leak_kg_s) * dt;
@@ -1132,7 +1132,7 @@ void WOGPlane::launchWOG(int hardpoint, SCMissionActors *target, SCMission *miss
     projectile->mission = mission;
     projectile->shooter = this->pilot;
     projectile->target = target;
-    if (!this->infinite_ammo) {
+    if (!this->infinite_ammo && !WOGState::getInstance().isGauntlet()) {
         station->nb_weap--;
     }
     projectile->obj = weaponObject;

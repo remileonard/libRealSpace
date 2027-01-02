@@ -967,8 +967,12 @@ void SCMission::update() {
     this->in_combat = false;
 
     if (this->player->plane->landed && this->exit_code == 0) {
-        this->setExitCode(1, "joueur arrete au sol (Landing_Phase5_Stop_76E67)");
+        this->onPlayerLanded();
     }
+}
+
+void SCMission::onPlayerLanded() {
+    this->setExitCode(1, "joueur arrete au sol (Landing_Phase5_Stop_76E67)");
 }
 
 void SCMission::setExitCode(uint8_t code, const char *reason) {
@@ -1438,6 +1442,15 @@ SCMissionScene *SCMission::findSceneAt(Vector3D position) {
 
 float SCMission::minAirSpeed(SCPlane *plane) {
     return SCMission::kMinAirSpeed;
+}
+
+Vector3D SCMission::activationOrigin(SCMissionActors *actor) {
+    for (auto spot : this->mission->mission_data.spots) {
+        if (spot->area_id == actor->object->area_id) {
+            return spot->position;
+        }
+    }
+    return this->mission->mission_data.areas[actor->object->area_id]->position;
 }
 
 float SCMission::groundUnder(SCMissionActors *actor) {

@@ -203,6 +203,10 @@ bool SCMissionActors::respondToRadioMessage(int message_id, SCMission *mission, 
     }
     return false;
 }
+bool SCMissionActors::restsOnGround() {
+    return true;
+}
+
 /**
  * @brief Activates the target actor with the specified ID.
  *
@@ -222,17 +226,7 @@ bool SCMissionActors::activateTarget(uint8_t arg) {
                 // Repère de l'avion du joueur : décalage tourné, cap = cap du joueur + cap du fichier.
                 this->mission->placeRelativeToPlayer(actor);
             } else if (actor->object->area_id != 255) {
-                bool spot_found = false;
-                for (auto spot: this->mission->mission->mission_data.spots) {
-                    if (spot->area_id == actor->object->area_id) {
-                        correction = spot->position;
-                        spot_found = true;
-                        break;
-                    }
-                }
-                if (!spot_found) {
-                    correction = this->mission->mission->mission_data.areas[actor->object->area_id]->position;
-                }
+                correction = this->mission->activationOrigin(actor);
                 actor->object->position += correction;
             }
             float ground_y = this->mission->groundUnder(actor);
@@ -262,7 +256,7 @@ bool SCMissionActors::activateTarget(uint8_t arg) {
                 actor->plane->y = actor->object->position.y;
                 actor->plane->z = actor->object->position.z;
             }
-            if (actor->plane == nullptr) {
+            if (actor->plane == nullptr && actor->restsOnGround()) {
                 if (actor->object->position.y > ground_y) {
                     actor->object->position.y = ground_y+2.0f;
                 } else if (actor->object->position.y < ground_y) {

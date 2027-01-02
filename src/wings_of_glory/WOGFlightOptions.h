@@ -8,6 +8,7 @@
 //
 #pragma once
 #include "../strike_commander/precomp.h"
+#include "../realspace/RSPlaque.h"
 
 class WOGFlightOptions : public SCFlightOptions {
 public:
@@ -32,6 +33,7 @@ protected:
         ACTION_RESTART,
         ACTION_ABORT,
         ACTION_CONTINUE,
+        ACTION_CANCEL,
         ACTION_VIEW_TAPE,
         ACTION_SAVE_TAPE
     };
@@ -72,6 +74,7 @@ protected:
     RSImageSet background;
     RSImageSet items;
     RSImageSet exit_images;
+    RSPlaque plaques;
     std::vector<Group> groups;
     std::vector<Toggle> toggles;
     std::vector<Button> buttons;
@@ -93,4 +96,5 @@ protected:
     void checkOptionsScreen();
     void checkExitScreen();
     uint8_t &option(int offset);
+    void drawScore(FrameBuffer *frameBuffer);
 };

@@ -20,6 +20,100 @@ WOGEntity::~WOGEntity() {
     delete this->wog_jdyn;
 }
 
+bool WOGEntity::flies() {
+    return this->airship == AIRSHIP_ZEPPELIN || this->airship == AIRSHIP_BALLOON;
+}
+
+// Zeppelin, ballon et épave du Zeppelin, en plus des classes d'objets de Strike Commander
+void WOGEntity::parseREAL_OBJT(uint8_t *data, size_t size) {
+    RSEntity::parseREAL_OBJT(data, size);
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
+    handlers["ZEPP"] = std::bind(&WOGEntity::parseREAL_OBJT_ZEPP, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["BLLN"] = std::bind(&WOGEntity::parseREAL_OBJT_BLLN, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["DZEP"] = std::bind(&WOGEntity::parseREAL_OBJT_DZEP, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+
+void WOGEntity::parseREAL_OBJT_ZEPP(uint8_t *data, size_t size) {
+    this->airship = AIRSHIP_ZEPPELIN;
+    this->parseAirship(data, size);
+}
+
+void WOGEntity::parseREAL_OBJT_BLLN(uint8_t *data, size_t size) {
+    this->airship = AIRSHIP_BALLOON;
+    this->parseAirship(data, size);
+}
+
+void WOGEntity::parseREAL_OBJT_DZEP(uint8_t *data, size_t size) {
+    this->airship = AIRSHIP_WRECK;
+    this->parseAirship(data, size);
+}
+
+void WOGEntity::parseAirship(uint8_t *data, size_t size) {
+    this->entity_type = EntityType::object_mobile;
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
+    handlers["EXPL"] = std::bind(&WOGEntity::parseREAL_OBJT_JETP_EXPL, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["DEBR"] = std::bind(&WOGEntity::parseREAL_OBJT_JETP_DEBR, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["DAMG"] = std::bind(&WOGEntity::parseREAL_OBJT_JETP_DAMG, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["TRGT"] = std::bind(&WOGEntity::parseREAL_OBJT_JETP_TRGT, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["SMOK"] = std::bind(&WOGEntity::parseREAL_OBJT_JETP_SMOK, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["DEST"] = std::bind(&WOGEntity::parseAirship_DEST, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["DYNM"] = std::bind(&WOGEntity::parseAirship_DYNM, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+    printf("WOGEntity: %s, dirigeable %d, %d points de vie, epave %s %s\n", this->name.c_str(), (int)this->airship, this->health, this->destroyed_object_name.c_str(), this->destroyed_object != nullptr ? "lue" : "absente");
+}
+
+void WOGEntity::parseAirship_DEST(uint8_t *data, size_t size) {
+    ByteStream bs(data, size);
+    std::string wreck_name = bs.ReadString(8);
+    std::transform(wreck_name.begin(), wreck_name.end(), wreck_name.begin(), ::toupper);
+    this->destroyed_object_name = assetsManager.object_root_path + wreck_name + ".IFF";
+    TreEntry *entry = assetsManager.GetEntryByName(this->destroyed_object_name);
+    if (entry == nullptr) {
+        return;
+    }
+    WOGEntity *wreck = new WOGEntity();
+    this->children.push_back(wreck);
+    wreck->InitFromRAM(entry->data, entry->size, this->destroyed_object_name);
+    this->destroyed_object = wreck;
+}
+
+void WOGEntity::parseAirship_DYNM(uint8_t *data, size_t size) {
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
+    handlers["ZEPD"] = std::bind(&WOGEntity::parseAirship_DYNM_ZEPD, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["BLND"] = std::bind(&WOGEntity::parseAirship_DYNM_BLND, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["DZPD"] = std::bind(&WOGEntity::parseAirship_DYNM_DZPD, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+
+void WOGEntity::parseAirship_DYNM_ZEPD(uint8_t *data, size_t size) {
+    ByteStream bs(data, size);
+    this->zepd.acceleration = bs.ReadFixedFloatLE();
+    this->zepd.max_speed = bs.ReadFixedFloatLE();
+    this->zepd.turn_rate = bs.ReadFixedFloatLE();
+    this->zepd.lift = bs.ReadFixedFloatLE();
+    this->zepd.damping = bs.ReadFixedFloatLE();
+    this->zepd.lift_loss = bs.ReadFixedFloatLE();
+    this->zepd.sink_rate = bs.ReadFixedFloatLE();
+}
+
+void WOGEntity::parseAirship_DYNM_BLND(uint8_t *data, size_t size) {
+    ByteStream bs(data, size);
+    this->blnd.speed = bs.ReadFixedFloatLE();
+    this->blnd.lift = bs.ReadFixedFloatLE();
+    this->blnd.sink = bs.ReadFixedFloatLE();
+}
+
+void WOGEntity::parseAirship_DYNM_DZPD(uint8_t *data, size_t size) {
+    ByteStream bs(data, size);
+    this->dzpd.acceleration = bs.ReadFixedFloatLE();
+    this->dzpd.max_speed = bs.ReadFixedFloatLE();
+    this->dzpd.pitch_rate = bs.ReadFixedFloatLE();
+}
+
 void WOGEntity::parseREAL_OBJT_JETP_DYNM_THRS(uint8_t *data, size_t size) {
     if (size != 4) {
         RSEntity::parseREAL_OBJT_JETP_DYNM_THRS(data, size);

@@ -3,6 +3,7 @@
 //  libRealSpace
 //
 #include "WOGProg.h"
+#include "WOGMission.h"
 #include <set>
 
 WOGProg::WOGProg(SCMissionActors *profile, std::vector<PROG> prog, SCMission *mission, uint8_t prog_id) : SCProg(profile, prog, mission, prog_id) {
@@ -38,7 +39,7 @@ std::map<uint8_t, SCProg::Instruction> WOGProg::buildInstructionTable() {
     table[WOG_OP_TOGGLE_FLAG] = static_cast<Instruction>(&WOGProg::opToggleFlag);
     table[WOG_OP_IS_SCENE_ACTIVE] = static_cast<Instruction>(&WOGProg::opIsSceneActive);
     table[WOG_OP_OBJ_137] = static_cast<Instruction>(&WOGProg::opObj137);
-    table[WOG_OP_OBJ_136_WORK] = static_cast<Instruction>(&WOGProg::opObj136Work);
+    table[WOG_OP_RESTART_OBJ_WORK] = static_cast<Instruction>(&WOGProg::opRestartObjWork);
     table[WOG_OP_IF_TARGET_IN_AREA_WORK] = static_cast<Instruction>(&WOGProg::opIfTargetInAreaWork);
     return table;
 }
@@ -312,19 +313,26 @@ void WOGProg::opObj137(const PROG &instruction) {
     this->traceOnce("opcode 137 (registre = 43E44h(objet n)) non implemente : role non etabli");
 }
 
-// opcode 154 : 0FAF0h(objet numéro registre), rôle non établi
-void WOGProg::opObj136Work(const PROG &instruction) {
+// opcode 154 : remet en jeu l'objet numéro registre (unitEnd du jeu)
+void WOGProg::opRestartObjWork(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    this->traceOnce("opcode 154 (0FAF0h, objet numero registre) non implemente : role non etabli");
+    WOGMission *wog_mission = dynamic_cast<WOGMission *>(this->mission);
+    wog_mission->restartActor(this->work_register);
 }
 
-// opcode 155 : comme OP_IF_TARGET_IN_AREA, objet numéro registre
+// opcode 155 : l'objet numéro registre est-il actif (un avion abattu le reste jusqu'au sol)
 void WOGProg::opIfTargetInAreaWork(const PROG &instruction) {
-    PROG converted = instruction;
-    converted.arg = (uint16_t)this->work_register;
-    SCProg::opIfTargetInArea(converted);
+    if (!this->exec) {
+        return;
+    }
+    this->compare_flag = prog_compare_return_values::PROG_CMP_NOT_EQUAL;
+    for (auto actor : this->mission->actors) {
+        if (actor->actor_id == this->work_register && actor->is_active) {
+            this->compare_flag = prog_compare_return_values::PROG_CMP_EQUAL;
+        }
+    }
 }
 
 std::string WOGProg::instructionName(uint8_t opcode) {
@@ -353,8 +361,8 @@ std::string WOGProg::instructionName(uint8_t opcode) {
         return "OP_IS_SCENE_ACTIVE";
     case WOG_OP_OBJ_137:
         return "OP_OBJ_137";
-    case WOG_OP_OBJ_136_WORK:
-        return "OP_OBJ_136_WORK";
+    case WOG_OP_RESTART_OBJ_WORK:
+        return "OP_RESTART_OBJ_WORK";
     case WOG_OP_IF_TARGET_IN_AREA_WORK:
         return "OP_IF_TARGET_IN_AREA_WORK";
     default:

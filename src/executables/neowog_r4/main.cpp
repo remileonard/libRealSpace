@@ -14,7 +14,6 @@
 #ifdef R4GAME_AUDIO
 #include "../../r4game/R4Mixer.h"
 #endif
-#include "../../wings_of_glory/WOGAnimationPlayer.h"
 #include "../../wings_of_glory/WOGAssetManager.h"
 #include "../../wings_of_glory/WOGConvAssetManager.h"
 #include "../../wings_of_glory/WOGNavMap.h"
@@ -148,16 +147,10 @@ int main(int argc, char *argv[]) {
     GameEngine *game = &GameEngine::instance();
     game->init();
     SCState::getInstance().Reset();
-    SCMainMenu *mainMenu = SCMainMenu::create();
+    WOGMainMenu *mainMenu = dynamic_cast<WOGMainMenu *>(SCMainMenu::create());
     mainMenu->init();
     game->addActivity(mainMenu);
-    WOGAnimationPlayer *intro = WOGAnimationPlayer::create();
-    intro->init();
-    if (intro->loadFile("./assets/WOG_MID_01.IFF")) {
-        game->addActivity(intro);
-    } else {
-        delete intro;
-    }
+    mainMenu->playStartup();
     game->run();
 
     return EXIT_SUCCESS;

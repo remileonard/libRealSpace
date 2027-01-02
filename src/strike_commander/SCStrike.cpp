@@ -721,6 +721,14 @@ void SCStrike::endMission() {
     this->stopAllSounds("fin de mission demandee");
 }
 
+void SCStrike::applyExitChoice(SCFlightOptions::ExitChoice choice) {
+    if (choice == SCFlightOptions::EXIT_CHOICE_ABORT) {
+        this->endMission();
+    } else if (choice == SCFlightOptions::EXIT_CHOICE_RESTART) {
+        this->restartMission();
+    }
+}
+
 void SCStrike::restartMission() {
     std::string mission_name = this->miss_file_name;
     printf("MISSION: redemarrage de %s\n", mission_name.c_str());
@@ -2653,11 +2661,7 @@ void SCStrike::renderFlightOptions() {
         this->closeFlightOptions();
         SCFlightOptions::ExitChoice choice = this->flight_options->exit_choice;
         this->flight_options->exit_choice = SCFlightOptions::EXIT_CHOICE_NONE;
-        if (choice == SCFlightOptions::EXIT_CHOICE_ABORT) {
-            this->endMission();
-        } else if (choice == SCFlightOptions::EXIT_CHOICE_RESTART) {
-            this->restartMission();
-        }
+        this->applyExitChoice(choice);
     }
     Mouse.draw();
     VGA.vSync();

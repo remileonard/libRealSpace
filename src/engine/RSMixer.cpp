@@ -278,6 +278,9 @@ void RSMixer::serveDriver() {
         sfxXmi->serve();
     }
     this->traceDriverState();
+    if (musicFading && xmi.relVolume(musicHandle) <= 0) {
+        stopMusicLocked();
+    }
     if (musicHandle >= 0 && xmi.status(musicHandle) == SEQ_DONE) {
         if (loopsLeft < 0 || loopsLeft > 1) {
             if (loopsLeft > 0) {
@@ -288,6 +291,7 @@ void RSMixer::serveDriver() {
             pushEvent(SCMusicEvent::TRACK_FINISHED, isolatedTrack, -1, -1, xmi.barCount(musicHandle));
             xmi.release(musicHandle);
             musicHandle = -1;
+            musicFading = false;
             isplaying = false;
         }
     }
@@ -406,6 +410,7 @@ void RSMixer::stopMusicLocked() {
         xmi.release(musicHandle);
         musicHandle = -1;
     }
+    musicFading = false;
     this->isplaying = false;
 }
 
@@ -434,7 +439,7 @@ void RSMixer::playMusic(uint32_t index, int loop) {
         playSequenced(set, index);
         return;
     }
-    if (this->isplaying && !this->sequenced && this->current_music == index) {
+    if (this->isplaying && !this->musicFading && !this->sequenced && this->current_music == index) {
         return;
     }
     MemMusic *mus = this->music->GetMusic(index);
@@ -464,7 +469,7 @@ void RSMixer::playMusic(MemMusic *mus, int loop) {
         playMusic((uint32_t)index, loop);
         return;
     }
-    if (this->isplaying && !this->sequenced && this->currentMusicMemPtr == mus) {
+    if (this->isplaying && !this->musicFading && !this->sequenced && this->currentMusicMemPtr == mus) {
         return;
     }
     playIsolated(mus, loop, index);
@@ -486,6 +491,9 @@ void RSMixer::playIsolated(MemMusic *mus, int loop, int index) {
         printf("Error loading music (error %d)\n", err);
         return;
     }
+    if (musicMuted) {
+        xmi.setRelVolume(musicHandle, 0, 0);
+    }
     loopsLeft = loop < 0 ? -1 : (loop == 0 ? 1 : loop);
     this->isplaying = true;
     pushEvent(SCMusicEvent::TRACK_STARTED, index, -1, -1, 0);
@@ -496,6 +504,11 @@ void RSMixer::stopMusic(bool fade) {
         return;
     }
     std::lock_guard<std::recursive_mutex> lock(engineMutex);
+    if (fade && musicHandle >= 0) {
+        xmi.setRelVolume(musicHandle, 0, 1000);
+        musicFading = true;
+        return;
+    }
     stopMusicLocked();
     sequencer.stop(fade);
     drainSequencer();
@@ -504,6 +517,24 @@ void RSMixer::stopMusic(bool fade) {
     }
     this->currentMusicMemPtr = nullptr;
     this->current_music = UINT32_MAX;
+}
+
+void RSMixer::pauseMusic(bool pause) {
+    std::lock_guard<std::recursive_mutex> lock(engineMutex);
+    if (pause) {
+        xmi.stop(musicHandle);
+    } else {
+        xmi.resume(musicHandle);
+    }
+}
+
+void RSMixer::muteMusic(bool muted) {
+    std::lock_guard<std::recursive_mutex> lock(engineMutex);
+    if (muted == musicMuted) {
+        return;
+    }
+    musicMuted = muted;
+    xmi.setRelVolume(musicHandle, muted ? 0 : 100, 0);
 }
 
 uint32_t RSMixer::getMusicID() {

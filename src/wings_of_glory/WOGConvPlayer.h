@@ -16,6 +16,9 @@ protected:
     void SetArchive(PakEntry *convPakEntry) override;
     void applyGroupPalette(void) override;
     void drawCloseUpFace(int mouth) override;
+    // options Speech et Text (Ctrl+S et Ctrl+T du menu)
+    void startVoice(void) override;
+    void DrawText(void) override;
 
 private:
     void drawFaceImage(int image);

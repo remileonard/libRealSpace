@@ -5,6 +5,8 @@
 #include "WOGGameFlow.h"
 #include "WOGAnimationPlayer.h"
 #include "WOGConvPlayer.h"
+#include "WOGCredit.h"
+#include "WOGFileRequester.h"
 #include "WOGGameFlowParser.h"
 #include "WOGScene.h"
 #include "WOGShot.h"
@@ -17,6 +19,11 @@ WOGGameFlow::~WOGGameFlow() {
 }
 
 void WOGGameFlow::init() {
+    this->loadArchives();
+    this->createMiss();
+}
+
+void WOGGameFlow::loadArchives() {
     TreEntry *gameflowIFF = Assets.GetEntryByName(Assets.gameflow_filename);
     TreEntry *optionIFF = Assets.GetEntryByName(Assets.option_filename);
     this->optionParser.InitFromRam(optionIFF->data, optionIFF->size);
@@ -30,7 +37,6 @@ void WOGGameFlow::init() {
     this->optPals.InitFromRAM("WWIPALS.PAK", optPalettesEntry->data, optPalettesEntry->size);
     this->efect = nullptr;
     printf("WOG GAMEFLOW: %zu missions dans GAMEFLOW.IFF\n", this->gameFlowParser.game.game.size());
-    this->createMiss();
 }
 
 void WOGGameFlow::createScen() {
@@ -44,7 +50,71 @@ void WOGGameFlow::createScen() {
 }
 
 void WOGGameFlow::autoSave(void) {
-    printf("WOG GAMEFLOW: pas de sauvegarde automatique\n");
+    this->saveGame(WOGState::RESUME_FILE);
+}
+
+void WOGGameFlow::saveGame(std::string filename) {
+    std::vector<GAMEFLOW_SCEN *> &scenes = this->gameFlowParser.game.game[this->current_miss]->scen;
+    if (scenes.empty()) {
+        printf("WOG GAMEFLOW: mission %d sans ecran, pas de sauvegarde\n", this->current_miss);
+        return;
+    }
+    GameState.current_mission = this->current_miss;
+    GameState.current_scene = scenes[this->current_scen]->info.ID;
+    WOGGameState.mission_chosen = this->missionToFly != nullptr;
+    WOGGameState.save(filename);
+}
+
+void WOGGameFlow::openSavedGame() {
+    this->loadArchives();
+    this->resumeSavedGame();
+    this->autoSave();
+}
+
+void WOGGameFlow::loadGame(std::string filename) {
+    if (!WOGGameState.load(filename)) {
+        return;
+    }
+    this->resumeSavedGame();
+    this->autoSave();
+}
+
+// Le script d'entrée de la mission n'est pas rejoué : l'écran, la mission choisie et le morceau sont rétablis.
+void WOGGameFlow::resumeSavedGame() {
+    this->efect = nullptr;
+    this->mission_script_running = false;
+    this->current_miss = GameState.current_mission;
+    this->current_scen = 0;
+    std::vector<GAMEFLOW_SCEN *> &scenes = this->gameFlowParser.game.game[this->current_miss]->scen;
+    for (size_t i = 0; i < scenes.size(); i++) {
+        if (scenes[i]->info.ID == GameState.current_scene) {
+            this->current_scen = (uint8_t)i;
+        }
+    }
+    this->loadMiss();
+    if (WOGGameState.mission_chosen) {
+        this->playFlyMission(GameState.mission_flyed);
+    }
+    this->playSceneMusic();
+    printf("WOG GAMEFLOW: reprise, mission %d, ecran %d, vol choisi %s\n", this->current_miss, GameState.current_scene, this->missionToFly != nullptr ? this->missionToFly : "(aucun)");
+}
+
+void WOGGameFlow::playSceneMusic() {
+    TUNE *tune = this->optionParser.opts[GameState.current_scene]->tune;
+    printf("WOG GAMEFLOW: ecran %d, morceau %d\n", GameState.current_scene, tune->ID);
+    Mixer.switchBank(0);
+    Mixer.playMusic(tune->ID);
+}
+
+// writeMission (OPTHANO.CPP) : drapeau 259 posé, la variante « A » de la mission ; un nom déjà complet (8 lettres) reste tel quel.
+std::string WOGGameFlow::missionFileToFly() {
+    std::string file = this->missionToFly;
+    size_t name_length = file.find('.');
+    if (WOGGameState.getVariable(FLAG_ALTERNATE_MISSION) != 0 && name_length != FULL_MISSION_NAME) {
+        file.insert(name_length, "A");
+    }
+    printf("WOG GAMEFLOW: mission %s, drapeau %d = %d, fichier %s\n", this->missionToFly, FLAG_ALTERNATE_MISSION, WOGGameState.getVariable(FLAG_ALTERNATE_MISSION), file.c_str());
+    return file;
 }
 
 void WOGGameFlow::flyMission(uint8_t missionid) {
@@ -56,7 +126,7 @@ void WOGGameFlow::flyMission(uint8_t missionid) {
     fly->init();
     fly->player_loadout = false;
     this->player_loadout_pending = false;
-    fly->setMission(this->missionToFly);
+    fly->setMission(this->missionFileToFly().c_str());
     this->missionToFly = nullptr;
     fly_mission.push(fly);
     this->next_miss = GameState.mission_id;
@@ -153,7 +223,6 @@ void WOGGameFlow::opPlayScene(EFCT *instruction) {
     }
     printf("WOG GAMEFLOW: PLAY_SCENE %d\n", instruction->value);
     this->opScen(instruction);
-    this->script_stopped = true;
 }
 
 void WOGGameFlow::opPlayMidgameWOG(EFCT *instruction) {
@@ -316,6 +385,9 @@ void WOGGameFlow::playWOGMidgame(uint8_t number, int16_t reg) {
         this->queueMidgameFile("WOG_MID_10_A.IFF");
         this->playWOGConv(190);
         this->queueMidgameFile("WOG_MID_10_B.IFF");
+        this->playWOGCredits();
+        this->endCampaign();
+        this->script_stopped = true;
         break;
     case 11:
         this->queueDeparture();
@@ -334,7 +406,7 @@ void WOGGameFlow::playWOGMidgame(uint8_t number, int16_t reg) {
         this->queueMidgameFile("WOG_MID_14.IFF");
     } break;
     default:
-        printf("WOG GAMEFLOW: cinematique %d (generique ou inconnue), pas encore portee\n", number);
+        printf("WOG GAMEFLOW: cinematique %d inconnue\n", number);
         break;
     }
 }
@@ -381,14 +453,60 @@ void WOGGameFlow::opGotoNextMission(EFCT *instruction) {
     this->opGo(instruction);
 }
 
+// Retour de vol (GameFlow::run et debrief du jeu) : cinématique selon le code de sortie, puis la campagne ou le menu.
 void WOGGameFlow::applyMissionReport(void) {
-    SCGameFlow::applyMissionReport();
-    if (GameState.mission_report.exit_code == MISSION_EXIT_ABORTED) {
+    const MissionReport &report = GameState.mission_report;
+    printf("WOG GAMEFLOW: retour de %s, sortie %d\n", report.mission_name.c_str(), report.exit_code);
+    if (report.exit_code == WOGState::EXIT_ABORTED) {
+        this->loadGame(WOGState::RESUME_FILE);
         return;
     }
+    GameState.mission_flyed_success[GameState.mission_flyed] = WOGGameState.getVariable(WOGState::FLAG_MISSION_SUCCESS) != 0;
     int16_t kills = GameState.mission_report.kills[PilotsId::PLAYER][KillBoardType::AIR_KILL];
     WOGGameState.slots[0].value += kills;
-    printf("WOG GAMEFLOW: retour de vol, %d victoires, total du joueur %d\n", kills, WOGGameState.slots[0].value);
+    printf("WOG GAMEFLOW: %d victoires, total du joueur %d\n", kills, WOGGameState.slots[0].value);
+    switch (report.exit_code) {
+    case WOGState::EXIT_LANDED:
+        this->playWOGMidgame(MIDGAME_LANDED, 0);
+        break;
+    case WOGState::EXIT_FAR_FROM_HOME:
+        this->playWOGMidgame(MIDGAME_FAR_FROM_HOME, 0);
+        break;
+    case WOGState::EXIT_CAPTURED:
+        this->playWOGMidgame(MIDGAME_CAPTURED, 0);
+        this->endCampaign();
+        break;
+    case WOGState::EXIT_KILLED:
+        this->playWOGMidgame(MIDGAME_KILLED, 0);
+        this->playWOGCredits();
+        this->endCampaign();
+        break;
+    case WOGState::EXIT_DISHONOURED:
+        this->playWOGMidgame(MIDGAME_DISHONOURED, 0);
+        this->playWOGCredits();
+        this->endCampaign();
+        break;
+    case WOGState::EXIT_KILLED_DISHONOURED:
+        this->playWOGCredits();
+        this->endCampaign();
+        break;
+    default:
+        printf("WOG GAMEFLOW: code de sortie %d sans effet connu\n", report.exit_code);
+        break;
+    }
+}
+
+void WOGGameFlow::playWOGCredits() {
+    WOGCredit *credit = new WOGCredit();
+    credit->init();
+    this->pending_activities.push(credit);
+}
+
+// retour au menu une fois les cinématiques en attente jouées
+void WOGGameFlow::endCampaign() {
+    printf("WOG GAMEFLOW: fin de la partie, retour au menu\n");
+    this->next_miss = 0;
+    this->isGameOver = true;
 }
 
 uint16_t WOGGameFlow::medalConversation() {
@@ -465,11 +583,28 @@ uint16_t WOGGameFlow::medalConversation() {
 }
 
 void WOGGameFlow::opSaveGameWOG(EFCT *instruction) {
-    this->notPorted(instruction, "SAVE_GAME");
+    if (!this->scriptExecuting()) {
+        return;
+    }
+    WOGFileRequester *requester = WOGFileRequester::create();
+    requester->init();
+    requester->open(WOGFileRequester::Mode::SAVE, std::bind(&WOGGameFlow::saveUnderName, this, std::placeholders::_1));
+    this->pending_activities.push(requester);
+}
+
+void WOGGameFlow::saveUnderName(std::string filename) {
+    this->saveGame(filename);
+    this->autoSave();
 }
 
 void WOGGameFlow::opLoadGameWOG(EFCT *instruction) {
-    this->notPorted(instruction, "LOAD_GAME");
+    if (!this->scriptExecuting()) {
+        return;
+    }
+    WOGFileRequester *requester = WOGFileRequester::create();
+    requester->init();
+    requester->open(WOGFileRequester::Mode::LOAD, std::bind(&WOGGameFlow::loadGame, this, std::placeholders::_1));
+    this->pending_activities.push(requester);
 }
 
 void WOGGameFlow::opTravel(EFCT *instruction) {

@@ -9,6 +9,10 @@
 class WOGGameFlow : public virtual SCGameFlow {
 public:
     void autoSave(void) override;
+    void saveGame(std::string filename) override;
+    void loadGame(std::string filename) override;
+    // Ouvre le déroulement sur la partie déjà lue par WOGState::load.
+    void openSavedGame();
     enum WOGGameflowCommand : uint8_t {
         WOG_PLAY_CONV = 0,
         WOG_PLAY_SCENE = 1,
@@ -73,8 +77,25 @@ protected:
     int or_remaining{ 0 };
     bool or_result{ false };
 
+    enum WOGMidgame : uint8_t {
+        MIDGAME_KILLED = 6,
+        MIDGAME_CAPTURED = 9,
+        MIDGAME_LANDED = 12,
+        MIDGAME_FAR_FROM_HOME = 13,
+        MIDGAME_DISHONOURED = 14
+    };
+    static constexpr uint16_t FLAG_ALTERNATE_MISSION = 259;
+    static constexpr size_t FULL_MISSION_NAME = 8;
+
+    void loadArchives();
+    std::string missionFileToFly();
+    void resumeSavedGame();
+    void playSceneMusic();
+    void saveUnderName(std::string filename);
     void playWOGConv(uint16_t convId);
     void playWOGMidgame(uint8_t number, int16_t reg);
+    void playWOGCredits();
+    void endCampaign();
     void queueMidgameFile(const std::string &name);
     void queueNewspaper(int16_t page);
     void queuePlaneImage(const std::string &archive, uint8_t tune, uint32_t ticks);

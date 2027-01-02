@@ -67,13 +67,22 @@ void WOGShot::setFadeOut(bool fade) {
     this->fade_out = fade;
 }
 
+void WOGShot::setSweepsPerLevel(uint32_t sweeps) {
+    this->sweeps_per_level = sweeps;
+}
+
+void WOGShot::setNext(std::function<void()> action) {
+    this->next_action = action;
+}
+
 void WOGShot::checkKeyboard(void) {
     Keyboard *kb = Game->getKeyboard();
     bool click = Mouse.buttons[MouseButton::LEFT].event == MouseButton::PRESSED;
     if (click) {
         Mouse.buttons[MouseButton::LEFT].event = MouseButton::NONE;
     }
-    if (click || kb->isActionJustPressed(InputAction::KEY_ESCAPE) || kb->isActionJustPressed(InputAction::KEY_SPACE)) {
+    this->escaped = kb->isActionJustPressed(InputAction::KEY_ESCAPE);
+    if (click || this->escaped || kb->isActionJustPressed(InputAction::KEY_SPACE)) {
         printf("WOGShot: passee par le joueur, %d images\n", this->images_shown);
         this->finish();
     }
@@ -86,12 +95,18 @@ void WOGShot::finish(void) {
     printf("WOGShot: fin, %d images\n", this->images_shown);
     Mixer.stopMusic();
     Game->stopTopActivity();
+    if (this->next_action && !this->escaped) {
+        this->next_action();
+    }
 }
 
-void WOGShot::start(void) {
+void WOGShot::startTune(void) {
     this->started = true;
     printf("WOGShot: %zu suites, morceau %d, %u tops par image, image tenue %u tops\n", this->layers.size(), this->tune, this->ticks_per_image, this->hold_ticks);
     Mixer.stopMusic();
+    if (this->tune == NO_TUNE) {
+        return;
+    }
     Mixer.switchBank(0);
     Mixer.playMusic(this->tune);
 }
@@ -106,7 +121,7 @@ void WOGShot::beginFade(Step fade) {
     }
     this->step = fade;
     this->fade_start = SDL_GetTicks();
-    this->fade_duration = (uint32_t)levels * SWEEPS_PER_LEVEL * 1000 / SWEEPS_PER_SECOND;
+    this->fade_duration = (uint32_t)levels * this->sweeps_per_level * 1000 / SWEEPS_PER_SECOND;
 }
 
 float WOGShot::fadeProgress(void) {
@@ -200,7 +215,7 @@ void WOGShot::present(void) {
 
 void WOGShot::runFrame(void) {
     if (!this->started) {
-        this->start();
+        this->startTune();
     }
     this->update();
     this->present();

@@ -60,6 +60,8 @@ public:
     virtual bool respondToRadioMessage(int message_id, SCMission *mission, SCMissionActors *sender=nullptr);
     virtual bool activateTarget(uint8_t arg);
     virtual bool setObjective(prog_op command, uint8_t arg);
+    // faux pour un objet sans avion qui garde son altitude de mission (Zeppelin, ballon)
+    virtual bool restsOnGround();
     virtual int getDistanceToTarget(uint8_t arg);
     virtual int getDistanceToSpot(uint8_t arg);
     virtual void hasBeenHit(SCSimulatedObject *weapon, SCMissionActors *attacker);

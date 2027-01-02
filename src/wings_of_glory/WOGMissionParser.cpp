@@ -188,7 +188,27 @@ void WOGMissionParser::parseMISN(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
     std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
     handlers["OBJM"] = std::bind(&WOGMissionParser::parseMISN_OBJM, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["HOME"] = std::bind(&WOGMissionParser::parseMISN_HOME, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
+}
+
+void WOGMissionParser::parseMISN_HOME(uint8_t *data, size_t size) {
+    ByteStream stream(data, size);
+    this->home_area = stream.ReadUShort();
+    float c0 = stream.ReadFixedFloatLE();
+    float c1 = stream.ReadFixedFloatLE();
+    float c2 = stream.ReadFixedFloatLE();
+    this->home_offset = Vector3D(c0 * BLOCK_COORD_SCALE, c2 * HEIGH_MAP_SCALE, -c1 * BLOCK_COORD_SCALE);
+    this->has_home = true;
+}
+
+// placePos du jeu : la position est relative à la zone quand son numéro existe dans la mission
+Vector3D WOGMissionParser::homePosition() const {
+    Vector3D home = this->home_offset;
+    if (this->home_area < this->mission_data.areas.size()) {
+        home = home + this->mission_data.areas[this->home_area]->position;
+    }
+    return home;
 }
 
 void WOGMissionParser::parseMISN_OBJM(uint8_t *data, size_t size) {

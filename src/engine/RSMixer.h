@@ -51,6 +51,8 @@ protected:
     double accGame{ 0 };
     int musicVolume{ MIX_MAX_VOLUME };
     int musicHandle{ -1 };             // piste isolee (playMusic) : handle XMIDI
+    bool musicFading{ false };         // piste isolee en fondu vers l'arret
+    bool musicMuted{ false };          // piste isolee jouee au volume 0
     int loopsLeft{ 0 };                // -1 = sans fin
     static const int SFX_CHANNELS = 5; // objet effets du jeu : 5 canaux (MUSIC_SYSTEM.md 7.1)
     int sfxHandle[SFX_CHANNELS]{
@@ -112,6 +114,10 @@ public:
     void switchBank(uint8_t bank);
     // fade : fondu d'une seconde (Music_StopWithFade_AB1EF), sinon arret immediat
     void stopMusic(bool fade = false);
+    // Suspend ou reprend la piste isolee (banque sans .dat).
+    void pauseMusic(bool pause);
+    // Les pistes isolees continuent au volume 0.
+    void muteMusic(bool muted);
     // Piste en train de jouer (apres une transition), UINT32_MAX si aucune
     uint32_t getMusicID();
     // Piste demandee (celle vers laquelle une transition est en cours), UINT32_MAX si arret

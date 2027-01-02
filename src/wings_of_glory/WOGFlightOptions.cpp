@@ -7,6 +7,8 @@
 
 // drapeau du déroulement qui retire RESTART et affiche YOUR SCORE sur l'écran de sortie (sub_29BE0 avec 765)
 static const uint16_t FLAG_SCORE_SCREEN = 765;
+static const int SCORE_CENTER_X = 154;
+static const int SCORE_Y = 104;
 
 WOGFlightOptions::WOGFlightOptions() {
 }
@@ -98,6 +100,8 @@ void WOGFlightOptions::init() {
     } else {
         printf("WOGFlightOptions: RESTART.SHP absent\n");
     }
+    TreEntry *plaques_entry = assets.GetEntryByName("..\\..\\DATA\\COCKPITS\\PLAQUES.IFF");
+    this->plaques.InitFromRAM(plaques_entry->data, plaques_entry->size);
 
     // TERRAIN DETAIL, NUMBER OF CLOUDS, NUMBER OF TREES : 0 %, 25 %, 50 %, 75 %, 100 %
     const int detailRows[3] = {
@@ -187,14 +191,21 @@ void WOGFlightOptions::init() {
 }
 
 // écran de sortie (FlightExit_Run_0B098) : boutons de 80 x 12 à (36, y) du cadre posé en (78, 52) ; RESTART absent avec le
-// drapeau 765 ; le dernier emplacement porte SAVE TAPE ou CANCEL selon une condition non lue (SAVE TAPE ici)
+// drapeau 765 ; ABORT absent aussi dans Create Mission ; CANCEL quand la sortie est demandée en vol, VIEW TAPE et SAVE TAPE
+// à la fin de la mission (Options::restartMenu)
 void WOGFlightOptions::buildExitButtons() {
     this->exit_buttons.clear();
     if (WOGState::getInstance().getVariable(FLAG_SCORE_SCREEN) == 0) {
         this->addButton(this->exit_buttons, 114, 88, 80, 12, 5, 6, ACTION_RESTART);
+        if (!WOGState::getInstance().instant_plan.has_value()) {
+            this->addButton(this->exit_buttons, 114, 102, 80, 12, 7, 8, ACTION_ABORT);
+        }
     }
-    this->addButton(this->exit_buttons, 114, 102, 80, 12, 7, 8, ACTION_ABORT);
     this->addButton(this->exit_buttons, 114, 116, 80, 12, 9, 10, ACTION_CONTINUE);
+    if (this->exit_mode == EXIT_MODE_CONFIGURATION || this->exit_mode == EXIT_MODE_ESCAPE) {
+        this->addButton(this->exit_buttons, 114, 144, 80, 12, 15, 16, ACTION_CANCEL);
+        return;
+    }
     this->addButton(this->exit_buttons, 114, 130, 80, 12, 11, 12, ACTION_VIEW_TAPE);
     this->addButton(this->exit_buttons, 114, 144, 80, 12, 13, 14, ACTION_SAVE_TAPE);
 }
@@ -254,12 +265,12 @@ void WOGFlightOptions::runAction(Action action) {
         this->close_requested = true;
         break;
     case ACTION_CONTINUE:
-        // comme SCFlightOptions : après la mort ou une éjection, CONTINUE n'agit pas
-        if (this->exit_mode == EXIT_MODE_EJECTED || this->exit_mode == EXIT_MODE_DIED) {
-            printf("WOGFlightOptions: CONTINUE sans effet (mode %d)\n", (int)this->exit_mode);
-            break;
-        }
-        printf("WOGFlightOptions: CONTINUE\n");
+        printf("WOGFlightOptions: CONTINUE (mode %d)\n", (int)this->exit_mode);
+        this->exit_choice = EXIT_CHOICE_CONTINUE;
+        this->close_requested = true;
+        break;
+    case ACTION_CANCEL:
+        printf("WOGFlightOptions: CANCEL\n");
         if (this->exit_opened_directly) {
             this->close_requested = true;
         } else {
@@ -305,6 +316,9 @@ void WOGFlightOptions::checkOptionsScreen() {
             uint8_t &value = this->option(toggle.option);
             value = value != 0 ? 0 : 1;
             printf("WOGFlightOptions: octet %d = %d\n", toggle.option, value);
+            if (toggle.option == WOGState::OPTION_MUSIC) {
+                RSMixer::getInstance().muteMusic(!WOGState::getInstance().isMusicOn());
+            }
         }
     }
     this->pressed = -1;
@@ -388,22 +402,35 @@ void WOGFlightOptions::draw(FrameBuffer *frameBuffer) {
         }
         return;
     }
-    // écran de sortie : cadre, titre selon le mode (1 mort, 2 posé, 4 sortie demandée), boutons, YOUR SCORE
+    // écran de sortie : cadre, titre selon le mode (1 mort, 2 posé, 3 capturé, 4 sortie demandée), boutons, YOUR SCORE
     this->drawImage(frameBuffer, this->exit_images, 0, 78, 52);
     int title = 4;
     if (this->exit_mode == EXIT_MODE_DIED) {
         title = 1;
     } else if (this->exit_mode == EXIT_MODE_LANDED) {
         title = 2;
+    } else if (this->exit_mode == EXIT_MODE_CAPTURED) {
+        title = 3;
     }
     this->drawImage(frameBuffer, this->exit_images, title, 99, 59);
     if (WOGState::getInstance().getVariable(FLAG_SCORE_SCREEN) != 0) {
         this->drawImage(frameBuffer, this->exit_images, 17, 114, 88);
+        this->drawScore(frameBuffer);
     }
     for (size_t i = 0; i < this->exit_buttons.size(); i++) {
         Button &button = this->exit_buttons[i];
         this->drawImage(frameBuffer, this->exit_images, (int)i == this->pressed ? button.down : button.up, button.x, button.y);
     }
+}
+
+// points du Gauntlet, centrés sous YOUR SCORE dans la police large de PLAQUES.IFF
+void WOGFlightOptions::drawScore(FrameBuffer *frameBuffer) {
+    RSFont *font = this->plaques.fontOfSize(PlaqueFontSize::wide);
+    std::string score = std::to_string((int)WOGState::getInstance().mission_score);
+    Point2D position;
+    position.x = SCORE_CENTER_X - frameBuffer->getJustifiedTextWidth(font, score, 1) / 2;
+    position.y = SCORE_Y;
+    frameBuffer->printText(font, &position, (char *)score.c_str(), 0, 0, (uint32_t)score.size(), 1, 0);
 }
 
 void WOGFlightOptions::applyPending() {

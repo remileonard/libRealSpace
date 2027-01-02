@@ -225,8 +225,10 @@ public:
     virtual RSEntity *createEntity();
     SCMissionScene *findSceneAt(Vector3D position);
     void startScenes();
-    void placeRelativeToPlayer(SCMissionActors *actor);
+    virtual void placeRelativeToPlayer(SCMissionActors *actor);
     virtual float groundUnder(SCMissionActors *actor);
+    // origine de la position d'un objet activé par un script : premier point de sa zone, sinon la zone
+    virtual Vector3D activationOrigin(SCMissionActors *actor);
     virtual void createAiPlane(SCMissionActors *actor);
     virtual SCPilot *createPilot();
     virtual SCPlane *createPlane(MISN_PART *part);
@@ -236,6 +238,8 @@ public:
     virtual void finishScenes();
     RSEntity * LoadEntity(std::string name);
     void setExitCode(uint8_t code, const char *reason);
+    // avion du joueur arrêté au sol, appelée à chaque mise à jour tant que la mission n'a pas de code de sortie
+    virtual void onPlayerLanded();
     void takeTeamWeaponsFromStock(bool take_from_stock);
     virtual MissionReport buildReport(const std::string &report_name);
     uint32_t tps{0};

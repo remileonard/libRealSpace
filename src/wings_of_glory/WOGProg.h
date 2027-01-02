@@ -31,7 +31,7 @@ protected:
         WOG_OP_TOGGLE_FLAG = 84,
         WOG_OP_IS_SCENE_ACTIVE = 130,
         WOG_OP_OBJ_137 = 137,
-        WOG_OP_OBJ_136_WORK = 154,
+        WOG_OP_RESTART_OBJ_WORK = 154,
         WOG_OP_IF_TARGET_IN_AREA_WORK = 155
     };
     // l'objet lui-même : −1 dans Wings of Glory, 255 pour SCProg
@@ -77,6 +77,6 @@ protected:
     void opToggleFlag(const PROG &instruction);
     void opIsSceneActive(const PROG &instruction);
     void opObj137(const PROG &instruction);
-    void opObj136Work(const PROG &instruction);
+    void opRestartObjWork(const PROG &instruction);
     void opIfTargetInAreaWork(const PROG &instruction);
 };

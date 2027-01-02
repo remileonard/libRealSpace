@@ -60,3 +60,20 @@ bool WOGAnimationPlayer::loadFile(const std::string &filename) {
     printf("WOG MIDGAME: %s, %zu plans\n", filename.c_str(), shots.size());
     return true;
 }
+
+void WOGAnimationPlayer::setNarration(bool speech, bool text) {
+    for (auto shot : this->midgames_shots[1]) {
+        if (!speech) {
+            for (auto sound : shot->sounds) {
+                delete sound->sound;
+                sound->sound = nullptr;
+            }
+        }
+        if (!text) {
+            for (auto line : shot->textes) {
+                delete line;
+            }
+            shot->textes.clear();
+        }
+    }
+}

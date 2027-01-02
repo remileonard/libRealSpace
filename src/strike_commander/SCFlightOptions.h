@@ -31,7 +31,9 @@ public:
     enum ExitChoice {
         EXIT_CHOICE_NONE,
         EXIT_CHOICE_RESTART,
-        EXIT_CHOICE_ABORT
+        EXIT_CHOICE_ABORT,
+        // Wings of Glory : CONTINUE termine la mission
+        EXIT_CHOICE_CONTINUE
     };
     ExitChoice exit_choice{ EXIT_CHOICE_NONE };
     // Mode d'Options_ExitGameScreen_9277C : 0 depuis la configuration, 1 éjecté, 2 mort, 3 posé ; ESCAPE (touche Échap) est
@@ -41,7 +43,9 @@ public:
         EXIT_MODE_EJECTED = 1,
         EXIT_MODE_DIED = 2,
         EXIT_MODE_LANDED = 3,
-        EXIT_MODE_ESCAPE = 4
+        EXIT_MODE_ESCAPE = 4,
+        // Wings of Glory : posé en zone ennemie
+        EXIT_MODE_CAPTURED = 5
     };
     ExitMode exit_mode{ EXIT_MODE_CONFIGURATION };
     // Terrain du vol en cours (TERRAIN GOURAUD), donné par SCStrike à l'ouverture.

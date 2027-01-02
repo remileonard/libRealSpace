@@ -15,6 +15,13 @@ public:
     AreaTileSet tileSet() const override {
         return AreaTileSet::WINGS_OF_GLORY;
     }
+    // camp d'une case du terrain (2 bits hauts de son premier octet, MapGrid::surfaceAt)
+    enum TerritorySide : uint8_t {
+        TERRITORY_NONE = 0,
+        TERRITORY_ENEMY = 1,
+        TERRITORY_FRIEND = 2
+    };
+    uint8_t territoryAt(const Vector3D &position);
     bool gridCell(int row, int column, uint8_t &ground, uint8_t &texture);
 
 protected:

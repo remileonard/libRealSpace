@@ -39,8 +39,43 @@ struct WOGJDYN {
     uint16_t ai_speed_ms{ 0 };
 };
 
+// Chunk ZEPD : modèle de vol d'un Zeppelin (m/s, m/s², degrés par seconde)
+struct WOGZEPD {
+    float acceleration{ 0.0f };
+    float max_speed{ 0.0f };
+    float turn_rate{ 0.0f };
+    float lift{ 0.0f };
+    float damping{ 0.0f };
+    float lift_loss{ 0.0f };
+    float sink_rate{ 0.0f };
+};
+
+// Chunk BLND : modèle de vol d'un ballon (m/s)
+struct WOGBLND {
+    float speed{ 0.0f };
+    float lift{ 0.0f };
+    float sink{ 0.0f };
+};
+
+// Chunk DZPD : chute de l'épave d'un Zeppelin
+struct WOGDZPD {
+    float acceleration{ 0.0f };
+    float max_speed{ 0.0f };
+    float pitch_rate{ 0.0f };
+};
+
 class WOGEntity : public RSEntity {
 public:
+    enum AirshipKind {
+        AIRSHIP_NONE,
+        AIRSHIP_ZEPPELIN,
+        AIRSHIP_BALLOON,
+        AIRSHIP_WRECK
+    };
+    AirshipKind airship{ AIRSHIP_NONE };
+    WOGZEPD zepd;
+    WOGBLND blnd;
+    WOGDZPD dzpd;
     void readDamagePoints(uint8_t *data, size_t size) override { this->health = data[0]; }
     static const size_t JDYN_SIZE = 98;
 
@@ -54,7 +89,19 @@ public:
     ~WOGEntity();
     void selectLoadout(uint8_t missionType);
 
+    bool flies();
+
 protected:
+    void parseREAL_OBJT(uint8_t *data, size_t size) override;
+    void parseREAL_OBJT_ZEPP(uint8_t *data, size_t size);
+    void parseREAL_OBJT_BLLN(uint8_t *data, size_t size);
+    void parseREAL_OBJT_DZEP(uint8_t *data, size_t size);
+    void parseAirship(uint8_t *data, size_t size);
+    void parseAirship_DEST(uint8_t *data, size_t size);
+    void parseAirship_DYNM(uint8_t *data, size_t size);
+    void parseAirship_DYNM_ZEPD(uint8_t *data, size_t size);
+    void parseAirship_DYNM_BLND(uint8_t *data, size_t size);
+    void parseAirship_DYNM_DZPD(uint8_t *data, size_t size);
     void parseREAL_OBJT_JETP_WEAP(uint8_t *data, size_t size) override;
     void parseWPNG(uint8_t *data, size_t size);
     void parseWPNB(uint8_t *data, size_t size);
