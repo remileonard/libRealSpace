@@ -382,7 +382,7 @@ void PSState::applyKills() {
     }
     int player_air = 0;
     int others_air = 0;
-    for (const FlightKills &kills : this->report.kills) {
+    for (const PilotKills &kills : this->report.kills) {
         if (kills.ground != 0) {
             this->setFlag(FLAG_GROUND_KILLED, 1);
         }

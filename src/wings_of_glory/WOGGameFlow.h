@@ -6,6 +6,8 @@
 #include "../strike_commander/precomp.h"
 #include "WOGState.h"
 
+class WOGTitleShot;
+
 class WOGGameFlow : public virtual SCGameFlow {
 public:
     void autoSave(void) override;
@@ -69,6 +71,7 @@ public:
     void init() override;
     void initInstructions() override;
     void createScen() override;
+    SCZone *CheckZones(void) override;
     void flyMission(uint8_t missionid) override;
     void applyMissionReport(void) override;
 
@@ -87,6 +90,15 @@ protected:
     static constexpr uint16_t FLAG_ALTERNATE_MISSION = 259;
     static constexpr size_t FULL_MISSION_NAME = 8;
 
+    static constexpr int LABEL_Y = 175;
+    static constexpr int LABEL_RIGHT = 319;
+    static constexpr int LABEL_SPACE_WIDTH = 5;
+    static constexpr int LABEL_LETTER_GAP = 1;
+    std::vector<bool> board_zones;
+
+    bool isMouseInZone(SCZone *zone);
+    void drawZoneLabel(const std::string &label);
+    void returnFromKillBoard(std::vector<EFCT *> *script, uint8_t id);
     void loadArchives();
     std::string missionFileToFly();
     void resumeSavedGame();
@@ -95,6 +107,7 @@ protected:
     void playWOGConv(uint16_t convId);
     void playWOGMidgame(uint8_t number, int16_t reg);
     void playWOGCredits();
+    void queueCreditPages(WOGTitleShot *title);
     void endCampaign();
     void queueMidgameFile(const std::string &name);
     void queueNewspaper(int16_t page);

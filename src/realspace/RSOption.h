@@ -66,6 +66,7 @@ struct SPRT {
     OPTION_RECT *zone{nullptr};
     TUNE *tune{nullptr};
     uint8_t CLCK{0};
+    uint8_t FLAG{0};
     QUAD* quad{nullptr};
     SPRT_INFO* info{nullptr};
     std::vector<uint8_t>* SEQU{nullptr};
@@ -145,6 +146,7 @@ private:
     void parseOPTS_SCEN_FORE_SPRT_SHAP(uint8_t* data, size_t size);
     void parseOPTS_SCEN_FORE_SPRT_TUNE(uint8_t* data, size_t size);
     void parseOPTS_SCEN_FORE_SPRT_CLCK(uint8_t* data, size_t size);
+    void parseOPTS_SCEN_FORE_SPRT_FLAG(uint8_t* data, size_t size);
     void parseOPTS_SCEN_FORE_SPRT_QUAD(uint8_t* data, size_t size);
     void parseOPTS_SCEN_FORE_SPRT_INFO(uint8_t* data, size_t size);
     void parseOPTS_SCEN_FORE_SPRT_RECT(uint8_t* data, size_t size);

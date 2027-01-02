@@ -298,7 +298,7 @@ void FrameBuffer::printText(RSFont *font, Point2D *coo, char *text, uint8_t colo
     for (size_t i = 0; i < size; i++) {
         char c = text[start + i];
         RLEShape *shape = font->GetShapeForChar(c);
-        if (c > 31 && c != ' ' && shape != nullptr) {
+        if (static_cast<uint8_t>(c) > 31 && c != ' ' && shape != nullptr) {
             Point2D saved = shape->position;
             Point2D position;
             position.x = x - shape->leftDist;

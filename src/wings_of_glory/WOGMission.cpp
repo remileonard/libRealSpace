@@ -323,6 +323,7 @@ void WOGMission::rebuildActor(SCMissionActors *actor) {
     if (airship != nullptr) {
         airship->restore();
     }
+    actor->kill_counted = false;
     actor->is_destroyed = false;
     actor->object->alive = true;
     actor->health = actor->object->entity->health;

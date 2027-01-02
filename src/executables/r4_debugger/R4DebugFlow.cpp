@@ -465,7 +465,7 @@ void R4DebugFlow::uiPacificState(r4::ui::Context &gui) {
                 results += std::to_string(value) + " ";
             }
             text(gui, "Results  " + results);
-            for (const PSState::FlightKills &kills : report.kills) {
+            for (const PilotKills &kills : report.kills) {
                 text(gui, fmt("%s: air %d, ground %d, ships %d", kills.player ? "Player" : kills.pilot.c_str(), kills.air, kills.ground, kills.ships));
             }
         }

@@ -210,3 +210,36 @@ void SCState::Reset() {
     this->kill_board[PilotsId::PLAYER][KillBoardType::AIR_KILL] = 0;
     this->kill_board[PilotsId::PLAYER][KillBoardType::GROUND_KILL] = 0;
 }
+
+// Le tableau de Strike Commander n'a pas de colonne pour les navires : ils comptent au sol.
+void SCState::applyKills() {
+    for (const PilotKills &kills : this->mission_report.kills) {
+        int ground = kills.ground + kills.ships;
+        if (kills.player) {
+            this->air_kills += kills.air;
+            this->ground_kills += ground;
+            printf("SCState: joueur, victoires du vol %d air %d sol, total %d air %d sol\n", kills.air, ground, this->air_kills, this->ground_kills);
+            continue;
+        }
+        auto pilot = pilot_profile.find(kills.pilot);
+        if (pilot == pilot_profile.end()) {
+            printf("SCState: %s n'est pas un pilote de campagne, victoires %d air %d sol non gardees\n", kills.pilot.c_str(), kills.air, ground);
+            continue;
+        }
+        this->kill_board[pilot->second][KillBoardType::AIR_KILL] += kills.air;
+        this->kill_board[pilot->second][KillBoardType::GROUND_KILL] += ground;
+        printf("SCState: %s (pilote %d), victoires du vol %d air %d sol\n", kills.pilot.c_str(), pilot->second, kills.air, ground);
+    }
+    this->kill_board[PilotsId::PLAYER][KillBoardType::AIR_KILL] = this->air_kills;
+    this->kill_board[PilotsId::PLAYER][KillBoardType::GROUND_KILL] = this->ground_kills;
+}
+
+int SCState::playerFlightKills() {
+    int total = 0;
+    for (const PilotKills &kills : this->mission_report.kills) {
+        if (kills.player) {
+            total += kills.air + kills.ground + kills.ships;
+        }
+    }
+    return total;
+}

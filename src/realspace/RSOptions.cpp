@@ -213,6 +213,8 @@ void RSOption::parseOPTS_SCEN_FORE_SPRT(uint8_t *data, size_t size) {
         std::bind(&RSOption::parseOPTS_SCEN_FORE_SPRT_INFO, this, std::placeholders::_1, std::placeholders::_2);
     handlers["CLCK"] =
         std::bind(&RSOption::parseOPTS_SCEN_FORE_SPRT_CLCK, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["FLAG"] =
+        std::bind(&RSOption::parseOPTS_SCEN_FORE_SPRT_FLAG, this, std::placeholders::_1, std::placeholders::_2);
     handlers["QUAD"] =
         std::bind(&RSOption::parseOPTS_SCEN_FORE_SPRT_QUAD, this, std::placeholders::_1, std::placeholders::_2);
     this->tmpsprt = new SPRT();
@@ -247,6 +249,11 @@ void RSOption::parseOPTS_SCEN_FORE_SPRT_SHAP(uint8_t *data, size_t size) {
 
 void RSOption::parseOPTS_SCEN_FORE_SPRT_CLCK(uint8_t *data, size_t size) { 
     this->tmpsprt->CLCK = 1;
+}
+
+void RSOption::parseOPTS_SCEN_FORE_SPRT_FLAG(uint8_t *data, size_t size) {
+    ByteStream stream(data, size);
+    this->tmpsprt->FLAG = stream.ReadByte();
 }
 
 void RSOption::parseOPTS_SCEN_FORE_SPRT_QUAD(uint8_t *data, size_t size) {

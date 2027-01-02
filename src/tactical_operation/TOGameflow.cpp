@@ -136,8 +136,7 @@ void TOGameFlow::opShowKillMarksAlt(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
     }
-    MissionReport &report = GameState.mission_report;
-    int kills = report.kills[PilotsId::PLAYER][KillBoardType::AIR_KILL] + report.kills[PilotsId::PLAYER][KillBoardType::GROUND_KILL];
+    int kills = GameState.playerFlightKills();
     printf("GAMEFLOW: SHOW_KILL_MARKS_ALT, %d victoires au dernier vol, mort %d\n", kills, GameState.player_dead);
     if (kills > 0 && !GameState.player_dead) {
         TOKillMarksScene *end = TOKillMarksScene::create();

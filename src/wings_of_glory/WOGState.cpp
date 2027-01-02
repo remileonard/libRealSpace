@@ -24,6 +24,66 @@ static const int16_t START_VICTORIES[WOGState::SLOT_COUNT] = {
     2
 };
 
+static const std::string PILOT_NAMES[WOGState::SLOT_COUNT] = {
+    "Player",
+    "Charles Dearing",
+    "Ned Lifeson",
+    "Oliver Hallock",
+    "Edmond Shikes",
+    "Henry Brooks",
+    "Jimmy Shaffer",
+    "Wilson Turvey"
+};
+
+static const std::string MISSION_NAMES[WOGState::SLOT_COUNT] = {
+    "PLAYER",
+    "CHARLES",
+    "LIFESON",
+    "HALLOCK",
+    "SHIKES",
+    "BROOKS",
+    "SHAFFER",
+    "TURVEY"
+};
+
+int WOGState::findPilot(const std::string &actor_name) {
+    std::string name = WOGState::upper(actor_name);
+    for (int i = 0; i < SLOT_COUNT; i++) {
+        if (name.rfind(MISSION_NAMES[i], 0) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// debrief du jeu : victoires aériennes des pilotes du vol ; un pilote présent resté à la base en gagne une, une fois sur deux
+void WOGState::applyKills(const std::vector<PilotKills> &flight_kills) {
+    std::map<int, int> flown;
+    for (const PilotKills &kills : flight_kills) {
+        int slot = WOGState::findPilot(kills.pilot);
+        if (slot < 0) {
+            printf("WOGState: %s n'est pas un pilote de l'escadrille, %d victoires non gardees\n", kills.pilot.c_str(), kills.air);
+            continue;
+        }
+        flown[slot] += kills.air;
+    }
+    if (flown.empty()) {
+        return;
+    }
+    for (int i = 0; i < SLOT_COUNT; i++) {
+        Slot &pilot = this->slots[i];
+        bool in_flight = flown.count(i) != 0;
+        int victories = 0;
+        if (in_flight) {
+            victories = flown[i];
+        } else if (pilot.flag != 0 && std::rand() % 100 < 50) {
+            victories = 1;
+        }
+        pilot.value += victories;
+        printf("WOGState: %s, %s, %d victoires de plus, total %d\n", pilot.name.c_str(), in_flight ? "en vol" : "a la base", victories, pilot.value);
+    }
+}
+
 int16_t WOGState::getVariable(uint16_t number) {
     auto found = this->variables.find(number);
     if (found == this->variables.end()) {
@@ -52,6 +112,7 @@ void WOGState::Reset() {
     this->rank.clear();
     for (int i = 0; i < SLOT_COUNT; i++) {
         this->slots[i] = Slot();
+        this->slots[i].name = PILOT_NAMES[i];
         this->slots[i].value = START_VICTORIES[i];
     }
     this->slots[0].flag = 1;

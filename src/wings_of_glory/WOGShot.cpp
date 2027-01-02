@@ -55,6 +55,10 @@ void WOGShot::setTicksPerImage(uint32_t ticks) {
     this->ticks_per_image = ticks;
 }
 
+void WOGShot::setLastImageTicks(uint32_t ticks) {
+    this->hold_ticks = ticks;
+}
+
 void WOGShot::setTune(uint8_t tune) {
     this->tune = tune;
 }
@@ -151,7 +155,11 @@ void WOGShot::nextImage(uint32_t tick) {
         return;
     }
     if (this->held_image == nullptr) {
-        this->finish();
+        if (this->hold_ticks > 0) {
+            this->step = Step::HOLD;
+        } else {
+            this->finish();
+        }
         return;
     }
     this->screen->drawShape(this->held_image->GetShape(1));
@@ -222,6 +230,31 @@ void WOGShot::runFrame(void) {
     if (this->isRunning()) {
         this->checkKeyboard();
     }
+}
+
+void WOGTitleShot::init() {
+    WOGShot::init();
+    this->loadArchive("MIDGAM02.PAK");
+    this->loadPalette(0);
+    for (size_t i = 1; i <= TITLE_SUITES; i++) {
+        this->addImages(i);
+    }
+    this->setTicksPerImage(TITLE_TICKS_PER_IMAGE);
+    this->setLastImageTicks(TITLE_HOLD_TICKS);
+    this->setTune(TITLE_TUNE);
+}
+
+FrameBuffer *WOGTitleShot::getScreen(void) {
+    return this->screen;
+}
+
+void WOGTitleShot::checkKeyboard(void) {
+    if (!Game->getKeyboard()->isActionJustPressed(InputAction::KEY_ESCAPE)) {
+        return;
+    }
+    printf("WOGShot: titre quitte par le joueur, %d images\n", this->images_shown);
+    this->escaped = true;
+    this->finish();
 }
 
 WOGDepartureShot::~WOGDepartureShot() {

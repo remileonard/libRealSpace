@@ -348,7 +348,6 @@ void PSMission::collidePlane(SCMissionActors *victim, SCMissionActors *other, co
         this->playEffect(SoundEffectIds::EXPLOSION_1, victim->object->position);
     }
     other->score += 100;
-    other->plane_down += 1;
 }
 
 void PSMission::checkMidairCollisions(float seconds) {
@@ -1091,7 +1090,7 @@ void PSMission::setGameFlag(uint16_t number, int16_t value) {
     this->mission->mission_data.flags[number] = state.getFlag(number);
 }
 
-bool PSMission::countsAsKill(EntityType type) {
+bool PSMission::givesPoints(EntityType type) {
     switch (type) {
     case EntityType::ornt:
     case EntityType::jet:
@@ -1202,34 +1201,18 @@ void PSMission::markKilledPilot(SCMissionActors *actor) {
     printf("PSMission: %s tue en vol, variable %d = %d, drapeaux %d et %d poses\n", actor->actor_name.c_str(), PSState::pilotStatusVariable(pilot), PSState::PILOT_KILLED, death_flag, PSState::FLAG_WINGMAN_KILLED);
 }
 
-void PSMission::countDestroyed(SCMissionActors *actor) {
+void PSMission::noteLosses(SCMissionActors *actor) {
     if (actor == this->player || actor->object == nullptr || actor->object->entity == nullptr) {
         return;
     }
     EntityType type = actor->object->entity->entity_type;
-    if (!countsAsKill(type)) {
+    if (!givesPoints(type)) {
         return;
     }
     if (actor->plane != nullptr && !actor->plane->ejected) {
         this->markKilledPilot(actor);
     }
-    SCMissionActors *killer = actor->last_hit_by;
-    if (killer == nullptr) {
-        return;
-    }
-    bool in_team = std::find(this->team.begin(), this->team.end(), killer) != this->team.end();
-    if (in_team && killer->team_id != actor->team_id) {
-        PSState::FlightKills &kills = this->flight_kills[killer];
-        if (type == EntityType::jet) {
-            kills.air++;
-        } else if (type == EntityType::ship || type == EntityType::carr) {
-            kills.ships++;
-        } else {
-            kills.ground++;
-        }
-        printf("PSMission: victoire de %s sur %s#%d, %d air %d sol %d navires\n", killer->actor_name.c_str(), actor->actor_name.c_str(), actor->actor_id, kills.air, kills.ground, kills.ships);
-    }
-    if (killer != this->player) {
+    if (actor->last_hit_by != this->player) {
         return;
     }
     int points = killPoints(actor);
@@ -1263,13 +1246,7 @@ MissionReport PSMission::buildReport(const std::string &report_name) {
             flight.results[i] = found->second;
         }
     }
-    for (auto member : this->team) {
-        PSState::FlightKills kills = this->flight_kills[member];
-        kills.pilot = member->actor_name;
-        kills.player = member == this->player;
-        flight.kills.push_back(kills);
-        printf("PSMission: compte rendu, %s, %d air %d sol %d navires, detruit %d\n", kills.pilot.c_str(), kills.air, kills.ground, kills.ships, member->object->alive ? 0 : 1);
-    }
+    flight.kills = this->teamKills();
     if (std::find(this->team.begin(), this->team.end(), this->player) == this->team.end()) {
         printf("PSMission: le joueur n'est pas dans TEAM (%zu participants)\n", this->team.size());
     }
@@ -1295,7 +1272,7 @@ MissionReport PSMission::buildReport(const std::string &report_name) {
 }
 
 void PSMission::onActorDestroyed(SCMissionActors *actor) {
-    this->countDestroyed(actor);
+    this->noteLosses(actor);
     SCPlane *player_plane = this->player->plane;
     if (actor == this->player || player_plane->crached || !this->player->object->alive) {
         return;

@@ -24,6 +24,10 @@ bool WOGEntity::flies() {
     return this->airship == AIRSHIP_ZEPPELIN || this->airship == AIRSHIP_BALLOON;
 }
 
+bool WOGEntity::isAircraft() {
+    return RSEntity::isAircraft() || this->flies();
+}
+
 // Zeppelin, ballon et épave du Zeppelin, en plus des classes d'objets de Strike Commander
 void WOGEntity::parseREAL_OBJT(uint8_t *data, size_t size) {
     RSEntity::parseREAL_OBJT(data, size);

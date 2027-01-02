@@ -76,10 +76,9 @@ private:
     };
     std::vector<PendingSmoke> pending_smokes;
     float flight_score{ 50.0f };
-    std::unordered_map<SCMissionActors *, PSState::FlightKills> flight_kills;
-    void countDestroyed(SCMissionActors *actor);
+    void noteLosses(SCMissionActors *actor);
     void markKilledPilot(SCMissionActors *actor);
-    static bool countsAsKill(EntityType type);
+    static bool givesPoints(EntityType type);
     static int killPoints(SCMissionActors *actor);
     static float optionsFactor();
     std::vector<PlacedSmoke> placed_smokes;

@@ -99,6 +99,7 @@ void SCMission::onEvent(const EventMessage &event) {
     }
     auto destroyed_event = dynamic_cast<const MissionEventActorDestroyed *>(&event);
     if (destroyed_event != nullptr) {
+        this->countKill(destroyed_event->actor);
         this->onActorDestroyed(destroyed_event->actor);
     }
 }
@@ -599,6 +600,55 @@ void SCMission::noteDestroyed(SCMissionActors *victim, SCSimulatedObject *weapon
     }
     printf("AI radio : %s detruit par %s (ami=%d ennemi=%d obus=%d avion du joueur=%d)\n", victim->actor_name.c_str(), attacker->actor_name.c_str(), this->radio_events.friend_killed ? 1 : 0, this->radio_events.enemy_killed ? 1 : 0, this->radio_events.gun_kill ? 1 : 0, this->radio_events.player_struck ? 1 : 0);
 }
+
+// craftKilled du jeu : une victoire pour le dernier tireur, si la victime est d'un autre camp
+void SCMission::countKill(SCMissionActors *victim) {
+    SCMissionActors *killer = victim->last_hit_by;
+    if (victim->kill_counted || killer == nullptr || victim->object == nullptr || victim->object->entity == nullptr) {
+        return;
+    }
+    victim->kill_counted = true;
+    if (killer->team_id == victim->team_id) {
+        printf("VICTOIRE: %s#%d detruit par %s, meme camp, non comptee\n", victim->actor_name.c_str(), victim->actor_id, killer->actor_name.c_str());
+        return;
+    }
+    if (victim->object->entity->isAircraft()) {
+        killer->plane_down++;
+    } else {
+        switch (victim->object->entity->entity_type) {
+        case EntityType::ship:
+        case EntityType::carr:
+            killer->ship_down++;
+            break;
+        case EntityType::ornt:
+        case EntityType::swpn:
+        case EntityType::ground:
+        case EntityType::xmit:
+            killer->ground_down++;
+            break;
+        default:
+            printf("VICTOIRE: %s#%d, type %d, non comptee\n", victim->actor_name.c_str(), victim->actor_id, victim->object->entity->entity_type);
+            return;
+        }
+    }
+    printf("VICTOIRE: %s#%d (%s) detruit par %s, %d air %d sol %d navires\n", victim->actor_name.c_str(), victim->actor_id, victim->object->member_name.c_str(), killer->actor_name.c_str(), killer->plane_down, killer->ground_down, killer->ship_down);
+}
+
+std::vector<PilotKills> SCMission::teamKills() {
+    std::vector<PilotKills> team_kills;
+    for (auto member : this->team) {
+        PilotKills kills;
+        kills.pilot = member->actor_name;
+        kills.player = member == this->player;
+        kills.air = member->plane_down;
+        kills.ground = member->ground_down;
+        kills.ships = member->ship_down;
+        team_kills.push_back(kills);
+        printf("REPORT: %s, victoires %d air %d sol %d navires\n", kills.pilot.c_str(), kills.air, kills.ground, kills.ships);
+    }
+    return team_kills;
+}
+
 std::vector<SCMission::PlaneBox> SCMission::planeBoxes(SCMissionActors *actor, Vector3D position) {
     SCPlane *plane = actor->plane;
     Vector3D right(plane->ptw.v[0][0], plane->ptw.v[0][1], plane->ptw.v[0][2]);
@@ -1060,23 +1110,9 @@ MissionReport SCMission::buildReport(const std::string &report_name) {
                 }
             }
         }
-        uint8_t pilot_id = PilotsId::PLAYER;
-        if (member != this->player) {
-            auto pilot = pilot_profile.find(member->actor_name);
-            if (pilot == pilot_profile.end()) {
-                printf("REPORT: TEAM %s (%s), detruit %d perdu %d, pas de pilote de campagne, victoires %d air %d sol\n",
-                       member->actor_name.c_str(), member->object->member_name.c_str(), destroyed, lost,
-                       member->plane_down, member->ground_down);
-                continue;
-            }
-            pilot_id = pilot->second;
-        }
-        report.kills[pilot_id][KillBoardType::AIR_KILL] += member->plane_down;
-        report.kills[pilot_id][KillBoardType::GROUND_KILL] += member->ground_down;
-        printf("REPORT: TEAM %s (%s), detruit %d perdu %d F-16 %d armes rendues %d, pilote %d, victoires %d air %d sol\n",
-               member->actor_name.c_str(), member->object->member_name.c_str(), destroyed, lost, f16, returned, pilot_id,
-               member->plane_down, member->ground_down);
+        printf("REPORT: TEAM %s (%s), detruit %d perdu %d F-16 %d armes rendues %d\n", member->actor_name.c_str(), member->object->member_name.c_str(), destroyed, lost, f16, returned);
     }
+    report.kills = this->teamKills();
     const std::string &wingman = GameState.wingman;
     if (!wingman.empty()) {
         for (auto actor : this->actors) {

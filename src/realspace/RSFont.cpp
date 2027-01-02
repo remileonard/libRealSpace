@@ -21,10 +21,11 @@ RLEShape* RSFont::GetShapeForChar(char c){
     if (this->letters.size() == 0) {
         return nullptr;
     }
-    if (c < 0 || c >= this->letters.size()) {
+    uint8_t index = static_cast<uint8_t>(c);
+    if (index >= this->letters.size()) {
         return nullptr;
     }
-    return this->letters[c];
+    return this->letters[index];
 }
 
 void RSFont::releaseLetters() {

@@ -11,6 +11,9 @@ public:
     int score{0};
     int plane_down{0};
     int ground_down{0};
+    int ship_down{0};
+    // la destruction de cet objet a déjà été comptée
+    bool kill_counted{false};
     std::string actor_name;
     uint8_t actor_id{0};
     RSProf *profile{nullptr};

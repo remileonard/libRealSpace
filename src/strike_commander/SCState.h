@@ -28,6 +28,14 @@ enum MissionExitCode : uint8_t {
     MISSION_EXIT_PLAYER_DEAD = 2,
     MISSION_EXIT_ABORTED = 5
 };
+// victoires d'un participant de TEAM pendant le vol ; l'état de chaque jeu retrouve son pilote d'après le nom
+struct PilotKills {
+    std::string pilot;
+    bool player{false};
+    int air{0};
+    int ground{0};
+    int ships{0};
+};
 struct MissionReport {
     uint8_t exit_code{0};                                                    // EXIT (2 = joueur mort)
     std::string mission_name;                                                // INFO
@@ -35,7 +43,7 @@ struct MissionReport {
     bool weapons_reported{false};                                            // WPNS ecrit (stock pris au depart)
     int16_t planes_lost{0};                                                  // JETS
     std::array<int16_t, 8> results{};                                        // STAT, par numéro de valeur
-    std::unordered_map<uint8_t, std::unordered_map<uint8_t, int16_t>> kills; // KILL : PilotsId, KillBoardType
+    std::vector<PilotKills> kills;                                           // KILL : participants de TEAM
     std::vector<std::string> died;                                           // DIED
     int32_t score{0};                                                        // SCOR
 };
@@ -105,4 +113,7 @@ public:
     void Save(std::string filename);
     bool checkVersion(std::string filename);
     void Reset();
+    // victoires du dernier vol ajoutées aux totaux du joueur et au tableau
+    void applyKills();
+    int playerFlightKills();
 };

@@ -379,6 +379,8 @@ public:
     size_t NumLods(void);
     // Hook: lets a derived class pick the level of detail by the eye distance of the object origin
     virtual size_t selectLod(size_t requested, float distance) { return requested; }
+    // une victoire sur cet objet est une victoire aérienne
+    virtual bool isAircraft() { return this->entity_type == EntityType::jet; }
     virtual int gearSteps() const;
     virtual RSEntity *gearModel(int step) const;
     size_t NumTriangles(void);

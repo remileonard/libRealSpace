@@ -117,6 +117,9 @@ public:
     bool opening_chatter_said{false};   // byte_6E4BA : messages 11 et 12 deja dits dans la mission
     bool friend_kill_pending{false};    // byte_6E4BB : message 14 a dire apres un ami abattu par le joueur
     void noteDestroyed(SCMissionActors *victim, SCSimulatedObject *weapon, SCMissionActors *attacker);
+    // décompte des victoires, commun à tous les jeux ; l'état du jeu les attribue ensuite à ses pilotes
+    void countKill(SCMissionActors *victim);
+    std::vector<PilotKills> teamKills();
     void onWeaponSpawned(SCSimulatedObject *weapon);
     void playOrUpdateEffect(SoundEffectIds id, const void *emitter, Vector3D position, bool loop = false, float gain = 1.0f);
     bool isEffectPlaying(SoundEffectIds id, const void *emitter);

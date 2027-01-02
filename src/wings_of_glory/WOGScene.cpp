@@ -5,7 +5,13 @@
 #include "WOGScene.h"
 
 std::vector<SCZone *> *WOGScene::init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::function<void(std::vector<EFCT *> *script, uint8_t id)> onclick) {
-    std::vector<SCZone *> *zones = SCScene::init(gf, sc_opts, onclick);
+    this->zone_action = onclick;
+    std::vector<SCZone *> *zones = SCScene::init(gf, sc_opts, std::bind(&WOGScene::zoneClicked, this, std::placeholders::_1, std::placeholders::_2));
+    for (auto zone : *zones) {
+        if (this->sceneOpts->foreground->sprites[zone->sprite->id]->FLAG != 0) {
+            zone->setEnable(false);
+        }
+    }
     for (auto layer : this->layers) {
         layer->img->removeFirstEmptyShape();
     }
@@ -25,8 +31,32 @@ void WOGScene::updateZones(void) {
 }
 
 void WOGScene::Render() {
-    this->updateZones();
+    if (!this->zones_kept) {
+        this->updateZones();
+    }
     SCScene::Render();
+}
+
+// GameFlow::step (OPTHANDL.CPP) : la liste des personnages visibles n'est refaite qu'au chargement de l'écran.
+void WOGScene::zoneClicked(std::vector<EFCT *> *script, uint8_t id) {
+    this->zones_kept = true;
+    printf("WOG SCENE: clic sur le sprite %d, ecran %d, personnages gardes\n", id, this->scene_id);
+    this->zone_action(script, id);
+}
+
+std::vector<bool> WOGScene::zoneStates() {
+    std::vector<bool> states;
+    for (auto zone : this->zones) {
+        states.push_back(zone->active);
+    }
+    return states;
+}
+
+void WOGScene::keepZones(const std::vector<bool> &states) {
+    this->zones_kept = true;
+    for (size_t i = 0; i < this->zones.size(); i++) {
+        this->zones[i]->active = states[i];
+    }
 }
 
 bool WOGScene::testRequ(std::vector<REQU *> *requ) {

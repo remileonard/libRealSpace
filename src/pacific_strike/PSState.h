@@ -8,6 +8,7 @@
 #include "PSFlightPlan.h"
 #include "PSInstantPlan.h"
 #include "PSLaunchPlan.h"
+#include "../strike_commander/precomp.h"
 
 class ByteStream;
 class ByteWriter;
@@ -111,18 +112,11 @@ public:
         int ground{ 0 };
         int ships{ 0 };
     };
-    struct FlightKills {
-        std::string pilot;
-        bool player{ false };
-        int air{ 0 };
-        int ground{ 0 };
-        int ships{ 0 };
-    };
     struct FlightReport {
         uint8_t exit_code{ 0 };
         std::string mission_name;
         std::array<int16_t, 8> results{};
-        std::vector<FlightKills> kills;
+        std::vector<PilotKills> kills;
         int score{ 0 };
     };
     std::array<PilotRecord, PILOT_COUNT> pilots;

@@ -4,6 +4,7 @@
 
 #pragma once
 #include "WOGInstantPlan.h"
+#include "../strike_commander/precomp.h"
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -42,7 +43,13 @@ public:
     // variable posée à la fin du vol : 2 capturé, 1 posé loin de la base, 0 sinon
     static constexpr uint16_t VARIABLE_LANDING = 255;
     static constexpr uint16_t FLAG_MISSION_SUCCESS = 256;
+    // seconde partie de la campagne : l'escadrille vit sous la tente
+    static constexpr uint16_t FLAG_TENT = 271;
 
+    // numéro du pilote qui porte ce nom dans les missions, -1 pour un autre nom (recrue, bombardier)
+    static int findPilot(const std::string &actor_name);
+    // victoires du dernier vol ajoutées à l'escadrille
+    void applyKills(const std::vector<PilotKills> &flight_kills);
     int16_t getVariable(uint16_t number);
     void setVariable(uint16_t number, int16_t value);
     void Reset();
@@ -61,6 +68,9 @@ public:
     uint8_t byte_982{ 0 };
     std::string rank;
     Slot slots[SLOT_COUNT];
+    // victoires des as du tableau : gardées pendant la session, absentes de la sauvegarde
+    static constexpr int ACE_COUNT = 13;
+    int16_t ace_victories[ACE_COUNT]{};
     bool flight_from_gameflow{ false };
     bool mission_chosen{ false };
     // mission de Create Mission en cours, points du Gauntlet

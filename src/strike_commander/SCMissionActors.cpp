@@ -503,7 +503,6 @@ void SCMissionActors::collideWith(SCMissionActors *other, std::string zone, int 
         this->mission->playEffect(SoundEffectIds::EXPLOSION_1, this->object->position);
     }
     other->score += 100;
-    other->plane_down += 1;
 }
 
 void SCMissionActors::hasBeenHit(SCSimulatedObject *weapon, SCMissionActors *attacker) {
@@ -571,11 +570,6 @@ void SCMissionActors::hasBeenHit(SCSimulatedObject *weapon, SCMissionActors *att
             this->mission->playEffect(weapon->obj->entity_type == EntityType::tracer ? SoundEffectIds::GUN_IMPACT_1 : SoundEffectIds::EXPLOSION_1, this->object->position);
         }
         attacker->score += 100;
-        if (this->plane != nullptr) {
-            attacker->plane_down += 1;
-        } else {
-            attacker->ground_down += 1;
-        }
     }
     
 }
@@ -996,11 +990,6 @@ void SCMissionActorsPlayer::hasBeenHit(SCSimulatedObject *weapon, SCMissionActor
             this->mission->playEffect(weapon->obj->entity_type == EntityType::tracer ? SoundEffectIds::GUN_IMPACT_1 : SoundEffectIds::EXPLOSION_1, this->object->position);
         }
         attacker->score += 100;
-        if (this->plane != nullptr) {
-            attacker->plane_down += 1;
-        } else {
-            attacker->ground_down += 1;
-        }
     }
 }
 /**

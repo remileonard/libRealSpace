@@ -6,6 +6,7 @@
 #include "WOGAnimationPlayer.h"
 #include "WOGConvPlayer.h"
 #include "WOGCredit.h"
+#include "WOGKillBoardScene.h"
 #include "WOGFileRequester.h"
 #include "WOGGameFlowParser.h"
 #include "WOGScene.h"
@@ -46,6 +47,58 @@ void WOGGameFlow::createScen() {
         this->retireScene();
         this->scen = new WOGScene(&this->optShps, &this->optPals);
         this->zones = this->scen->init(this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen], this->optionParser.opts[optionScenID], std::bind(&WOGGameFlow::clicked, this, std::placeholders::_1, std::placeholders::_2));
+    }
+}
+
+bool WOGGameFlow::isMouseInZone(SCZone *zone) {
+    Point2D mouse = Mouse.getPosition();
+    if (zone->quad != nullptr && isPointInQuad(mouse, zone->quad)) {
+        return true;
+    }
+    return mouse.x > zone->position.x && mouse.x < zone->position.x + zone->dimension.x && mouse.y > zone->position.y && mouse.y < zone->position.y + zone->dimension.y;
+}
+
+SCZone *WOGGameFlow::CheckZones(void) {
+    for (auto zone : *this->zones) {
+        if (!zone->active || !this->isMouseInZone(zone)) {
+            continue;
+        }
+        Mouse.setMode(SCMouse::VISOR);
+        this->drawZoneLabel(*zone->label);
+        if (Mouse.buttons[MouseButton::LEFT].event == MouseButton::RELEASED) {
+            Mouse.buttons[MouseButton::LEFT].event = MouseButton::NONE;
+            if (zone->isEnabled()) {
+                zone->onAction();
+            } else {
+                printf("WOG GAMEFLOW: %s, zone sans action\n", zone->label->c_str());
+            }
+        }
+        return zone;
+    }
+    Mouse.setMode(SCMouse::CURSOR);
+    return nullptr;
+}
+
+// Screen::showLabel (SCREEN.CPP) : texte centré à la hauteur 175.
+void WOGGameFlow::drawZoneLabel(const std::string &label) {
+    FrameBuffer *frameBuffer = VGA.getFrameBuffer();
+    RSFont *font = FontManager.GetFont("..\\..\\DATA\\FONTS\\OPTFONT.SHP");
+    int width = -LABEL_LETTER_GAP;
+    for (char letter : label) {
+        int letter_width = letter == ' ' ? LABEL_SPACE_WIDTH : frameBuffer->getJustifiedTextWidth(font, std::string(1, letter), 0);
+        width += letter_width + LABEL_LETTER_GAP;
+    }
+    Point2D position = {
+        (LABEL_RIGHT - width) / 2,
+        LABEL_Y
+    };
+    for (char letter : label) {
+        if (letter != ' ') {
+            frameBuffer->printText(font, &position, &letter, 0, 0, 1, 0, 0);
+        } else {
+            position.x += LABEL_SPACE_WIDTH;
+        }
+        position.x += LABEL_LETTER_GAP;
     }
 }
 
@@ -462,9 +515,7 @@ void WOGGameFlow::applyMissionReport(void) {
         return;
     }
     GameState.mission_flyed_success[GameState.mission_flyed] = WOGGameState.getVariable(WOGState::FLAG_MISSION_SUCCESS) != 0;
-    int16_t kills = GameState.mission_report.kills[PilotsId::PLAYER][KillBoardType::AIR_KILL];
-    WOGGameState.slots[0].value += kills;
-    printf("WOG GAMEFLOW: %d victoires, total du joueur %d\n", kills, WOGGameState.slots[0].value);
+    WOGGameState.applyKills(report.kills);
     switch (report.exit_code) {
     case WOGState::EXIT_LANDED:
         this->playWOGMidgame(MIDGAME_LANDED, 0);
@@ -497,8 +548,16 @@ void WOGGameFlow::applyMissionReport(void) {
 }
 
 void WOGGameFlow::playWOGCredits() {
+    WOGTitleShot *title = new WOGTitleShot();
+    title->init();
+    title->setNext(std::bind(&WOGGameFlow::queueCreditPages, this, title));
+    this->pending_activities.push(title);
+}
+
+void WOGGameFlow::queueCreditPages(WOGTitleShot *title) {
     WOGCredit *credit = new WOGCredit();
     credit->init();
+    credit->setTitleImage(title->getScreen(), title->palette);
     this->pending_activities.push(credit);
 }
 
@@ -612,7 +671,23 @@ void WOGGameFlow::opTravel(EFCT *instruction) {
 }
 
 void WOGGameFlow::opKillBoardWOG(EFCT *instruction) {
-    this->notPorted(instruction, "LOOK_AT_KILLBOARD");
+    if (!this->scriptExecuting()) {
+        return;
+    }
+    uint8_t date = (uint8_t)(instruction->value & 255);
+    uint8_t headline = (uint8_t)(instruction->value >> 8);
+    this->board_zones = static_cast<WOGScene *>(this->scen)->zoneStates();
+    this->retireScene();
+    WOGKillBoardScene *board = new WOGKillBoardScene(&this->optShps, &this->optPals);
+    board->setPage(this->current_miss, date, headline);
+    this->scen = board;
+    this->zones = board->init(this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen], nullptr, std::bind(&WOGGameFlow::returnFromKillBoard, this, std::placeholders::_1, std::placeholders::_2));
+}
+
+void WOGGameFlow::returnFromKillBoard(std::vector<EFCT *> *script, uint8_t id) {
+    this->returnFromScene(script, id);
+    static_cast<WOGScene *>(this->scen)->keepZones(this->board_zones);
+    printf("WOG GAMEFLOW: retour du tableau des victoires, personnages gardes\n");
 }
 
 void WOGGameFlow::opIfMissionAccepted(EFCT *instruction) {

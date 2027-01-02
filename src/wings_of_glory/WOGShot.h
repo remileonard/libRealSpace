@@ -22,6 +22,8 @@ public:
     void addImages(size_t entry);
     void setHeldImage(size_t entry, uint32_t ticks);
     void setTicksPerImage(uint32_t ticks);
+    // durée de la dernière image des suites, quand il n'y a pas d'image tenue
+    void setLastImageTicks(uint32_t ticks);
     void setTune(uint8_t tune);
     void setFadeIn(bool fade);
     void setFadeOut(bool fade);
@@ -71,6 +73,21 @@ protected:
     float fadeProgress(void);
     void update(void);
     void present(void);
+};
+
+// Animation du titre (MIDGAM02) avant le générique : cinq suites, la dernière image reste affichée. Échap quitte tout.
+class WOGTitleShot : public WOGShot {
+public:
+    void init() override;
+    FrameBuffer *getScreen(void);
+
+protected:
+    static constexpr uint8_t TITLE_TUNE = 12;
+    static constexpr size_t TITLE_SUITES = 5;
+    static constexpr uint32_t TITLE_TICKS_PER_IMAGE = 4;
+    static constexpr uint32_t TITLE_HOLD_TICKS = 200;
+
+    void checkKeyboard(void) override;
 };
 
 // Départ de l'avion (MIDGAM11) : les suites de la variante, deux bruits de moteur, puis la plaque de l'avion.

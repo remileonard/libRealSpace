@@ -16,7 +16,6 @@ public:
 protected:
     virtual std::string creditsFile(void);
 
-private:
     enum class Phase {
         FADE,
         THE_END_HOLD,
@@ -60,15 +59,15 @@ private:
     Phase after_fade{ Phase::DONE };
 
     uint64_t now() const;
-    bool checkSkip(void);
+    virtual bool checkSkip(void);
     void layoutLines(void);
     void setShownPalette(const std::vector<uint8_t> &rgb);
-    void startFade(const std::vector<uint8_t> &target, Phase next);
-    bool stepFade(void);
-    void scrollStep(void);
+    virtual void startFade(const std::vector<uint8_t> &target, Phase next);
+    virtual bool stepFade(void);
+    virtual void scrollStep(void);
     void enterScore(void);
-    void begin(void);
-    void drawScroll(FrameBuffer *fb);
+    virtual void begin(void);
+    virtual void drawScroll(FrameBuffer *fb);
     void drawScore(FrameBuffer *fb);
     void drawTheEnd(FrameBuffer *fb);
 };

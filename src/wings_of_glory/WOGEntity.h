@@ -90,6 +90,7 @@ public:
     void selectLoadout(uint8_t missionType);
 
     bool flies();
+    bool isAircraft() override;
 
 protected:
     void parseREAL_OBJT(uint8_t *data, size_t size) override;

@@ -483,9 +483,7 @@ void SCGameFlow::opShowKillMarks(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
     }
-    MissionReport &report = GameState.mission_report;
-    int kills = report.kills[PilotsId::PLAYER][KillBoardType::AIR_KILL] +
-                report.kills[PilotsId::PLAYER][KillBoardType::GROUND_KILL];
+    int kills = GameState.playerFlightKills();
     printf("GAMEFLOW: SHOW_KILL_MARKS, %d victoires au dernier vol, mort %d\n", kills, GameState.player_dead);
     if (kills > 0 && !GameState.player_dead) {
         EndMissionScene *end = EndMissionScene::create();
@@ -1031,10 +1029,7 @@ void SCGameFlow::applyMissionReport(void) {
         }
     }
     GameState.mission_flyed_success[GameState.mission_flyed] = report.results[0] > 0;
-    GameState.air_kills += report.kills[PilotsId::PLAYER][KillBoardType::AIR_KILL];
-    GameState.ground_kills += report.kills[PilotsId::PLAYER][KillBoardType::GROUND_KILL];
-    GameState.kill_board[PilotsId::PLAYER][KillBoardType::AIR_KILL] = GameState.air_kills;
-    GameState.kill_board[PilotsId::PLAYER][KillBoardType::GROUND_KILL] = GameState.ground_kills;
+    GameState.applyKills();
     if (report.exit_code == 2) {
         GameState.player_dead = true;
     }
@@ -1047,13 +1042,6 @@ void SCGameFlow::applyMissionReport(void) {
     GameState.proj_cash -= GameState.f16_replacements;
     GameState.cash = GameState.proj_cash + GameState.f16_replacements;
     printf("GAMEFLOW: retour de vol, gain %d, F-16 remplaces %d, argent %d\n", report.results[1] * 1000, GameState.f16_replacements, GameState.proj_cash);
-    for (auto &pilot : report.kills) {
-        if (pilot.first == PilotsId::PLAYER) {
-            continue;
-        }
-        GameState.kill_board[pilot.first][KillBoardType::AIR_KILL] += pilot.second[KillBoardType::AIR_KILL];
-        GameState.kill_board[pilot.first][KillBoardType::GROUND_KILL] += pilot.second[KillBoardType::GROUND_KILL];
-    }
     printf("GAMEFLOW: compte rendu applique, mission %d %s, succes %d, gain %d milliers, mort %d, ejecte %d, argent %d\n",
            GameState.mission_flyed, report.mission_name.c_str(), report.results[0] > 0, report.results[1],
            GameState.player_dead, GameState.player_ejected, GameState.proj_cash);
